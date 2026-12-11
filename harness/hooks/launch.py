@@ -48,25 +48,43 @@ _E_CODES = {
 }
 
 
+_STOP_EVENT_NAMES = frozenset({"stop", "subagentstop", "agentstop", "afteragent"})
+
+
 def _antigravity_deny_payload(message: str, event: str | None) -> dict[str, object]:
+    ev = str(event or "").strip().casefold()
     if event == "PreInvocation":
         return {
             "injectSteps": [{"errorMessage": {"userMessage": message}}],
             "terminationBehavior": "terminate",
         }
-    if event in {"Stop", "SubagentStop"}:
+    if ev in _STOP_EVENT_NAMES:
         if message == CWD_UNAVAILABLE:
             return {}
-        return {"decision": "continue", "reason": message} if event == "Stop" else {"decision": "deny", "reason": message}
+        return {"decision": "continue", "reason": message} if ev == "stop" else {"decision": "deny", "reason": message}
     if event in {"PostToolUse", "SessionStart", "PostInvocation"}:
         return {}
     return {"decision": "deny", "reason": message}
 
 
+def _payload_event_name(data: str | None) -> str:
+    try:
+        parsed = json.loads(data or "{}")
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    for key in ("hook_event_name", "hookEventName", "event_name", "event"):
+        val = parsed.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
 def deny(message: str, *, host: str | None = None, event: str | None = None) -> None:
     resolved_host = (host or os.environ.get("CHAOS_ENGINE_HOST", "")).strip().lower()
     resolved_event = event if event is not None else os.environ.get("CHAOS_ENGINE_HOOK_EVENT") or None
-    if message == CWD_UNAVAILABLE and resolved_event in {"Stop", "SubagentStop"}:
+    if message == CWD_UNAVAILABLE and str(resolved_event or "").strip().casefold() in _STOP_EVENT_NAMES:
         print(message, file=sys.stderr)
         print(json.dumps({}))
         raise SystemExit(0)
@@ -1094,6 +1112,11 @@ def main(argv: list[str]) -> None:
             data = sys.stdin.buffer.read().decode("utf-8", "replace").lstrip(chr(65279))
         except OSError:
             data = ""
+    if not event:
+        inferred_event = _payload_event_name(data)
+        if inferred_event:
+            event = inferred_event
+            os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
     append_hook_trace(host, data, event)
     if _foreign_host_guard(host, os.environ, data):
         _early_exit_ok(host, event)

@@ -94,7 +94,7 @@ def _filter_token_is_file(token: str) -> bool:
     return "/" in text or "." in text
 
 
-def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None) -> bool:
+def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None, *, piped: bool = False) -> bool:
     """True when this segment opens an exploratory path inside a checkout."""
     if segment_kind(segment) != "read":
         return False
@@ -108,7 +108,7 @@ def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None)
     elif head in _SEARCH_HEADS:
         paths = _positionals(arguments)[0][1:]
         if not paths:
-            return cwd is None or exploratory_project_path(project, str(cwd))
+            return False if piped else (cwd is None or exploratory_project_path(project, str(cwd)))
     elif head in _PY or not head:
         paths = _shell_read_paths(segment)
     else:
@@ -229,16 +229,18 @@ def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | Non
             effective_cwd = project
             dir_stack: list[Path] = []
             for statement, _seq_op in _segments_with_separators(command):
-                for segment in _pipeline_parts(statement):
+                pipe_parts = _pipeline_parts(statement)
+                for index, segment in enumerate(pipe_parts):
                     if _retrieve_attempt(segment):
                         _mark_awaiting_receipt(project, session_id)
                     if _bounded_graph_read(segment):
                         _mark_session(project, session_id, retrieved=True)
-                    if _segment_reads_project(project, segment, effective_cwd):
+                    if _segment_reads_project(project, segment, effective_cwd, piped=(index > 0)):
                         reason = _shell_nudge(project, session_id)
                         if reason:
                             return reason
-                    effective_cwd = _update_effective_cwd(project, effective_cwd, dir_stack, segment)
+                if len(pipe_parts) == 1:
+                    effective_cwd = _update_effective_cwd(project, effective_cwd, dir_stack, pipe_parts[0])
             continue
         if _PY_HEREDOC.search(command or ""):
             # The body is one program. Paths inside it still count. Shell outside

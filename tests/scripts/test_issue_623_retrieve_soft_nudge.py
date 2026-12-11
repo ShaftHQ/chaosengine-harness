@@ -222,3 +222,12 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
                 session_id="s790-empty-rg",
             )
             self.assertIsNotNone(reason2)
+            allowed_pipe = self.gate.file_read_block_reason(
+                project=project,
+                event_name="PreToolUse",
+                tool_name="Bash",
+                tool_input={"command": "gh run view 123 --log | grep Error"},
+                commands=("gh run view 123 --log | grep Error",),
+                session_id="s790-piped-grep",
+            )
+            self.assertIsNone(allowed_pipe)

@@ -155,7 +155,12 @@ def render_retro_card(
         content.append(f"UPSTREAM & PENDING APPROVALS ({len(pending)}):")
         for apr in pending:
             content.append(f"⏳ [{apr.get('id')}] {apr.get('portability_class')} -> {apr.get('title')}")
-        cli_hint = "harness/tool.py" if (Path.cwd() / "harness" / "tool.py").is_file() and not (Path.cwd() / ".chaos-engine" / "tool.py").is_file() else ".chaos-engine/tool.py"
+        try:
+            import retro_ledger as _rl  # local runtime sibling
+
+            cli_hint = _rl._tool_cli_hint(None)
+        except Exception:
+            cli_hint = "harness/tool.py" if (Path.cwd() / "harness" / "tool.py").is_file() and not (Path.cwd() / ".chaos-engine" / "tool.py").is_file() else ".chaos-engine/tool.py"
         content.append(f"Approve: python3 {cli_hint} retro approve {pending[0].get('id')}")
     content.append(f"Wake-Up Digest: {digest_bytes}/320 B · L1 Growth: +0 B")
 
