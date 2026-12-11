@@ -599,6 +599,84 @@ class LeadingCdMergeCwd795Test(unittest.TestCase):
             self.assertEqual("", ok_reason)
             self.assertEqual([("8320", None, False, other)], seen)
 
+    def test_adversarial_env_subshell_or_pushd_quotes_and_multiline_residual(self) -> None:
+        import tempfile
+
+        base = Path("/tmp/ce-795-adv-base")
+        other = Path("/tmp/ce-795-adv-other")
+        third = Path("/tmp/ce-795-adv-third")
+        variants = [
+            f"env -C {other} gh pr merge 8320",
+            f"env --chdir={other} gh pr merge 8320",
+            f"( cd {other} && gh pr merge 8320 )",
+            f"{{ cd {other} && gh pr merge 8320; }}",
+            f"builtin cd {other} && gh pr merge 8320",
+            f"FOO=1 command cd -- {other} && gh pr merge 8320",
+            f"cd {other} && false || gh pr merge 8320",
+            f"cd {other} && pushd {third} && popd && gh pr merge 8320",
+            f"cd -P -- {other} && gh pr merge 8320",
+            f"Set-Location -LiteralPath {other} && gh pr merge 8320",
+        ]
+        for cmd in variants:
+            seen = []
+
+            def probe(target, *, repo=None, has_strategy_flag=None, cwd=None):
+                seen.append((target, repo, cwd))
+                return ready()
+
+            reason = GUARD.merge_before_ready_reason(cmd, probe=probe, cwd=base)
+            self.assertEqual("", reason, msg=cmd)
+            self.assertEqual([("8320", None, other)], seen, msg=cmd)
+
+        for reset_cmd in (f"(cd {other}) && gh pr merge 8320", f"cd {other} || echo fail && gh pr merge 8320"):
+            seen = []
+
+            def probe_base(target, *, repo=None, has_strategy_flag=None, cwd=None):
+                seen.append((target, repo, cwd))
+                return ready()
+
+            reason = GUARD.merge_before_ready_reason(reset_cmd, probe=probe_base, cwd=base)
+            self.assertEqual("", reason, msg=reset_cmd)
+            self.assertEqual([("8320", None, base)], seen, msg=reset_cmd)
+
+        quote_cmds = [
+            ("cd 'C:\\repo\\' && gh pr merge 8320", Path("C:/repo/") if GUARD.os.name != "nt" else Path("C:\\repo\\")),
+            ('cd "/repos/foo\\\\" && gh pr merge 8320 --body "ok"', Path("/repos/foo/")),
+        ]
+        for cmd, expected_cwd in quote_cmds:
+            seen = []
+
+            def probe_q(target, *, repo=None, has_strategy_flag=None, cwd=None):
+                seen.append((target, cwd))
+                return ready()
+
+            reason = GUARD.merge_before_ready_reason(cmd, probe=probe_q, cwd=base)
+            self.assertEqual("", reason, msg=cmd)
+            self.assertEqual([("8320", expected_cwd)], seen, msg=cmd)
+
+        with tempfile.TemporaryDirectory() as td:
+            repo_a = Path(td) / "a"
+            repo_b = Path(td) / "b"
+            sub_b = repo_b / "packages" / "sub"
+            repo_a.mkdir()
+            (repo_b / ".git").mkdir(parents=True)
+            sub_b.mkdir(parents=True)
+            (repo_b / ".chaos-engine-state").mkdir()
+            (repo_b / ".chaos-engine-state" / "review-verdict.txt").write_text("residual: open item\n", encoding="utf-8")
+
+            for bad_cmd in (f"cd {repo_b}\ngh pr merge 8320", f"cd {sub_b} && gh pr merge 8320"):
+                _rc, _mut, res = GUARD._command_guard_state(
+                    {"cwd": str(repo_a), "session_id": "s795-adv"},
+                    "PreToolUse",
+                    (bad_cmd,),
+                    "Bash",
+                    {"command": bad_cmd},
+                    "",
+                    "",
+                    "s795-adv",
+                )
+                self.assertIn("residual is neither filed", res, msg=bad_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

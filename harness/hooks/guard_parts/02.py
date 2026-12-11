@@ -1647,6 +1647,26 @@ def _uninspectable_functions_call(
     return wrapped_exec_call_count(functions_source) != len(commands)
 
 
+def _collect_merge_residual_roots(roots: list[Path], start: Path) -> None:
+    """Append *start* plus ancestors up to its nearest ``.git`` root."""
+    chain = [start]
+    if start.is_dir():
+        cur = start
+        repo_chain = [cur]
+        found_git = (cur / ".git").exists()
+        while not found_git and cur != cur.parent:
+            cur = cur.parent
+            repo_chain.append(cur)
+            if (cur / ".git").exists():
+                found_git = True
+                break
+        if found_git:
+            chain = repo_chain
+    for item in chain:
+        if item not in roots and item.is_dir():
+            roots.append(item)
+
+
 def _command_guard_state(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, tool_input: object,
     functions_source: str, functions_direct: str, session_id: str,
@@ -1694,14 +1714,21 @@ def _command_guard_state(
         cwd = Path(str(event.get("cwd") or Path.cwd()))
         packet = None
         for candidate in commands:
-            if pull_request_merge_target(candidate) is not None:
+            contexts = _merge_statement_contexts(candidate, cwd) or [(candidate, cwd, False)]
+            merge_parts = [
+                (part, part_cwd)
+                for part, part_cwd, _use_cwd in contexts
+                if pull_request_merge_target(part) is not None
+            ]
+            if merge_parts or pull_request_merge_target(candidate) is not None:
                 if packet is None:
                     packet = _review_packet()
                 if packet is not None:
-                    roots_to_check: list[Path] = [cwd]
-                    for part, part_cwd, _use_cwd in _merge_statement_contexts(candidate, cwd):
-                        if pull_request_merge_target(part) is not None and part_cwd not in roots_to_check and part_cwd.is_dir():
-                            roots_to_check.append(part_cwd)
+                    roots_to_check: list[Path] = []
+                    _add_dir = _collect_merge_residual_roots
+                    _add_dir(roots_to_check, cwd)
+                    for _part, part_cwd in merge_parts:
+                        _add_dir(roots_to_check, part_cwd)
                     for root_dir in roots_to_check:
                         residual = packet.residual_merge_reason(root_dir)
                         if residual:

@@ -91,6 +91,9 @@ _HARNESS_ENV_EXACT = frozenset({
     "CHAOS_ENGINE_COPY_PROMPT",
     "NO_COLOR",
     "CI",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
 })
 
 
@@ -210,14 +213,15 @@ PYTHON_314_UV_HINT = (
 
 def pytest_configure(config):
     strip_ambient_harness_env(os.environ)
-    fast_env = select_fast_temp_and_pycache()
+    fast_env = select_fast_temp_and_pycache(create=False)
     if sys.pycache_prefix is None and not sys.dont_write_bytecode:
         sys.pycache_prefix = fast_env["PYTHONPYCACHEPREFIX"]
     worker = getattr(config, "workerinput", None)
     worker_id = None
     if isinstance(worker, dict):
         worker_id = str(worker.get("workerid") or "worker")
-    base_tmp = fast_temp_base()
+    base_tmp = fast_temp_base(create=False)
+    run_tmp: str | None = None
     if worker is None:
         base_parent = os.path.dirname(base_tmp)
         tmp_parent = (
@@ -227,6 +231,7 @@ def pytest_configure(config):
             and os.access(base_parent, os.W_OK | os.X_OK)
             else base_tmp
         )
+        os.makedirs(tmp_parent, exist_ok=True)
         run_tmp = tempfile.mkdtemp(prefix="ce-r-", dir=tmp_parent)
         for key in ("TMPDIR", "TEMP", "TMP"):
             os.environ[key] = run_tmp
@@ -254,6 +259,7 @@ def pytest_configure(config):
                 log=Path(updated["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"]),
                 before=_read(real / "config.toml"),
                 overlay_session_id=os.environ.get("CE_OVERLAY_SESSION_ID", ""),
+                run_tmp=run_tmp,
             )
 
 
@@ -280,3 +286,11 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         terminalreporter.section("grok home sandbox (#8070)", red=True)
         for item in problems:
             terminalreporter.line(f"  {item}", red=True)
+
+
+def pytest_unconfigure(config):
+    if hasattr(config, "workerinput"):
+        return
+    run_tmp = _STATE.pop("run_tmp", None)
+    if isinstance(run_tmp, str) and run_tmp:
+        shutil.rmtree(run_tmp, ignore_errors=True)

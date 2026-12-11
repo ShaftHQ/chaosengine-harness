@@ -266,6 +266,47 @@ class HarnessEvalSuiteTests(unittest.TestCase):
             self.assertEqual(data["tmpdir"], data["tempdir"])
         self.assertNotEqual(data1["tmpdir"], data2["tmpdir"])
 
+    def test_fast_temp_noexec_fallback_and_forced_worker_env_isolation(self):
+        import os
+        import tempfile
+        import types
+        from tests.support.fast_harness import fast_temp_base, isolated_worker_env, select_fast_temp_and_pycache
+
+        noexec_flag = getattr(os, "ST_NOEXEC", 8)
+        fake_stat = types.SimpleNamespace(f_flag=noexec_flag)
+        with tempfile.TemporaryDirectory() as td:
+            temp_root = Path(td)
+            dirty_parent = {
+                "PATH": os.environ.get("PATH", "/usr/bin"),
+                "CHAOS_ENGINE_STORE_REFRESH": "1",
+                "CHAOS_ENGINE_PROTECTED_GROK_HOME": "/tmp/parent-grok",
+                "CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG": "/tmp/parent.log",
+                "CHAOS_ENGINE_CONFIG_HOME": "/tmp/host-cfg",
+                "CHAOS_ENGINE_STATE_DIR": "/tmp/host-state",
+                "XDG_STATE_HOME": "/tmp/host-xdg",
+            }
+            worker_env = isolated_worker_env(dirty_parent, temp_root=temp_root, grok_home=temp_root / "gh")
+            self.assertEqual("0", worker_env["CHAOS_ENGINE_STORE_REFRESH"])
+            self.assertEqual(str(temp_root / "gh"), worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME"])
+            self.assertEqual(str(temp_root / "grok-home.tripwire.log"), worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"])
+            for stripped in ("CHAOS_ENGINE_CONFIG_HOME", "CHAOS_ENGINE_STATE_DIR", "XDG_STATE_HOME"):
+                self.assertNotIn(stripped, worker_env)
+
+            with (
+                unittest.mock.patch.object(os, "ST_NOEXEC", noexec_flag, create=True),
+                unittest.mock.patch("os.statvfs", return_value=fake_stat),
+                unittest.mock.patch.dict(os.environ, {"TMPDIR": "/dev/shm/ce-pytest-1", "TEMP": "/dev/shm/ce-pytest-1", "TMP": "/dev/shm/ce-pytest-1"}),
+            ):
+                prev = tempfile.tempdir
+                tempfile.tempdir = "/dev/shm/ce-pytest-1"
+                try:
+                    env_sel = select_fast_temp_and_pycache(create=False)
+                    base_sel = fast_temp_base(create=False)
+                finally:
+                    tempfile.tempdir = prev
+                self.assertFalse(env_sel["TMPDIR"].startswith("/dev/shm"))
+                self.assertFalse(base_sel.startswith("/dev/shm"))
+
 
 if __name__ == "__main__":
     unittest.main()

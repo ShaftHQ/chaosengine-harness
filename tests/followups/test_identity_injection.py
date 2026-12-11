@@ -48,6 +48,9 @@ def _hook(host: str, event_name: str, source: str | None = None) -> subprocess.C
             "CHAOS_ENGINE_HOST": host,
             "CHAOS_ENGINE_STORE_REFRESH": "0",
             "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
+            "CHAOS_ENGINE_STATE_DIR": os.path.join(temporary, "ce-state"),
+            "CHAOS_ENGINE_USER_DIR": os.path.join(temporary, "ce-data"),
+            "CHAOS_ENGINE_CONFIG_HOME": os.path.join(temporary, "ce-config"),
             "XDG_STATE_HOME": os.path.join(temporary, "xdg-state"),
             "XDG_DATA_HOME": os.path.join(temporary, "xdg-data"),
         }

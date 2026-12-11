@@ -458,6 +458,13 @@ def live_merge_probe(
     return snapshot
 
 
+def _trailing_backslashes(chars: list[str]) -> int:
+    count = 0
+    while count < len(chars) and chars[-1 - count] == "\\":
+        count += 1
+    return count
+
+
 def _merge_command_segments(command: str) -> list[tuple[str, str]]:
     """Split on ``&&``, ``||``, ``;``, and newlines outside quotes, keeping separators."""
     parts: list[tuple[str, str]] = []
@@ -468,12 +475,13 @@ def _merge_command_segments(command: str) -> list[tuple[str, str]]:
     while index < len(command):
         char = command[index]
         if quote:
+            slashes = _trailing_backslashes(buf) if quote == '"' else 0
             buf.append(char)
-            if char == quote and command[index - 1] != "\\":
+            if char == quote and (quote == "'" or slashes % 2 == 0):
                 quote = ""
             index += 1
             continue
-        if char in {"'", '"'}:
+        if char in {"'", '"'} and _trailing_backslashes(buf) % 2 == 0:
             quote = char
             buf.append(char)
             index += 1
@@ -487,10 +495,7 @@ def _merge_command_segments(command: str) -> list[tuple[str, str]]:
             index += 2
             continue
         if char == "\n":
-            slashes = 0
-            while slashes < len(buf) and buf[-1 - slashes] == "\\":
-                slashes += 1
-            if slashes % 2 == 1:
+            if _trailing_backslashes(buf) % 2 == 1:
                 buf.pop()
                 index += 1
                 continue
@@ -531,30 +536,230 @@ def _merge_command_statements(command: str) -> list[str]:
     return [part for _sep, part in _merge_command_segments(command)]
 
 
+def _strip_group_tokens(segment: str) -> tuple[str, int, int]:
+    """Strip outer subshell ``( ... )`` and brace-group ``{ ... }`` wrappers."""
+    text = segment.strip()
+    opens = 0
+    while text:
+        if text.startswith("(") and not text.startswith("(("):
+            opens += 1
+            text = text[1:].lstrip()
+            continue
+        if text == "{":
+            text = ""
+            break
+        if text.startswith("{") and len(text) > 1 and text[1].isspace():
+            text = text[1:].lstrip()
+            continue
+        break
+    closes = 0
+    while text:
+        paren_depth = 0
+        brace_depth = 0
+        quote = ""
+        idx = 0
+        backslashes = 0
+        unmatched_kind = ""
+        while idx < len(text):
+            ch = text[idx]
+            if quote:
+                if quote == '"' and ch == '"' and backslashes % 2 == 0:
+                    quote = ""
+                elif quote == "'" and ch == "'":
+                    quote = ""
+                backslashes = (backslashes + 1) if ch == "\\" else 0
+                idx += 1
+                continue
+            if ch in {"'", '"'} and backslashes % 2 == 0:
+                quote = ch
+                backslashes = 0
+                idx += 1
+                continue
+            if ch == "\\" and backslashes % 2 == 0:
+                backslashes = 1
+                idx += 1
+                continue
+            backslashes = 0
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")":
+                paren_depth -= 1
+                if paren_depth < 0 and idx == len(text) - 1:
+                    unmatched_kind = ")"
+            elif ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth -= 1
+                if brace_depth < 0 and idx == len(text) - 1:
+                    unmatched_kind = "}"
+            idx += 1
+        if not unmatched_kind:
+            break
+        if unmatched_kind == ")":
+            closes += 1
+        text = text[:-1].rstrip()
+    return text, opens, closes
+
+
+def _cd_tokens(segment: str) -> list[str]:
+    """Tokenize a shell directory/env command without mangling Windows backslashes."""
+    if os.name == "nt" or re.search(r"[A-Za-z]:\\", segment):
+        try:
+            lexer = shlex.shlex(segment, posix=False, punctuation_chars=";&|")
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            out: list[str] = []
+            for tok in lexer:
+                if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in {"'", '"'}:
+                    out.append(tok[1:-1])
+                else:
+                    out.append(tok)
+            return out
+        except ValueError:
+            return []
+    return shell_tokens(segment)
+
+
+def _cd_command_tokens(segment: list[str]) -> tuple[str, list[str]]:
+    index = 0
+    while index < len(segment):
+        tok = segment[index].strip("\"'")
+        if ENV_ASSIGNMENT.match(tok):
+            index += 1
+            continue
+        low = tok.casefold()
+        if low in {"builtin", "command"}:
+            index += 1
+            if low == "command" and index < len(segment) and segment[index] == "--":
+                index += 1
+            continue
+        return low, segment[index + 1 :]
+    return "", []
+
+
+def _extract_env_chdir(segment: list[str]) -> str | None:
+    """Return chdir directory from ``env -C dir`` / ``env --chdir=dir`` / ``sudo -D dir``."""
+    cmd, args = _cd_command_tokens(segment)
+    cmd_name = re.split(r"[/\\]", cmd)[-1].casefold()
+    if cmd_name not in {"env", "sudo"}:
+        return None
+    target: str | None = None
+    index = 0
+    value_flags = (
+        {"-u", "--unset", "-S", "--split-string"}
+        if cmd_name == "env"
+        else {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt"}
+    )
+    chdir_flags = {"-C", "--chdir"} if cmd_name == "env" else {"-D", "--chdir"}
+    while index < len(args):
+        tok = args[index]
+        if tok == "--":
+            break
+        if tok.startswith("--chdir="):
+            target = tok.partition("=")[2]
+            index += 1
+            continue
+        if cmd_name == "env" and tok.startswith("-C") and len(tok) > 2:
+            target = tok[2:]
+            index += 1
+            continue
+        if cmd_name == "sudo" and tok.startswith("-D") and len(tok) > 2:
+            target = tok[2:]
+            index += 1
+            continue
+        if tok in chdir_flags:
+            if index + 1 >= len(args):
+                return None
+            target = args[index + 1]
+            index += 2
+            continue
+        if tok in value_flags:
+            if index + 1 >= len(args):
+                return None
+            index += 2
+            continue
+        if tok.startswith("-") or ENV_ASSIGNMENT.match(tok):
+            index += 1
+            continue
+        break
+    if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+        return None
+    return target
+
+
+def _resolve_cd_path(base: Path, raw_target: str) -> Path:
+    raw = raw_target.strip("\"'")
+    win_drive = bool(re.match(r"^[A-Za-z]:[/\\]", raw))
+    if os.name != "nt":
+        raw = raw.replace("\\", "/")
+    expanded = Path(os.path.expanduser(raw))
+    return expanded if (expanded.is_absolute() or win_drive) else (base / expanded)
+
+
 def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tuple[str, Path, bool]]:
-    """Track effective cwd across leading ``cd`` / ``chdir`` / ``pushd`` / ``Set-Location`` statements."""
+    """Track effective cwd across leading ``cd`` / ``chdir`` / ``pushd`` / ``popd`` / ``Set-Location`` / ``env -C`` statements."""
     base_cwd = Path(cwd) if cwd is not None else Path.cwd()
     effective_cwd = base_cwd
     has_explicit_cwd = cwd is not None
+    dir_stack: list[Path] = []
+    subshell_stack: list[tuple[Path, bool, list[Path]]] = []
+    prev_cd_restore: tuple[Path, bool, list[Path]] | None = None
     contexts: list[tuple[str, Path, bool]] = []
-    for sep, part in _merge_command_segments(command):
-        if sep not in {"", "&&", ";", "\n"}:
+    for sep, raw_part in _merge_command_segments(command):
+        if sep == "|":
             effective_cwd = base_cwd
-        parsed = shell_tokens(part)
-        cd_target = _safe_cd_target(parsed)
+            prev_cd_restore = None
+        elif sep == "||":
+            if prev_cd_restore is not None:
+                effective_cwd, has_explicit_cwd, dir_stack = prev_cd_restore
+            prev_cd_restore = None
+        else:
+            prev_cd_restore = None
+        part, opens, closes = _strip_group_tokens(raw_part)
+        for _ in range(opens):
+            subshell_stack.append((effective_cwd, has_explicit_cwd, list(dir_stack)))
+        if not part:
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        parsed_dir = _cd_tokens(part)
+        head_raw, _dir_args = _cd_command_tokens(parsed_dir)
+        cd_target = _safe_cd_target(parsed_dir)
         if cd_target is not None:
-            raw_target = cd_target.strip("\"'")
-            if os.name != "nt":
-                raw_target = raw_target.replace("\\", "/")
-            expanded = Path(os.path.expanduser(raw_target))
-            effective_cwd = expanded if expanded.is_absolute() else (effective_cwd / expanded)
+            prev_cd_restore = (effective_cwd, has_explicit_cwd, list(dir_stack))
+            if head_raw == "pushd":
+                dir_stack.append(effective_cwd)
+            effective_cwd = _resolve_cd_path(effective_cwd, cd_target)
             has_explicit_cwd = True
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
             continue
-        head_raw = parsed[0].strip("\"'").casefold() if parsed else ""
-        if head_raw in {"cd", "chdir", "pushd", "popd", "set-location"}:
+        if head_raw == "popd":
+            prev_cd_restore = (effective_cwd, has_explicit_cwd, list(dir_stack))
+            if dir_stack:
+                effective_cwd = dir_stack.pop()
+                has_explicit_cwd = has_explicit_cwd or effective_cwd != base_cwd
+            else:
+                effective_cwd = base_cwd
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        if head_raw in {"cd", "chdir", "pushd", "set-location"}:
+            prev_cd_restore = None
             effective_cwd = base_cwd
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
             continue
-        contexts.append((part, effective_cwd, has_explicit_cwd or effective_cwd != base_cwd))
+        env_dir = _extract_env_chdir(parsed_dir)
+        stmt_cwd = _resolve_cd_path(effective_cwd, env_dir) if env_dir is not None else effective_cwd
+        contexts.append((part, stmt_cwd, has_explicit_cwd or stmt_cwd != base_cwd))
+        for _ in range(closes):
+            if subshell_stack:
+                effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
     return contexts
 
 
@@ -638,20 +843,25 @@ def merge_before_ready_reason(command: str, probe=None, *, cwd: Path | None = No
     contexts = _merge_statement_contexts(command, cwd) or [(command, Path(cwd) if cwd is not None else Path.cwd(), cwd is not None)]
     saw = False
     for part, part_cwd, use_cwd in contexts:
-        target = pull_request_merge_target(part)
-        if target is None:
-            continue
-        saw = True
-        if target is _UNREADABLE_MERGE:
-            return "ChaosEngine refused gh pr merge: the command could not be read."
         parsed = shell_tokens(part)
-        _head, arguments = command_head(parsed) if parsed else ("", [])
-        tail = _gh_pr_merge_tail(arguments) if parsed else None
+        if not parsed:
+            if re.search(r"\bgh\s+pr\s+merge\b", part):
+                return "ChaosEngine refused gh pr merge: the command could not be read."
+            continue
+        if any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+            if _invokes_pr_merge(parsed):
+                return "ChaosEngine refused gh pr merge: the command could not be read."
+            continue
+        _head, arguments = command_head(parsed)
+        if _head != "gh":
+            continue
+        tail = _gh_pr_merge_tail(arguments)
         if tail is None:
             continue
         normalized, pre_repo = tail
         if pre_repo is _UNREADABLE_MERGE:
             return "ChaosEngine refused gh pr merge: the command could not be read."
+        saw = True
         target, repo, has_strategy, has_delete_branch = _parse_gh_pr_merge(
             normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
         )
@@ -948,23 +1158,35 @@ def _safe_cd_target(segment: list[str]) -> str | None:
     """Return the directory argument if *segment* is a single safe cd/Set-Location, else None."""
     if not segment:
         return None
-    cmd = segment[0].strip("\"'").casefold()
+    cmd, args = _cd_command_tokens(segment)
     target = ""
     if cmd in {"cd", "chdir", "pushd"}:
-        if len(segment) == 2 and segment[1] != "-":
-            target = segment[1]
-        elif len(segment) == 3 and (
-            (segment[1].casefold() == "/d" and cmd in {"cd", "chdir"})
-            or (segment[1] in {"--", "-P", "-L"} and cmd == "cd" and segment[2] != "-")
-        ):
-            target = segment[2]
-        else:
+        index = 0
+        allowed_flags = {"-P", "-L", "-e", "-@"} if cmd == "cd" else ({"-n"} if cmd == "pushd" else set())
+        while index < len(args):
+            tok = args[index]
+            if tok == "--":
+                index += 1
+                break
+            if cmd in {"cd", "chdir"} and tok.casefold() == "/d":
+                index += 1
+                continue
+            if tok in allowed_flags:
+                index += 1
+                continue
+            if tok.startswith("-"):
+                return None
+            break
+        if index + 1 != len(args):
+            return None
+        target = args[index]
+        if target == "-":
             return None
     elif cmd == "set-location":
-        if len(segment) == 2:
-            target = segment[1]
-        elif len(segment) == 3 and segment[1].casefold() == "-path":
-            target = segment[2]
+        if len(args) == 1 and not args[0].startswith("-"):
+            target = args[0]
+        elif len(args) == 2 and args[0].casefold() in {"-path", "-literalpath"}:
+            target = args[1]
         else:
             return None
     else:
@@ -1081,10 +1303,21 @@ def command_head(arguments: list[str]) -> tuple[str, list[str]]:
                 head = stem
         if head in {"command", "env", "sudo", "timeout"}:
             index += 1
+            if head == "env":
+                value_flags = {"-C", "--chdir", "-u", "--unset", "-S", "--split-string"}
+            elif head == "sudo":
+                value_flags = {"-u", "--user", "-g", "--group", "-h", "--host", "-C", "--close-from", "-D", "--chdir", "-p", "--prompt"}
+            elif head == "timeout":
+                value_flags = {"-k", "--kill-after", "-s", "--signal"}
+            else:
+                value_flags = set()
             while index < len(arguments) and (
                 arguments[index].startswith("-") or ENV_ASSIGNMENT.match(arguments[index])
             ):
+                tok = arguments[index]
                 index += 1
+                if tok in value_flags and index < len(arguments):
+                    index += 1
             if head == "timeout" and index < len(arguments) and re.fullmatch(
                 r"\d+[smhd]?", arguments[index]
             ):

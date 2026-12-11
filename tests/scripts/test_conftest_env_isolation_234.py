@@ -52,6 +52,19 @@ def test_04_ambient_override_does_not_leak_across_tests():
     assert "TMUX_PANE" not in os.environ
 
 
+def test_05_harness_env_key_tracks_xdg_state_and_tmpdir():
+    import tests.conftest as ce_conftest
+
+    for key in ("XDG_STATE_HOME", "CHAOS_ENGINE_STATE_DIR", "CHAOS_ENGINE_GRAPHIFY_OUT", "TMUX_PANE", "TMPDIR"):
+        assert ce_conftest._harness_env_key(key)
+    before = os.environ.get("XDG_STATE_HOME")
+    gen = ce_conftest._isolate_harness_env.__wrapped__()
+    next(gen)
+    os.environ["XDG_STATE_HOME"] = "/tmp/leak-xdg"
+    assert next(gen, "done") == "done"
+    assert os.environ.get("XDG_STATE_HOME") == before
+
+
 class CeUiSyncSpeedTest(unittest.TestCase):
     def test_fast_validator_detects_inline_drift(self):
         import importlib.util
