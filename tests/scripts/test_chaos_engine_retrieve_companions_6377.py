@@ -520,3 +520,88 @@ class MaintainTest(unittest.TestCase):
     def test_kanban_dod_runs_maintain(self):
         kanban = (skills_root(SOURCE) / "kanban/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("tool.py maintain", kanban)
+
+    def test_maintain_from_source_harness_root_uses_installed_overlay(self):
+        repo = self.tmp / "dual-repo"
+        source_harness = repo / "harness"
+        source_harness.mkdir(parents=True)
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"repository": "o/r", "branch": "main"}}), encoding="utf-8")
+        (overlay / "stores.py").write_text("# reinstalled\n", encoding="utf-8")
+        lease = repo / ".chaos-engine-state/jobs/stores-refresh/lease.json"
+        lease.parent.mkdir(parents=True)
+        lease.write_text('{"state": "running", "started_at": 1}', encoding="utf-8")
+        calls = []
+
+        def runner(command, **_):
+            calls.append(command)
+            return unittest.mock.Mock(returncode=0)
+
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo), \
+                unittest.mock.patch.object(self.tool, "maintain_sync", return_value=(True, "sync: current")), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = self.tool.maintain(source_harness, runner=runner)
+        self.assertEqual(0, code)
+        self.assertEqual(4, len(calls))
+        self.assertEqual(str(overlay / "bootstrap.py"), calls[0][1])
+        self.assertEqual(str(overlay / "install.py"), calls[1][1])
+        self.assertEqual(str(overlay / "tool.py"), calls[2][1])
+        self.assertEqual(["stop", "stores-refresh"], calls[2][-2:])
+        self.assertEqual(str(overlay / "tool.py"), calls[3][1])
+        self.assertIn("stores-refresh", calls[3])
+        with self.assertRaises(FileNotFoundError):
+            self.tool.maintain_commands(source_harness, repo)
+
+    def test_upgrade_from_source_harness_root_reads_overlay_manifest(self):
+        repo = self.tmp / "dual-upgrade-repo"
+        source_harness = repo / "harness"
+        source_harness.mkdir(parents=True)
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "bootstrap.py").write_text("# boot\n", encoding="utf-8")
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"repository": "custom/org", "branch": "release"}}), encoding="utf-8")
+        seen = []
+
+        def runner(command, **_):
+            seen.append(command)
+            return unittest.mock.Mock(returncode=0)
+
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo):
+            code = self.tool.upgrade(source_harness, [], runner=runner)
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(seen))
+        self.assertEqual("custom/org", seen[0][seen[0].index("--repository") + 1])
+        self.assertEqual("release", seen[0][seen[0].index("--branch") + 1])
+
+    def test_local_reinstall_snapshots_dual_layout_source_excluding_git(self):
+        import shutil
+
+        repo = self.tmp / "dual-local"
+        repo.mkdir(parents=True)
+        _git(repo, "init", "-q")
+        (repo / "harness" / "runtime").mkdir(parents=True)
+        (repo / "harness" / "identity.md").write_text("# id\n", encoding="utf-8")
+        (repo / "installer").mkdir()
+        (repo / "installer" / "install.py").write_text("# installer\n", encoding="utf-8")
+        (repo / "install.py").write_text("# entry\n", encoding="utf-8")
+        (repo / "VERSION").write_text("1.20261211.1\n", encoding="utf-8")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "secret.py").write_text("# ignored\n", encoding="utf-8")
+        _git(repo, "add", "install.py", "VERSION", "harness/identity.md", "installer/install.py")
+        _git(repo, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "-m", "init")
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"commit": "0" * 40, "kind": "local"}}), encoding="utf-8")
+        reinstall = self.tool.maintain_commands(overlay, repo)[0]
+        snapshot = Path(reinstall[reinstall.index("--source") + 1])
+        try:
+            self.assertTrue((snapshot / "install.py").is_file())
+            self.assertTrue((snapshot / "VERSION").is_file())
+            self.assertTrue((snapshot / "harness" / "identity.md").is_file())
+            self.assertTrue((snapshot / "installer" / "install.py").is_file())
+            self.assertFalse((snapshot / ".git").exists())
+            self.assertFalse((snapshot / "tests").exists())
+            self.assertFalse((snapshot / ".chaos-engine").exists())
+        finally:
+            shutil.rmtree(snapshot.parent, ignore_errors=True)

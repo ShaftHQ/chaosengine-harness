@@ -262,3 +262,65 @@ def resolve_invocation_project(
         if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
             return candidate, remaining
     return cwd, remaining
+
+
+def resolve_overlay_root(installed_root: Path, project: Path) -> Path:
+    """Return *installed_root* if it contains manifest.json, else *project*/.chaos-engine."""
+    installed_root = Path(installed_root)
+    if (installed_root / "manifest.json").is_file():
+        return installed_root
+    overlay = Path(project) / ".chaos-engine"
+    if (overlay / "manifest.json").is_file():
+        return overlay
+    return installed_root
+
+
+_DUAL_SOURCE_DIRS = (
+    "harness", "installer", "addons", "scripts", "evals", "profiles", "packs",
+    "schemas", "hooks", "rules", "runtime", "skills", "references", "companions",
+    "vendor", "plugin-adapters", "agent-plugins",
+)
+_DUAL_ROOT_FILES = (
+    "VERSION", "LICENSE", "THIRD_PARTY_NOTICES.md", "install.py",
+    "bootstrap.py", "install.sh", "install.ps1", "tool.py", "distributions.json",
+)
+
+
+def stage_local_reinstall_snapshot(project: Path) -> Path | None:
+    """Copy a local harness source tree (legacy or dual-layout) outside *project*."""
+    import shutil
+    import tempfile
+
+    project = Path(project)
+    source = project / "chaos-engine"
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    if (source / "install.py").is_file():
+        snapshot = Path(tempfile.mkdtemp(prefix="chaos-engine-maintain-")) / "chaos-engine"
+        shutil.copytree(source, snapshot, ignore=ignore)
+    elif (
+        (project / "harness" / "identity.md").is_file()
+        and (project / "installer" / "install.py").is_file()
+        and (project / "install.py").is_file()
+    ):
+        snapshot = Path(tempfile.mkdtemp(prefix="chaos-engine-maintain-")) / "chaos-engine"
+        snapshot.mkdir(parents=True, exist_ok=True)
+        for name in _DUAL_ROOT_FILES:
+            candidate = project / name
+            if candidate.is_file() and not candidate.is_symlink():
+                shutil.copy2(candidate, snapshot / name)
+        for dirname in _DUAL_SOURCE_DIRS:
+            sub = project / dirname
+            if sub.is_dir() and not sub.is_symlink():
+                shutil.copytree(sub, snapshot / dirname, ignore=ignore)
+    else:
+        return None
+    for kind in ("ce-pack", "ce-addons"):
+        for path in sorted(project.glob(f"*/{kind}")):
+            if path.is_symlink() or not path.is_dir():
+                continue
+            destination = snapshot.parent / path.parent.name / kind
+            if destination.exists() or path.resolve() == destination.resolve():
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(path, destination, ignore=ignore)
+    return snapshot

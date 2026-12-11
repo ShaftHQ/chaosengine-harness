@@ -91,3 +91,64 @@ def test_hook_timing_record_increments_persists_and_reads_back(tmp_path: Path):
     assert read(tmp_path) == report
     text = (tmp_path / ".chaos-engine-state" / "hook-time.jsonl").read_text(encoding="utf-8")
     assert text.count("\n") == 2
+
+
+def test_bench_env_isolates_home_xdg_and_foreign_host_vars(tmp_path: Path, monkeypatch):
+    project = tmp_path / "bench"
+    project.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "real-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "real-home"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "real-state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "real-data"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "real-localappdata"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "real-appdata"))
+    monkeypatch.setenv("CHAOS_ENGINE_STATE_DIR", str(tmp_path / "real-ce-state"))
+    monkeypatch.setenv("CE_HOOK_DAEMON", "1")
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread-999")
+    monkeypatch.setenv("GROK_HOOK_EVENT", "Stop")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "other"))
+
+    env = latency._bench_env(project)
+    bench_home = str(project / ".ce-bench-home")
+    assert env["HOME"] == bench_home
+    assert env["USERPROFILE"] == bench_home
+    assert env["XDG_STATE_HOME"] == str(project / ".ce-bench-home" / ".local" / "state")
+    assert env["XDG_DATA_HOME"] == str(project / ".ce-bench-home" / ".local" / "share")
+    assert env["LOCALAPPDATA"] == str(project / ".ce-bench-home" / "AppData" / "Local")
+    assert env["APPDATA"] == str(project / ".ce-bench-home" / "AppData" / "Roaming")
+    for key in ("CHAOS_ENGINE_STATE_DIR", "CE_HOOK_DAEMON", "CODEX_THREAD_ID", "GROK_HOOK_EVENT", "CLAUDE_PROJECT_DIR"):
+        assert key not in env
+
+
+def test_bench_stop_ignores_host_tasks_and_plans(tmp_path: Path, monkeypatch):
+    import shutil
+    import subprocess
+
+    ambient_state = tmp_path / "host-state" / "chaos-engine" / "tasks" / "slow-task"
+    ambient_state.mkdir(parents=True)
+    (ambient_state / "slow.plan.json").write_text('{"id": "slow", "steps": [{"id": "s1", "status": "in_progress"}]}', encoding="utf-8")
+    (ambient_state / "slow.jsonl").write_text('{"status": "doing", "title": "host backlog"}\n', encoding="utf-8")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "host-state"))
+    monkeypatch.setenv("HOME", str(tmp_path / "host-home"))
+
+    bench = latency._bench_project()
+    try:
+        project = Path(bench.name)
+        env = latency._bench_env(project)
+        payload = latency._payloads("README.md", project)["stop"][1]
+        proc = subprocess.run(
+            [latency.sys.executable, str(latency.LAUNCH), "claude", "Stop"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            cwd=project,
+            env=env,
+            check=False,
+        )
+        assert proc.returncode == 0
+        assert "slow-task" not in (proc.stdout + proc.stderr)
+    finally:
+        pyc = Path(env["PYTHONPYCACHEPREFIX"])
+        if pyc.exists() and pyc.parent != Path(bench.name):
+            shutil.rmtree(pyc, ignore_errors=True)
+        bench.cleanup()

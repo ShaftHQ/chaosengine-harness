@@ -76,14 +76,52 @@ def _percentile(samples: list[float], pct: float) -> float:
     return ordered[index]
 
 
+_STRIP_HOST_EXACT = frozenset({
+    "PYTHONDONTWRITEBYTECODE",
+    "CE_HOOK_TRACE",
+    "CE_HOOK_DAEMON",
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "GEMINI_PROJECT_DIR",
+    "GROK_HOOK_EVENT",
+    "GROK_HOME",
+    "CODEX_THREAD_ID",
+    "CODEX_SANDBOX",
+    "CODEX_HOME",
+    "CURSOR_TRACE_ID",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_CLIENT",
+    "COPILOT_CLI",
+    "COPILOT_HOME",
+})
+_STRIP_HOST_PREFIXES = ("CHAOS_ENGINE_", "CE_HOOK_", "GITHUB_COPILOT_")
+
+
 def _bench_env(project: Path) -> dict[str, str]:
     import shutil as _shutil
 
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"PYTHONDONTWRITEBYTECODE", "CE_HOOK_TRACE", "CE_HOOK_DAEMON"}
+        if k not in _STRIP_HOST_EXACT and not k.startswith(_STRIP_HOST_PREFIXES)
     }
+    bench_home = project / ".ce-bench-home"
+    xdg_state = bench_home / ".local" / "state"
+    xdg_data = bench_home / ".local" / "share"
+    xdg_config = bench_home / ".config"
+    xdg_cache = bench_home / ".cache"
+    local_app = bench_home / "AppData" / "Local"
+    roaming_app = bench_home / "AppData" / "Roaming"
+    for folder in (xdg_state, xdg_data, xdg_config, xdg_cache, local_app, roaming_app):
+        folder.mkdir(parents=True, exist_ok=True)
+    env["HOME"] = str(bench_home)
+    env["USERPROFILE"] = str(bench_home)
+    env["XDG_STATE_HOME"] = str(xdg_state)
+    env["XDG_DATA_HOME"] = str(xdg_data)
+    env["XDG_CONFIG_HOME"] = str(xdg_config)
+    env["XDG_CACHE_HOME"] = str(xdg_cache)
+    env["LOCALAPPDATA"] = str(local_app)
+    env["APPDATA"] = str(roaming_app)
     shm = Path("/dev/shm")
     pyc_base = project
     if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
