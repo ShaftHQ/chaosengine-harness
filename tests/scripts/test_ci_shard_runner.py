@@ -135,7 +135,13 @@ class CiShardRunnerTest(unittest.TestCase):
 
         self.assertTrue(self.runner.core_shared_changed(["installer/install_parts/00.py"]))
         self.assertFalse(self.runner.core_shared_changed(["harness/hooks/entry_gate.py"]))
-        self.assertNotIn("PYTHONDONTWRITEBYTECODE", self.runner._child_pytest_env())
+        import os
+        with unittest.mock.patch.dict(os.environ, {"CHAOS_ENGINE_GRAPHIFY_OUT": "/tmp/x", "TMUX_PANE": "%9", "ANTIGRAVITY_CONVERSATION_ID": "c1"}, clear=False):
+            child_env = self.runner._child_pytest_env()
+        self.assertNotIn("PYTHONDONTWRITEBYTECODE", child_env)
+        self.assertNotIn("CHAOS_ENGINE_GRAPHIFY_OUT", child_env)
+        self.assertNotIn("TMUX_PANE", child_env)
+        self.assertNotIn("ANTIGRAVITY_CONVERSATION_ID", child_env)
 
 
 if __name__ == "__main__":

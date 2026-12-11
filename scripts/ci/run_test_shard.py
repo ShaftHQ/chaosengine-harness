@@ -28,9 +28,14 @@ _TIMINGS_CACHE: dict[Path, dict[str, float]] = {}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 try:
-    from tests.support.fast_harness import parse_junit_durations, select_fast_temp_and_pycache
+    from tests.support.fast_harness import (
+        parse_junit_durations,
+        select_fast_temp_and_pycache,
+        strip_ambient_harness_env,
+    )
 except ImportError:
     parse_junit_durations = None  # type: ignore[assignment]
+    strip_ambient_harness_env = None  # type: ignore[assignment]
 
     def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
         base = Path(tempfile.gettempdir())
@@ -180,8 +185,10 @@ def verify_no_stranded_tests(root: Path, total: int) -> list[str]:
 
 
 def _child_pytest_env() -> dict[str, str]:
-    """Configure out-of-tree tmpfs TMPDIR + PYTHONPYCACHEPREFIX for fast bytecode caching."""
+    """Configure out-of-tree tmpfs TMPDIR + PYTHONPYCACHEPREFIX and strip ambient overrides."""
     env = os.environ.copy()
+    if strip_ambient_harness_env is not None:
+        strip_ambient_harness_env(env)
     env.update(select_fast_temp_and_pycache())
     env.pop("PYTHONDONTWRITEBYTECODE", None)
     return env

@@ -13,11 +13,18 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess  # nosec B404 - fixed unittest or pytest argv, no shell.
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+_HARNESS = ROOT / "harness"
+if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
+    sys.path.insert(0, str(_HARNESS))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tests.support.fast_harness import fast_temp_base, isolated_worker_env  # noqa: E402
 MANIFEST_RELATIVE = Path("evals/harness-suite/manifest.json")
 ALLOWED_SETS = frozenset({"capability", "regression"})
 ALLOWED_AREAS = frozenset({"installer", "doctor", "entry", "hooks", "retrieve"})
@@ -124,18 +131,26 @@ def _module_path(module: str) -> str:
 
 
 def _run_command(argv: list[str], *, root: Path, timeout: int) -> tuple[bool, str]:
-    try:
-        completed = subprocess.run(  # nosec B603 - argv list, no shell.
-            argv,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-            stdin=subprocess.DEVNULL,
+    with tempfile.TemporaryDirectory(prefix="ce-eval-run-", dir=fast_temp_base()) as temp_dir:
+        temp_root = Path(temp_dir)
+        worker_env = isolated_worker_env(
+            os.environ,
+            temp_root=temp_root,
+            grok_home=temp_root / "grok-home",
         )
-    except subprocess.TimeoutExpired:
-        return False, f"timeout after {timeout}s"
+        try:
+            completed = subprocess.run(  # nosec B603 - argv list, no shell.
+                argv,
+                cwd=root,
+                env=worker_env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"timeout after {timeout}s"
     output = (completed.stderr or "") + (completed.stdout or "")
     return completed.returncode == 0, output.strip()
 

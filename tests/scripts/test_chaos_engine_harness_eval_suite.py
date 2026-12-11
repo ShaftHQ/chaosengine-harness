@@ -220,6 +220,52 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertEqual(0.0, report["pass_at_k"])
 
+    def test_worker_env_strips_ambient_vars_and_isolates_tmpdir(self):
+        import os
+
+        probe_code = (
+            "import json, os, tempfile; "
+            "print(json.dumps({"
+            "'ag': os.environ.get('ANTIGRAVITY_CONVERSATION_ID'), "
+            "'ag2': os.environ.get('ANTIGRAVITY_AGENT'), "
+            "'graph': os.environ.get('CHAOS_ENGINE_GRAPHIFY_OUT'), "
+            "'palace': os.environ.get('CHAOS_ENGINE_MEMPALACE'), "
+            "'tmux': os.environ.get('TMUX'), "
+            "'pane': os.environ.get('TMUX_PANE'), "
+            "'tmpdir': os.environ.get('TMPDIR'), "
+            "'tempdir': tempfile.gettempdir()"
+            "}))"
+        )
+        dirty = {
+            "ANTIGRAVITY_CONVERSATION_ID": "conv-794",
+            "ANTIGRAVITY_AGENT": "1",
+            "CHAOS_ENGINE_GRAPHIFY_OUT": "/tmp/dirty-graph",
+            "CHAOS_ENGINE_MEMPALACE": "/tmp/dirty-palace",
+            "CHAOS_ENGINE_SESSION_ID": "sess-794",
+            "CODEX_THREAD_ID": "codex-794",
+            "OPENCODE_SESSION_ID": "opencode-794",
+            "TMUX": "/tmp/tmux-1000/default,1,0",
+            "TMUX_PANE": "%794",
+            "TMPDIR": "/tmp",
+        }
+        with unittest.mock.patch.dict(os.environ, dirty, clear=False):
+            ok1, out1 = _run_command([sys.executable, "-c", probe_code], root=ROOT, timeout=30)
+            ok2, out2 = _run_command([sys.executable, "-c", probe_code], root=ROOT, timeout=30)
+        self.assertTrue(ok1, msg=out1)
+        self.assertTrue(ok2, msg=out2)
+        data1 = json.loads(out1)
+        data2 = json.loads(out2)
+        for data in (data1, data2):
+            self.assertIsNone(data["ag"])
+            self.assertIsNone(data["ag2"])
+            self.assertIsNone(data["graph"])
+            self.assertIsNone(data["palace"])
+            self.assertIsNone(data["tmux"])
+            self.assertIsNone(data["pane"])
+            self.assertNotEqual("/tmp", data["tmpdir"])
+            self.assertEqual(data["tmpdir"], data["tempdir"])
+        self.assertNotEqual(data1["tmpdir"], data2["tmpdir"])
+
 
 if __name__ == "__main__":
     unittest.main()

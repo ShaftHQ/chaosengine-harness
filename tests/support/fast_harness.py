@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 
@@ -212,3 +213,111 @@ def shared_overlay_root(origin: Path, session_id: str) -> Path:
     digest = hashlib.sha256(str(origin.resolve()).encode("utf-8")).hexdigest()[:10]
     safe_id = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in session_id)[:48]
     return Path(tempfile.gettempdir()) / f"ce-shared-overlay-{safe_id}-{digest}"
+
+
+AMBIENT_ISOLATION_EXACT = frozenset({
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CHAOS_ENGINE_GRAPHIFY_OUT",
+    "CHAOS_ENGINE_MEMPALACE",
+    "CHAOS_ENGINE_MEMORY",
+    "CHAOS_ENGINE_MEMPALACE_BACKEND",
+    "CHAOS_ENGINE_STORE_REGISTRY",
+    "CHAOS_ENGINE_TASKS_DIR",
+    "CHAOS_ENGINE_STATE_DIR",
+    "CHAOS_ENGINE_SESSION_ID",
+    "CHAOS_ENGINE_PLAN_TASK",
+    "CHAOS_ENGINE_PLAN_TERMINAL_KEY",
+    "CHAOS_ENGINE_PLAN_MUX",
+    "CHAOS_ENGINE_PLAN_PANE_MODE",
+    "CHAOS_ENGINE_STICKY_CHECKLIST",
+    "CHAOS_ENGINE_PLAN_AUTO_PANE",
+    "CHAOS_ENGINE_HOST",
+    "CHAOS_ENGINE_HOOK_EVENT",
+    "CHAOS_ENGINE_HOOK_LAYER",
+    "CHAOS_ENGINE_USER_PAYLOAD",
+    "CHAOS_ENGINE_PROJECT_DIR",
+    "CHAOS_ENGINE_SCOPE",
+    "CHAOS_ENGINE_USER_DIR",
+    "CHAOS_ENGINE_USER_HOME",
+    "SHAFT_GRAPHIFY_OUT",
+    "SHAFT_MEMPALACE",
+    "CODEX_THREAD_ID",
+    "CODEX_HOME",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_PID",
+    "GROK_SESSION_ID",
+    "GROK_HOOK_EVENT",
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_PLUGIN_ROOT",
+    "CLAUDE_SESSION_ID",
+    "GEMINI_PROJECT_DIR",
+    "TMUX",
+    "TMUX_PANE",
+    "ZELLIJ",
+    "ZELLIJ_PANE_ID",
+    "ZELLIJ_SESSION_NAME",
+    "KITTY_WINDOW_ID",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+    "ITERM_SESSION_ID",
+    "TERM_SESSION_ID",
+    "KONSOLE_DBUS_SESSION",
+    "KONSOLE_DBUS_SERVICE",
+    "TILIX_ID",
+})
+AMBIENT_ISOLATION_PREFIXES = ("ANTIGRAVITY_",)
+
+
+def is_ambient_isolated_env_key(name: str) -> bool:
+    """True for ambient host/session/mux/store overrides stripped for CI parity (#794)."""
+    return name in AMBIENT_ISOLATION_EXACT or name.startswith(AMBIENT_ISOLATION_PREFIXES)
+
+
+def strip_ambient_harness_env(environ: MutableMapping[str, str]) -> list[str]:
+    """Remove ambient host/session/mux/store env vars from *environ* in place."""
+    removed = sorted(key for key in list(environ) if is_ambient_isolated_env_key(key))
+    for key in removed:
+        environ.pop(key, None)
+    return removed
+
+
+def fast_temp_base() -> str:
+    """Return a fast executable base temp dir (``/dev/shm/ce-pytest-<uid>`` when viable)."""
+    fast_env = select_fast_temp_and_pycache()
+    base_tmp = fast_env["TMPDIR"]
+    if (
+        os.name != "nt"
+        and base_tmp.startswith("/dev/shm/")
+        and (os.statvfs("/dev/shm").f_flag & getattr(os, "ST_NOEXEC", 0))
+    ):
+        return tempfile.gettempdir()
+    return base_tmp
+
+
+def isolated_worker_env(
+    environ: Mapping[str, str],
+    *,
+    temp_root: Path,
+    grok_home: Path | None = None,
+) -> dict[str, str]:
+    """Build a CI-parity worker env with ambient overrides stripped and temp isolated (#794)."""
+    worker_env = dict(environ)
+    strip_ambient_harness_env(worker_env)
+    fast_env = select_fast_temp_and_pycache()
+    worker_env.setdefault("CHAOS_ENGINE_STORE_REFRESH", "0")
+    worker_env.setdefault("PYTHONPYCACHEPREFIX", fast_env["PYTHONPYCACHEPREFIX"])
+    worker_env.pop("PYTHONDONTWRITEBYTECODE", None)
+    temp_dir = str(temp_root)
+    worker_env["TMPDIR"] = temp_dir
+    worker_env["TEMP"] = temp_dir
+    worker_env["TMP"] = temp_dir
+    if grok_home is not None:
+        grok_home.mkdir(parents=True, exist_ok=True)
+        worker_env.setdefault("CHAOS_ENGINE_PROTECTED_GROK_HOME", str(grok_home))
+        worker_env["GROK_HOME"] = str(grok_home)
+        worker_env.setdefault(
+            "CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG",
+            str(temp_root / "grok-home.tripwire.log"),
+        )
+    return worker_env
