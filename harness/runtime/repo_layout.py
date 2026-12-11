@@ -286,6 +286,29 @@ _DUAL_ROOT_FILES = (
 )
 
 
+_SKIP_SNAPSHOT_NAMES = frozenset({"__pycache__", ".git", ".chaos-engine", ".chaos-engine-state"})
+
+
+def _snapshot_ignore(source_root: Path, *, skip_top_tests: bool = False):
+    source_resolved = source_root.resolve()
+
+    def _ignore(directory: str, names: list[str]) -> set[str]:
+        dir_path = Path(directory)
+        at_root = skip_top_tests and dir_path.resolve() == source_resolved
+        ignored: set[str] = set()
+        for name in names:
+            if (
+                name in _SKIP_SNAPSHOT_NAMES
+                or name.endswith(".pyc")
+                or (at_root and name == "tests")
+                or (dir_path / name).is_symlink()
+            ):
+                ignored.add(name)
+        return ignored
+
+    return _ignore
+
+
 def stage_local_reinstall_snapshot(project: Path) -> Path | None:
     """Copy a local harness source tree (legacy or dual-layout) outside *project*."""
     import shutil
@@ -293,10 +316,9 @@ def stage_local_reinstall_snapshot(project: Path) -> Path | None:
 
     project = Path(project)
     source = project / "chaos-engine"
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
-    if (source / "install.py").is_file():
+    if not source.is_symlink() and (source / "install.py").is_file():
         snapshot = Path(tempfile.mkdtemp(prefix="chaos-engine-maintain-")) / "chaos-engine"
-        shutil.copytree(source, snapshot, ignore=ignore)
+        shutil.copytree(source, snapshot, ignore=_snapshot_ignore(source, skip_top_tests=True))
     elif (
         (project / "harness" / "identity.md").is_file()
         and (project / "installer" / "install.py").is_file()
@@ -311,7 +333,7 @@ def stage_local_reinstall_snapshot(project: Path) -> Path | None:
         for dirname in _DUAL_SOURCE_DIRS:
             sub = project / dirname
             if sub.is_dir() and not sub.is_symlink():
-                shutil.copytree(sub, snapshot / dirname, ignore=ignore)
+                shutil.copytree(sub, snapshot / dirname, ignore=_snapshot_ignore(sub))
     else:
         return None
     for kind in ("ce-pack", "ce-addons"):
@@ -322,5 +344,5 @@ def stage_local_reinstall_snapshot(project: Path) -> Path | None:
             if destination.exists() or path.resolve() == destination.resolve():
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(path, destination, ignore=ignore)
+            shutil.copytree(path, destination, ignore=_snapshot_ignore(path))
     return snapshot

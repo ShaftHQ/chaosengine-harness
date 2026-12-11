@@ -893,6 +893,8 @@ def maintain(installed_root: Path, *, runner=None) -> int:
         return 1
     effective_root = _resolve_overlay_root(installed_root, project)
     mindset_path = runtime_module(installed_root, "harness_mindset.py")
+    if not mindset_path.is_file():
+        mindset_path = runtime_module(effective_root, "harness_mindset.py")
     if mindset_path.is_file():
         mindset = _runpy(mindset_path, "_chaos_engine_harness_mindset")
         pruned = mindset["prune_orphaned_host_entries"](project)
@@ -944,12 +946,11 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
         return flag in arguments or any(item.startswith(prefix) for item in arguments)
 
     project = shared_project_root(_resolve_invocation_project(installed_root, arguments)[0])
-    bootstrap = installed_root / "bootstrap.py"
-    if not bootstrap.is_file():
-        bootstrap = project / ".chaos-engine" / "bootstrap.py"
-    if not bootstrap.is_file():
-        bootstrap = Path(__file__).resolve().parent / "bootstrap.py"
-    if not bootstrap.is_file():
+    bootstrap = next(
+        (p for p in (installed_root / "bootstrap.py", project / ".chaos-engine" / "bootstrap.py", project / "bootstrap.py", Path(__file__).resolve().parent / "bootstrap.py") if p.is_file()),
+        None,
+    )
+    if bootstrap is None:
         print("upgrade: bootstrap.py not found", file=sys.stderr)
         return 1
     import json

@@ -82,9 +82,11 @@ _STRIP_HOST_EXACT = frozenset({
     "CE_HOOK_DAEMON",
     "CLAUDE_PROJECT_DIR",
     "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_PLUGIN_ROOT",
     "GEMINI_PROJECT_DIR",
     "GROK_HOOK_EVENT",
     "GROK_HOME",
+    "GROK_SESSION_ID",
     "CODEX_THREAD_ID",
     "CODEX_SANDBOX",
     "CODEX_HOME",
@@ -94,7 +96,7 @@ _STRIP_HOST_EXACT = frozenset({
     "COPILOT_CLI",
     "COPILOT_HOME",
 })
-_STRIP_HOST_PREFIXES = ("CHAOS_ENGINE_", "CE_HOOK_", "GITHUB_COPILOT_")
+_STRIP_HOST_PREFIXES = ("CHAOS_", "CE_HOOK_", "GITHUB_COPILOT_", "ANTIGRAVITY_")
 
 
 def _bench_env(project: Path) -> dict[str, str]:
