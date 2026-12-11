@@ -283,14 +283,14 @@ def shares_git_directory(cwd: Path) -> bool:
     """True inside a linked worktree, or a main checkout that has linked worktrees."""
     for candidate in (cwd, *cwd.parents):
         marker = candidate / ".git"
-        if marker.is_file():
-            try:
+        try:
+            if marker.is_file():
                 return "/worktrees/" in marker.read_text(encoding="utf-8").replace("\\", "/")
-            except OSError:
-                return False
-        if marker.is_dir():
-            worktrees = marker / "worktrees"
-            return worktrees.is_dir() and any(worktrees.iterdir())
+            if marker.is_dir():
+                worktrees = marker / "worktrees"
+                return worktrees.is_dir() and any(worktrees.iterdir())
+        except OSError:
+            return False
     return False
 
 
@@ -702,8 +702,14 @@ def _terminal_unpaid(event: dict, session_id: str) -> bool:
         return False
     if reflection.has_valid_terminal_receipt(session_id):
         return False
-    if _retrospective_note_pays(event):
-        _remember_retrospective_paid(session_id)
+    if _terminal_unpaid_msg := _terminal_note(event):
+        pass
+    if not reflection.has_valid_terminal_receipt(session_id) and _retrospective_note_pays(event):
+        _remember_retrospective_paid(
+            session_id,
+            message=_terminal_unpaid_msg,
+            project=Path(str(event.get("cwd") or Path.cwd())),
+        )
         return False
     if _retrospective_closed(session_id, event):
         return False
@@ -745,7 +751,11 @@ def _terminal_reflection_reason(event: dict, session_id: str) -> str:
                 else reflection.session_elapsed_seconds(session_id)
             )
             if elapsed is not None and elapsed > 3600:
-                reflection.accept_terminal_reflection(session_id)
+                _remember_retrospective_paid(
+                    session_id,
+                    message=_terminal_note(event),
+                    project=Path(str(event.get("cwd") or Path.cwd())),
+                )
         return ""
     if _activity_recorded(session_id, "terminal-reflection-demanded"):
         return ""
@@ -1261,14 +1271,27 @@ def _next_action_merge_reason(event: dict) -> str:
     if _merge_watcher_running(event, number) or _auto_merge_armed(event, number):
         return ""
     return (
-        f"Next action: merge PR {number} has no auto-merge and no merge watcher. "
-        f"Hint: arm `gh pr merge {number} --auto` or run "
-        f"`scripts/agents/watch_pr_checks.py --pr {number} --until-merged`."
+        f"Next action: merge PR {number} has no merge watcher. "
+        f"Hint: wait for required checks green, resolve review threads, and run "
+        f"`gh pr merge {number} --merge` (or `scripts/agents/watch_pr_checks.py --pr {number} --until-merged`)."
     )
 
 
+def _stop_mount_unavailable(event: dict) -> bool:
+    import errno as _errno
+
+    cwd = event.get("cwd")
+    if isinstance(cwd, str) and cwd.strip():
+        try:
+            os.stat(cwd)
+        except OSError as exc:
+            if exc.errno in {getattr(_errno, "ENOTCONN", 107), getattr(_errno, "ESTALE", 116)}:
+                return True
+    return False
+
+
 def _stop_block_reason(event: dict, session_id: str) -> str:
-    if _stop_turn_closed(event):
+    if _stop_turn_closed(event) or _stop_mount_unavailable(event):
         return ""
     # An open delivery PR outranks Learning Session and the host stop retry.
     # Otherwise the turn ends when the PR is only opened.
@@ -1335,10 +1358,36 @@ def blocked_outcome_reason(text: str) -> str | None:
     return None
 
 
-def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[str, str | None]:
+def _is_edit_mismatch_failure(tool_name: str, blob: str) -> bool:
+    """True when a non-shell edit tool failed only on snippet/target matching."""
+    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    if kind not in _ARCH_EDIT_KINDS or kind in {"bash", "shell", "runcommand"}:
+        return False
+    low = str(blob or "").casefold()
+    return any(
+        marker in low
+        for marker in (
+            "target content not found",
+            "target not found",
+            "old_string not found",
+            "oldstring not found",
+            "not found in file",
+            "no match",
+            "multiple occurrences",
+            "not unique",
+            "could not find",
+            "exact match",
+        )
+    )
+
+
+def classify_result_failure(
+    result: object, commands: tuple[str, ...], *, tool_name: str = ""
+) -> tuple[str, str | None]:
     """Classify a failed command beside the failure_class write.
 
-    Returns ``(env-unavailable, tool)``, ``(blocked, None)``, or ``(tool-failure, None)``.
+    Returns ``(env-unavailable, tool)``, ``(blocked, None)``,
+    ``(edit-mismatch, None)``, or ``(tool-failure, None)``.
     A block is a safety or environment stop, not a product-check failure.
     """
     payload = result if isinstance(result, dict) else {}
@@ -1351,8 +1400,12 @@ def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[
         if isinstance(value, str) and value.strip():
             parts.append(value.strip())
     errno_name = payload.get("errno_name", payload.get("errno", ""))
-    if errno_name == 2:
+    if errno_name in (2, "2"):
         errno_name = "ENOENT"
+    elif errno_name in (107, "107"):
+        errno_name = "ENOTCONN"
+    elif errno_name in (116, "116"):
+        errno_name = "ESTALE"
     command = commands[0] if commands else ""
     blob = "\n".join(parts)
     tool = reflection.classify_env_unavailable(
@@ -1365,6 +1418,8 @@ def classify_result_failure(result: object, commands: tuple[str, ...]) -> tuple[
         return "env-unavailable", tool
     if blocked_outcome_reason(blob):
         return "blocked", None
+    if _is_edit_mismatch_failure(tool_name, blob):
+        return "edit-mismatch", None
     return "tool-failure", None
 
 
@@ -1505,7 +1560,7 @@ def _record_failed_result(
         shown: dict = {}
     else:
         failure_class, missing_tool = classify_result_failure(
-            result if isinstance(result, dict) else {}, commands
+            result if isinstance(result, dict) else {}, commands, tool_name=tool_name
         )
         shown = result if isinstance(result, dict) else {}
         chunks = [

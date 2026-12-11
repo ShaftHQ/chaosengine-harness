@@ -101,16 +101,25 @@ def display_width(text: str) -> int:
     clean = _strip_ansi(text)
     total = 0
     after_zwj = False
+    prev_cw = 0
     for ch in clean:
         if ch == "\u200d":
             after_zwj = True
+            prev_cw = 0
+            continue
+        if ch == "\ufe0f":
+            if prev_cw == 1 and not after_zwj:
+                total += 1
+                prev_cw = 2
             continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
             after_zwj = False
+            prev_cw = cw
             continue
         if cw > 0:
             after_zwj = False
+            prev_cw = cw
         total += cw
     return total
 
@@ -125,16 +134,32 @@ def _slice_to_width(clean: str, budget: int) -> str:
     out: list[str] = []
     used = 0
     after_zwj = False
+    prev_cw = 0
     for ch in clean:
         if ch == "\u200d":
             if out:
                 out.append(ch)
                 after_zwj = True
+                prev_cw = 0
+            continue
+        if ch == "\ufe0f":
+            if out and prev_cw == 1 and not after_zwj:
+                if used + 1 > budget:
+                    # Pop the narrow base so a half-rendered VS16 base isn't left stranded.
+                    out.pop()
+                    used -= 1
+                    break
+                out.append(ch)
+                used += 1
+                prev_cw = 2
+            elif out:
+                out.append(ch)
             continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
             out.append(ch)
             after_zwj = False
+            prev_cw = cw
             continue
         if cw == 0:
             if out:
@@ -145,6 +170,7 @@ def _slice_to_width(clean: str, budget: int) -> str:
             break
         out.append(ch)
         used += cw
+        prev_cw = cw
     while out and out[-1] == "\u200d":
         out.pop()
     return "".join(out)

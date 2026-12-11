@@ -101,6 +101,7 @@ def evaluate_continuation(
     same_fail_hash_count: int = 0,
     user_aborted: bool = False,
     compaction_pending: bool = False,
+    env_unavailable: bool = False,
     resume_text: str = "",
 ) -> dict[str, Any]:
     """Single provider-neutral continuation decision function (REQ-5).
@@ -119,6 +120,8 @@ def evaluate_continuation(
         return {"continue_loop": False, "exit_code": 0, "reason": "user_aborted", "prompt": ""}
     if compaction_pending:
         return {"continue_loop": False, "exit_code": 0, "reason": "compaction_pending", "prompt": ""}
+    if env_unavailable:
+        return {"continue_loop": False, "exit_code": 0, "reason": "blocked: env_unavailable", "prompt": ""}
     if not open_items:
         return {"continue_loop": False, "exit_code": 0, "reason": "all_items_closed", "prompt": ""}
     if iterations_used >= max_iterations:
@@ -431,8 +434,15 @@ def evaluate_task_stop(
     open_fail_max = max((int(item.get("same_fail_hash_count") or 0) for item in open_items), default=0)
     same_fail = max(open_fail_max, int(state.get("same_fail_hash_count", 0))) if open_items else 0
     workdir = Path(str(ledger_mod.last_field(rows, "workdir") or cwd))
+    env_unavail = False
+    try:
+        os.stat(workdir)
+    except OSError as exc:
+        import errno as _errno
+        if exc.errno in {getattr(_errno, "ENOTCONN", 107), getattr(_errno, "ESTALE", 116)}:
+            env_unavail = True
 
-    if record_progress and open_items and not eff_aborted and not eff_compacting:
+    if record_progress and open_items and not eff_aborted and not eff_compacting and not env_unavail:
         sig = progress_fingerprint(workdir, len(rows))
         last_sig = state.get("last_sig")
         if last_sig is None or sig != last_sig:
@@ -452,6 +462,7 @@ def evaluate_task_stop(
         same_fail_hash_count=same_fail,
         user_aborted=eff_aborted,
         compaction_pending=eff_compacting,
+        env_unavailable=env_unavail,
         resume_text=resume_text,
     )
     if record_progress:

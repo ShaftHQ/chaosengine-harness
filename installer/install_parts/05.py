@@ -579,6 +579,50 @@ def doctor_with_dependencies(
     except (OSError, RuntimeError, ValueError, AttributeError, ImportError, TypeError):
         # Optional #5689/#5811 probes; missing helpers must not crash doctor.
         pass
+    try:
+        import errno as _errno
+
+        prereq_path = runtime_module(checkout_root(), "prerequisites.py")
+        stale_entries: list[str] = []
+        fix_next_msg = ""
+        if prereq_path.is_file():
+            _pspec = _ilu.spec_from_file_location("ce_prerequisites_doctor", prereq_path)
+            if _pspec is not None and _pspec.loader is not None:
+                _pmod = _ilu.module_from_spec(_pspec)
+                _pspec.loader.exec_module(_pmod)
+                if hasattr(_pmod, "stale_fuse_path_entries"):
+                    stale_entries = list(_pmod.stale_fuse_path_entries())
+                if stale_entries and hasattr(_pmod, "stale_fuse_path_fix_next"):
+                    fix_next_msg = str(_pmod.stale_fuse_path_fix_next(stale_entries))
+        else:
+            enotconn = getattr(_errno, "ENOTCONN", 107)
+            for _seg in os.environ.get("PATH", "").split(os.pathsep):
+                if _seg.strip():
+                    try:
+                        os.stat(_seg.strip())
+                    except OSError as _exc:
+                        if _exc.errno == enotconn:
+                            stale_entries.append(_seg.strip())
+        if stale_entries and isinstance(components, dict):
+            detail_msg = f"Stale FUSE/disconnected mount in PATH (ENOTCONN): {', '.join(stale_entries)}"
+            if not fix_next_msg:
+                fix_next_msg = f"Unmount/remount or remove stale PATH entry: {', '.join(stale_entries)}"
+            components["stale-fuse-path"] = {
+                "status": "sync-advisory",
+                "taskImpact": "advisory",
+                "code": "CE_STALE_FUSE_PATH",
+                "detail": detail_msg,
+                "fixNext": fix_next_msg,
+                "entries": stale_entries,
+                "hostEnvironment": {
+                    "status": "sync-advisory",
+                    "code": "CE_STALE_FUSE_PATH",
+                    "detail": detail_msg,
+                    "fixNext": fix_next_msg,
+                },
+            }
+    except (OSError, RuntimeError, ValueError, AttributeError, ImportError, TypeError):
+        pass
     result.setdefault(
         "officialSelfHeal",
         {"healed": [], "failed": [], "skipped": []},

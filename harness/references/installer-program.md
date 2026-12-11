@@ -473,8 +473,11 @@ shrinks, lower `bytes` to the new measurement.
 
 Before moving, merging or deleting a guidance line, search `tests/scripts` for
 its phrase. A pinned phrase stays where its test reads it, or the test moves
-with it in the same commit. Specialist skills that load one per turn may repeat a
-rule on purpose; link instead only within one skill.
+with it in the same commit. When relocating or resizing `references/*.md`
+files, also verify downstream `harness_pin.txt` adopter contract tests such as
+`SHAFT_ENGINE/tests/scripts/test_overlay_pre_push.py` before pushing. Specialist
+skills that load one per turn may repeat a rule on purpose; link instead only
+within one skill.
 
 ### Harness file index
 

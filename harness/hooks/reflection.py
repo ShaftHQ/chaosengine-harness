@@ -280,14 +280,23 @@ def classify_env_unavailable(
     errno_name: object = "",
     command: object = "",
 ) -> str | None:
-    """Return the missing tool when the executable is not on PATH.
+    """Return the missing tool/mount cause when execution environment is unavailable.
 
-    Exit 1 and exit 139 stay real attempts. Exit 127, ENOENT, and a short
+    Exit 1 and exit 139 stay real attempts unless ENOTCONN/ESTALE mount
+    disconnection is detected. Exit 127, ENOENT, ENOTCONN, ESTALE, and a short
     named missing-tool line are env-unavailable.
     """
+    text = str(stderr or "").strip()
+    errno_str = str(errno_name or "").strip().upper()
+    mount_disconnect = (
+        errno_str in {"ENOTCONN", "107", "ESTALE", "116"}
+        or "transport endpoint is not connected" in text.casefold()
+        or "stale file handle" in text.casefold()
+    )
+    if mount_disconnect:
+        return _command_tool(str(command)) if str(command or "").strip() else "mount"
     if exit_code in {1, 139}:
         return None
-    text = str(stderr or "").strip()
     short = text if len(text) <= 200 and text.count("\n") <= 2 else ""
     named = None
     if short:
@@ -304,8 +313,7 @@ def classify_env_unavailable(
                 named = quoted.group("tool").replace("\\", "/").rstrip("/").split("/")[-1]
             elif re.search(r"(?i)command not found|no such file or directory", short) and len(short) <= 120:
                 named = _command_tool(str(command))
-    errno = str(errno_name or "").strip().upper()
-    enoent = errno in {"ENOENT", "2"}
+    enoent = errno_str in {"ENOENT", "2"}
     if exit_code == 127 or enoent or named:
         tool = named or _command_tool(str(command))
         return tool.split("/")[-1] or "tool"
@@ -1041,12 +1049,8 @@ def has_valid_terminal_receipt(session_id: str) -> bool:
     return terminal
 
 
-def accept_terminal_reflection(session_id: str) -> bool:
-    """Record that this session's terminal reflection was accepted.
-
-    The ledger stores acceptance only. It does not store the reflection text.
-    One acceptance covers every later stop in the session.
-    """
+def accept_terminal_reflection(session_id: str, *, durable_disposition: str = "nothing-durable") -> bool:
+    """Record that this session's terminal reflection was accepted (#787)."""
     if has_valid_terminal_receipt(session_id):
         return True
     if not isinstance(session_id, str) or not session_id.strip():
@@ -1054,6 +1058,7 @@ def accept_terminal_reflection(session_id: str) -> bool:
     if _ensure_session_token(session_id) is None:
         return False
     active = active_entries(session_id)
+    disp = durable_disposition if durable_disposition in {"persisted", "nothing-durable"} else "nothing-durable"
     entry = {
         "schemaVersion": SCHEMA_VERSION,
         "kind": "reflection-receipt",
@@ -1068,7 +1073,7 @@ def accept_terminal_reflection(session_id: str) -> bool:
         "changedApproach": "later stops skip this demand",
         "proofCommandOrCheck": "terminal reflection labels present",
         "proofOutcome": "accepted",
-        "durableDisposition": "nothing-durable",
+        "durableDisposition": disp,
         "noDeferredOrRiskWork": True,
         "observedAt": datetime.now(UTC).isoformat(),
     }

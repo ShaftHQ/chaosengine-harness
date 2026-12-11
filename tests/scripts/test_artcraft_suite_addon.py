@@ -129,6 +129,50 @@ class ArtCraftSuiteAddonTests(unittest.TestCase):
       pr = harness_index.verify_skill_entrypoints_and_links(fx)
       self.assertTrue(any("orphan-nested-skill-dir" in p for p in pr) and any("skills/no/SKILL.md" in p for p in pr) and any("nope.md" in p for p in pr), pr)
 
+  def test_github_release_fallback_parses_sha256sums_txt(self) -> None:
+    import hashlib, io, tarfile
+    from unittest import mock
+
+    ctl = _ctl()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+      raw = b"#!/bin/sh\n"
+      ti = tarfile.TarInfo("lightcraft-cli")
+      ti.size = len(raw)
+      tf.addfile(ti, io.BytesIO(raw))
+    payload = buf.getvalue()
+    good_sha = hashlib.sha256(payload).hexdigest()
+    sums_body = f"{'0' * 64}  other-app.tar.gz\n{good_sha}  *lightcraft-linux-x86_64.tar.gz\n".encode()
+    release_json = json.dumps({
+        "assets": [
+            {"name": "lightcraft-linux-x86_64.tar.gz", "browser_download_url": "https://example.test/asset.tar.gz"},
+            {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.test/SHA256SUMS.txt"},
+        ]
+    }).encode()
+
+    def _fake_req(url: str):
+      if "launcher-catalog.toml" in url:
+        raise RuntimeError("offline")
+      if "releases/latest" in url:
+        return b"", "https://github.com/storytold/lightcraft/releases/tag/v0.22.0"
+      if "api.github.com" in url:
+        return release_json, url
+      if url.endswith("SHA256SUMS.txt"):
+        return sums_body, url
+      if url.endswith("asset.tar.gz"):
+        return payload, url
+      raise AssertionError(f"unexpected url: {url}")
+
+    with tempfile.TemporaryDirectory() as td, mock.patch.object(ctl, "_req", side_effect=_fake_req), mock.patch.object(ctl.platform, "system", return_value="Linux"), mock.patch.object(ctl.platform, "machine", return_value="x86_64"):
+      tp = Path(td)
+      res = ctl._inst("lightcraft", "stable", tp / "opt", tp / "bin", False, False)
+      self.assertEqual(res["status"], "installed")
+
+      bad_sums = f"{'f' * 64}  lightcraft-linux-x86_64.tar.gz\n".encode()
+      with mock.patch.object(ctl, "_req", side_effect=lambda u: (bad_sums, u) if u.endswith("SHA256SUMS.txt") else _fake_req(u)):
+        with self.assertRaisesRegex(RuntimeError, "sha256 mismatch"):
+          ctl._inst("lightcraft", "stable", tp / "opt2", tp / "bin2", False, False)
+
 
 if __name__ == "__main__":
   unittest.main()

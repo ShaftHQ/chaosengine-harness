@@ -46,7 +46,9 @@ documentation edit.
    always-loaded instruction surface or deletes/renames a tracked reference or
    companion file, search `tests/` for every test referencing the edited path or
    removed basename and run those tests locally. Offline docs-drift checks do not
-   cover cross-cutting contract assertions.
+   cover cross-cutting contract assertions. Also check downstream adopter
+   pin contracts (`tests/scripts/test_overlay_pre_push.py` and
+   `harness_pin.txt`) before relocating or resizing `references/*.md` files.
 7. Component opt-outs (#487): when adding any `--without-*` component opt-out,
    trace every downstream receipt consumer (host renderers, doctor, repair) and
    every shared setup helper before pushing; skip the disabled component inside
@@ -58,5 +60,7 @@ The installer pages name every client id, every inference variable, and the
 explicit `--hosts` / `-Hosts` / `CHAOS_ENGINE_HOST` forms under the one-liner.
 `tests/scripts/test_chaos_engine_host_completion_7813.py` (in
 ShaftHQ/SHAFT_ENGINE, against its `chaos-engine/README.md`) fails when that
-section is missing or sits above the command. This repository's CI does not
-run it.
+section is missing or sits above the command, and
+`SHAFT_ENGINE/tests/scripts/test_overlay_pre_push.py` validates downstream
+`harness_pin.txt` and reference budget pins before upgrades. This repository's
+CI does not run it.

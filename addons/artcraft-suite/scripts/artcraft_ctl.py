@@ -263,7 +263,18 @@ def _inst(tid: str, cha: str, udir: Path, bdir: Path, src: bool, dry: bool) -> d
       if not nm:
         raise RuntimeError(f"no {oid}/{ar} asset for {s['repo']}")
       u = at[nm]
-      sh = _req(at[nm + ".sha256"])[0].decode().split()[0].lower() if nm + ".sha256" in at else ""
+      sh = ""
+      if nm + ".sha256" in at:
+        sh = _req(at[nm + ".sha256"])[0].decode(errors="replace").split()[0].lower()
+      elif "SHA256SUMS.txt" in at:
+        sums = _req(at["SHA256SUMS.txt"])[0].decode(errors="replace")
+        for line in sums.splitlines():
+          parts = line.strip().split(None, 1)
+          if len(parts) == 2:
+            digest, fname = parts[0].lower(), parts[1].lstrip("*").strip()
+            if len(digest) == 64 and (fname == nm or Path(fname).name == nm):
+              sh = digest
+              break
     bl = _req(u)[0]
     if sh and hashlib.sha256(bl).hexdigest().lower() != sh:
       raise RuntimeError("sha256 mismatch")

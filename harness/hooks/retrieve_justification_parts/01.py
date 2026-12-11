@@ -1,6 +1,6 @@
 from __future__ import annotations
 def _find_start_paths(arguments: list[str]) -> list[str]:
-    """Start paths only. `-name` operands and `-exec` bodies are not file paths."""
+    """Start paths only: stop once any find expression primary begins."""
     paths: list[str] = []
     index = 0
     while index < len(arguments):
@@ -8,18 +8,14 @@ def _find_start_paths(arguments: list[str]) -> list[str]:
         if _read_operand(item) != _unquote(item):
             index += 1
             continue
-        if item in {"-exec", "-execdir", "-ok", "-okdir"}:
-            index += 1
-            while index < len(arguments) and arguments[index] not in {";", "+"}:
-                index += 1
+        if item in {"-H", "-L", "-P"} or (item.startswith("-O") and len(item) >= 2):
             index += 1
             continue
-        if item in _FIND_ARG_FLAGS or item in _GLOB_FLAGS:
+        if item == "-D":
             index += 2 if index + 1 < len(arguments) else 1
             continue
-        if item.startswith("-"):
-            index += 1
-            continue
+        if item.startswith("-") or item in {"(", ")", "!", ","}:
+            break
         paths.append(item)
         index += 1
     return paths
@@ -98,6 +94,12 @@ def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None)
     head, arguments = _command_head(_tokens(segment))
     if head in _STDIN_FILTERS:
         paths = _stdin_filter_files(head, arguments)
+    elif head == "find":
+        paths = _find_start_paths(arguments)
+        if not paths:
+            return cwd is None or exploratory_project_path(project, str(cwd))
+    elif head in _SEARCH_HEADS:
+        paths = _positionals(arguments)[0][1:]
     elif head in _PY or not head:
         paths = _shell_read_paths(segment)
     else:

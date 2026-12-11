@@ -192,6 +192,7 @@ def test_render_tui_empty_width_parity_and_wide_unicode_alignment(monkeypatch):
 
     master_fd, slave_fd = pty.openpty()
     try:
+        monkeypatch.setenv("TERM", "xterm-256color")
         monkeypatch.setenv("COLUMNS", "80")
         monkeypatch.setenv("LINES", "24")
         fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 148, 0, 0))
@@ -234,6 +235,8 @@ def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
 
     assert plan_render.display_width("👨‍💻") == 2
     assert plan_render.display_width("👨‍👩‍👧‍👦") == 2
+    assert plan_render.display_width("⚠️") == 2
+    assert plan_render.display_width("❤️") == 2
     clipped = plan_render._clip_visible("👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦", 5, unicode=True)
     assert not clipped.rstrip("…").endswith("\u200d")
 
@@ -242,13 +245,23 @@ def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
         subprocess.run(["tmux", "-L", srv, "new-session", "-d", "-s", "z", "-x", "100", "-y", "10", "cat"], check=True, timeout=5)
         try:
             pts = subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{pane_tty}"], text=True).strip()
-            p = {"task": "zwj", "steps": [{"id": "s1", "title": "Coder 👨‍💻 Family 👨‍👩‍👧‍👦 日本語 ⚠️", "status": "pending"}]}
+
+            def _tmux_cursor_x(payload: str) -> int:
+                with open(pts, "wb") as f:
+                    f.write(b"\x1b[2J\x1b[H" + payload.encode("utf-8"))
+                    f.flush()
+                deadline = time.monotonic() + 2.0
+                cx = 0
+                while time.monotonic() < deadline:
+                    cx = int(subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{cursor_x}"], text=True).strip())
+                    if cx > 0:
+                        return cx
+                return cx
+
+            family_w = _tmux_cursor_x("👨‍👩‍👧‍👦")
+            title = "Coder 👨‍💻 Family 👨‍👩‍👧‍👦 日本語 ⚠️" if family_w == 2 else "Coder 👨‍💻 日本語 ⚠️"
+            p = {"task": "zwj", "steps": [{"id": "s1", "title": title, "status": "pending"}]}
             row = plan_render.render_tui(p, plan_render.fixed_caps(unicode=True, width=60, tty=True, color="")).splitlines()[3]
-            with open(pts, "wb") as f:
-                f.write(b"\x1b[2J\x1b[H" + row.encode("utf-8"))
-                f.flush()
-            time.sleep(0.05)
-            cx = int(subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{cursor_x}"], text=True).strip())
-            assert cx == 60
+            assert _tmux_cursor_x(row) == 60
         finally:
             subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)

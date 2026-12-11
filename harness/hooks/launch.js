@@ -28,7 +28,10 @@ function antigravityDenyPayload(message, event) {
       terminationBehavior: "terminate",
     };
   }
-  if (event === "Stop") return { decision: "continue", reason: message };
+  if (event === "Stop") {
+    if (message === CWD_UNAVAILABLE) return {};
+    return { decision: "continue", reason: message };
+  }
   if (["PostToolUse", "SessionStart", "PostInvocation"].includes(event)) return {};
   return { decision: "deny", reason: message };
 }
@@ -37,6 +40,9 @@ function deny(message, code = 2) {
   const host = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
   const event = process.env.CHAOS_ENGINE_HOOK_EVENT || null;
   if (host === "antigravity") {
+    if (event === "Stop" && message === CWD_UNAVAILABLE) {
+      process.stderr.write(message + "\n");
+    }
     process.stdout.write(JSON.stringify(antigravityDenyPayload(message, event)) + "\n");
     process.exit(0);
   }

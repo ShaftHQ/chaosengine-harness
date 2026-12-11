@@ -835,6 +835,13 @@ class AntigravitySupportTests(unittest.TestCase):
         self.assertIn("keep", text)
         self.assertEqual(b"@AGENTS.md\n", self.hosts.claude_pointer_bytes())
 
+    def test_issue_791_antigravity_stop_cwd_unavailable_allows_cleanly(self):
+        payload = self.launch._antigravity_deny_payload(self.launch.CWD_UNAVAILABLE, "Stop")
+        self.assertEqual({}, payload)
+        self.assertNotEqual("continue", payload.get("decision"))
+        other = self.launch._antigravity_deny_payload("normal stop block", "Stop")
+        self.assertEqual({"decision": "continue", "reason": "normal stop block"}, other)
+
 
 if __name__ == "__main__":
     unittest.main()

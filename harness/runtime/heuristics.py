@@ -54,13 +54,12 @@ def _find_item(document: dict[str, Any], item_id: str) -> dict[str, Any]:
             return item
     raise ValueError(f"unknown heuristic id: {cleaned}")
 
-# Privacy: reject secrets, paths, URLs, transcripts (aligned with learning.py intent).
+# Privacy: reject secrets, paths, URLs, transcripts while preserving technical backticks/flags (#787 BUG-08).
 PRIVATE = (
     re.compile(r"(?i)(?:gh[oprsu]_|github_pat_|sk-|api[_-]?key|password|secret|token)[A-Za-z0-9_:=./+\-]{8,}"),
     re.compile(r"(?i)(?:[A-Z]:\\|/(?:home|users|root|private|opt)/)"),
     re.compile(r"(?i)https?://"),
     re.compile(r"(?i)\b(?:raw\s+)?(?:system\s+)?prompt\b|\btranscript\b|\btraceback\b"),
-    re.compile(r"`"),
     re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE),
 )
 
@@ -76,7 +75,20 @@ def project_root(start: Path | None = None) -> Path:
 
 
 def index_path(project: Path | None = None) -> Path:
-    return project_root(project) / INDEX_RELATIVE
+    root = project_root(project)
+    up_path = Path(__file__).resolve().with_name("user_paths.py")
+    if up_path.is_file():
+        try:
+            import importlib.util as _ilu
+
+            spec = _ilu.spec_from_file_location("ce_heur_user_paths", up_path)
+            if spec is not None and spec.loader is not None:
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod.workspace_state_dir(root) / "heuristics" / "index.json"
+        except Exception:
+            pass
+    return root / ".chaos-engine-state" / "heuristics" / "index.json"
 
 
 def _empty() -> dict[str, Any]:
@@ -106,6 +118,18 @@ def load_index(project: Path | None = None) -> dict[str, Any]:
     return document
 
 
+def _evict_by_utility(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if len(items) <= MAX_STORE:
+        return items
+    ranked = sorted(
+        enumerate(items),
+        key=lambda pair: (_net_score(pair[1]), int(pair[1].get("at") or 0), pair[0]),
+        reverse=True,
+    )
+    kept_indices = sorted(idx for idx, _ in ranked[:MAX_STORE])
+    return [items[idx] for idx in kept_indices]
+
+
 def save_index(document: dict[str, Any], project: Path | None = None) -> Path:
     path = index_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,7 +139,7 @@ def save_index(document: dict[str, Any], project: Path | None = None) -> Path:
     items = payload.get("items")
     if not isinstance(items, list):
         items = []
-    payload["items"] = items[-MAX_STORE:]
+    payload["items"] = _evict_by_utility([i for i in items if isinstance(i, dict)])
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path
 
@@ -150,7 +174,7 @@ def add_heuristic(
         **_provenance().stamp_fields(origin=origin_name),
     }
     items.append(item)
-    document["items"] = items[-MAX_STORE:]
+    document["items"] = _evict_by_utility(items)
     save_index(document, project)
     return item
 

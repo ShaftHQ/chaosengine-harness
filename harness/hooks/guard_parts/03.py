@@ -340,11 +340,23 @@ def _workspace_state_g03(root: Path) -> Path:
     return up.workspace_state_dir(root) if up is not None else Path(root) / ".chaos-engine-state"
 
 
+def _target_project_for_event(
+    event: dict, tool_input: object = None, commands: tuple[str, ...] = ()
+) -> Path:
+    base = Path(str(event.get("cwd") or Path.cwd()))
+    if justification is not None and hasattr(justification, "target_project_root"):
+        return justification.target_project_root(base, tool_input, commands)
+    if justification is not None:
+        return justification.project_root(base)
+    return _resolve_project_root(base)
+
+
 def _denial_record_path(event: dict) -> Path | None:
     session = _safe_call_token(_scope_session(event))
     if not session:
         return None
-    cwd = _resolve_project_root(str(event.get("cwd") or Path.cwd()))
+    tool_input = event.get("tool_input")
+    cwd = _target_project_for_event(event, tool_input)
     return _workspace_state_g03(cwd) / "sessions" / f"{session}.denied-calls"
 
 
@@ -751,8 +763,9 @@ def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: obje
     if report.decision == "deny":
         return _deny(event, event_name, tool_name, report.reason), normalized
     if justification is not None:
+        target_proj = _target_project_for_event(event, tool_input, commands)
         read_reason = justification.file_read_block_reason(
-            project=justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            project=target_proj,
             event_name=str(normalized.name or event_name),
             tool_name=str(normalized.tool_name or tool_name),
             tool_input=tool_input if isinstance(tool_input, dict) else {},
@@ -762,7 +775,7 @@ def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: obje
         if read_reason:
             return _deny(event, event_name, tool_name, read_reason), normalized
         impact_reason = justification.impact_edit_block_reason(
-            project=justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            project=target_proj,
             event_name=str(normalized.name or event_name),
             tool_name=str(normalized.tool_name or tool_name),
             session_id=session_id,
@@ -807,7 +820,7 @@ def _architect_intake():
 
 
 def _architect_project(event: dict) -> Path:
-    return Path(str(event.get("cwd") or Path.cwd()))
+    return _target_project_for_event(event, event.get("tool_input"))
 
 
 def _opencode_entry_order_reminder(project: Path) -> str:
@@ -1076,12 +1089,15 @@ def _plan_autoseed_api():
 
 def _plan_repo_root(cwd_path: Path) -> Path:
     for candidate in (cwd_path, *cwd_path.parents):
-        if (
-            (candidate / ".chaos-engine").is_dir()
-            or (candidate / ".chaos-engine-state").is_dir()
-            or (candidate / ".git").exists()
-        ):
-            return candidate
+        try:
+            if (
+                (candidate / ".chaos-engine").is_dir()
+                or (candidate / ".chaos-engine-state").is_dir()
+                or (candidate / ".git").exists()
+            ):
+                return candidate
+        except OSError:
+            continue
     return cwd_path
 
 
@@ -1458,7 +1474,7 @@ def _stop_block(event: dict, event_name: str, tool_name: str, session_id: str) -
             creason = str(cont.get("reason") or "")
             if creason in {"user_aborted", "compaction_pending"}:
                 return 0
-            if creason in {"blocked: stalled", "blocked: repeated_failure", "max_iterations_reached"}:
+            if creason in {"blocked: stalled", "blocked: repeated_failure", "blocked: env_unavailable", "max_iterations_reached"}:
                 print(json.dumps({"decision": "allow", "reason": creason}))
                 return 0
     reason = _stop_block_reason(event, session_id)
@@ -2292,8 +2308,27 @@ def _guarded_event(event: dict, host: str) -> int:
 
 
 def _scope_freeze_guard_reason(tool_name: str, tool_input: object, cwd: Path) -> str | None:
-    cur = Path(cwd).resolve()
-    root = next((p for p in (cur, *cur.parents) if (p / ".chaos-engine-state/scope-freeze.json").is_file()), None)
+    import errno as _errno
+
+    target_dir: Path | None = None
+    if isinstance(tool_input, dict):
+        try:
+            payload = _kernel.extract_file_payload(tool_name, tool_input)
+            if isinstance(payload.path, str) and payload.path.strip():
+                p = Path(payload.path.strip()).expanduser()
+                target_dir = p if p.is_absolute() else (cwd / p)
+        except Exception:
+            target_dir = None
+    try:
+        cur = (target_dir or Path(cwd)).resolve()
+        root = next(
+            (p for p in (cur, *cur.parents) if (p / ".chaos-engine-state/scope-freeze.json").is_file()),
+            None,
+        )
+    except OSError as exc:
+        if exc.errno in {getattr(_errno, "ENOTCONN", 107), getattr(_errno, "ESTALE", 116)}:
+            return "repository working directory unavailable; restore the original mount or checkout, then retry"
+        return None
     if root is None:
         return None
     from runtime import scope_freeze

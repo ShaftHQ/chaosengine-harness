@@ -55,6 +55,8 @@ def _antigravity_deny_payload(message: str, event: str | None) -> dict[str, obje
             "terminationBehavior": "terminate",
         }
     if event == "Stop":
+        if message == CWD_UNAVAILABLE:
+            return {}
         return {"decision": "continue", "reason": message}
     if event in {"PostToolUse", "SessionStart", "PostInvocation"}:
         return {}
@@ -65,6 +67,8 @@ def deny(message: str, *, host: str | None = None, event: str | None = None) -> 
     resolved_host = (host or os.environ.get("CHAOS_ENGINE_HOST", "")).strip().lower()
     resolved_event = event if event is not None else os.environ.get("CHAOS_ENGINE_HOOK_EVENT") or None
     if resolved_host == "antigravity":
+        if resolved_event == "Stop" and message == CWD_UNAVAILABLE:
+            print(message, file=sys.stderr)
         print(json.dumps(_antigravity_deny_payload(message, resolved_event)))
         raise SystemExit(0)
     # Codex treats exit 2 with empty stderr as a failed hook and runs the tool.
@@ -146,6 +150,12 @@ def find_guard(data: str | None):
                 for ws in workspaces:
                     if isinstance(ws, str) and ws.strip():
                         hints.append(ws)
+            ti = parsed.get("tool_input") or parsed.get("toolInput")
+            if isinstance(ti, dict):
+                for key in ("file_path", "path", "TargetFile", "AbsolutePath", "target_directory"):
+                    val = ti.get(key)
+                    if isinstance(val, str) and val.strip():
+                        hints.append(val.strip())
     except (OSError, ValueError, AttributeError):
         pass  # bad/missing payload cwd hint; keep walking CLAUDE_PROJECT_DIR only
     for hint in filter(None, hints):
@@ -602,12 +612,17 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
                 pass
     overlay_roots = _overlay_roots(path)
     ptr = base / HOOK_PYTHON_POINTER
-    py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
-    if (not py or not os.path.isfile(py) or _is_windows_store_python_stub(py)) and sys.version_info < HOOK_PYTHON_FLOOR:
-        py = _find_python_314(base) or ""
-    # Already the pointer target: a second execv is another interpreter start (#550).
-    if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
-        _reexec_with_python(py, [str(path)], data=data, extra_pythonpath=overlay_roots)
+    try:
+        py = ptr.read_text(encoding="utf-8").strip() if ptr.is_file() else ""
+        if (not py or not os.path.isfile(py) or _is_windows_store_python_stub(py)) and sys.version_info < HOOK_PYTHON_FLOOR:
+            py = _find_python_314(base) or ""
+        # Already the pointer target: a second execv is another interpreter start (#550).
+        if py and os.path.isfile(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
+            _reexec_with_python(py, [str(path)], data=data, extra_pythonpath=overlay_roots)
+    except OSError as error:
+        if error.errno in _E_CODES:
+            deny(CWD_UNAVAILABLE)
+        raise
     for r in reversed(overlay_roots):
         if r not in sys.path:
             sys.path.insert(0, r)
@@ -970,10 +985,20 @@ def _user_payload_guard():
     if raw:
         root = pathlib.Path(raw)
         guard = root / "hooks" / "guard.py"
-        if guard.is_file():
-            return root, guard
+        try:
+            if guard.is_file():
+                return root, guard
+        except OSError as error:
+            if error.errno in _E_CODES:
+                deny(CWD_UNAVAILABLE)
     receipt_path = _user_data_dir() / "user-receipt.json"
-    if receipt_path.is_file() and not receipt_path.is_symlink():
+    try:
+        has_receipt = receipt_path.is_file() and not receipt_path.is_symlink()
+    except OSError as error:
+        if error.errno in _E_CODES:
+            deny(CWD_UNAVAILABLE)
+        has_receipt = False
+    if has_receipt:
         try:
             receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -982,8 +1007,12 @@ def _user_payload_guard():
         if commit:
             root = _user_data_dir() / "payload" / commit
             guard = root / "hooks" / "guard.py"
-            if guard.is_file():
-                return root, guard
+            try:
+                if guard.is_file():
+                    return root, guard
+            except OSError as error:
+                if error.errno in _E_CODES:
+                    deny(CWD_UNAVAILABLE)
     return None
 
 
@@ -1067,7 +1096,13 @@ def main(argv: list[str]) -> None:
         _early_exit_ok(host, event)
     if layer != "user":
         _note_project_layer(start, data)
-    if not ((start / ".chaos-engine" / "hooks" / "guard.py").is_file() or (start / "harness" / "hooks" / "guard.py").is_file()) and not installing(start):
+    try:
+        has_local_guard = (start / ".chaos-engine" / "hooks" / "guard.py").is_file() or (start / "harness" / "hooks" / "guard.py").is_file()
+    except OSError as error:
+        if error.errno in _E_CODES:
+            deny(CWD_UNAVAILABLE, host=host, event=event)
+        raise
+    if not has_local_guard and not installing(start):
         try:
             seed_delegate_hooks_if_guard_missing(start)
         except (OSError, RuntimeError):

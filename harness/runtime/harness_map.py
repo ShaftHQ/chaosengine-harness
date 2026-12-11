@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 MAP = "references/harness-map.md"
-# 48 keeps the generated map under the 16384-byte reference cap.
+# WIDTH=48 keeps the generated lazy map compact; repo-only 16384-byte chain budgets live in scripts/ci/agent_guidance_budget.json.
 WIDTH = 48
 SCOPES = (
     ("Core", ("identity.md",)),

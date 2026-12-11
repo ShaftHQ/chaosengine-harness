@@ -229,3 +229,45 @@ def test_json_escaped_pillar_boilerplate_does_not_trigger_edit_classification() 
     }
     serialized = json.dumps(payload, ensure_ascii=False)
     assert gate._editing(serialized) is False
+
+
+def test_edit_mismatch_does_not_trip_two_strike_hotfix(tmp_path: Path) -> None:
+    post = _load("ce_post_784", HOOKS / "guard.py")
+    esc = _load("ce_esc_784", RUNTIME / "architect_escalation.py")
+    intake = _load("ce_intake_784", RUNTIME / "architect_intake.py")
+    project = tmp_path / "edit_mismatch"
+    project.mkdir()
+    sid = "s784"
+
+    esc.note_edit(project, sid, "harness/runtime/foo.py")
+    for tool_name in ("edit_file", "Edit"):
+        cls, missing = post.classify_result_failure(
+            {"error": "target content not found in file"}, (), tool_name=tool_name
+        )
+        assert cls == "edit-mismatch" and missing is None
+        res = esc.note_verification_failure(
+            project,
+            sid,
+            tool=tool_name,
+            target="harness/runtime/foo.py",
+            failure_class=cls,
+        )
+        assert res["tripped"] is False and res["streak"] == 0
+
+    assert intake.write_block("Edit", project, sid) == ""
+    assert esc.load_streak(project, sid)["editedSinceLastPass"] is True
+
+    # Genuine shell test failures still trip two-strike-hotfix.
+    cls_shell, _ = post.classify_result_failure(
+        {"exit_code": 1, "stderr": "target content not found"},
+        ("python3 -m pytest -q tests/scripts/test_x.py",),
+        tool_name="Bash",
+    )
+    assert cls_shell == "tool-failure"
+    r1 = esc.note_verification_failure(
+        project, sid, tool="Bash", command="python3 -m pytest -q tests/scripts/test_x.py", failure_class=cls_shell
+    )
+    r2 = esc.note_verification_failure(
+        project, sid, tool="Bash", command="python3 -m pytest -q tests/scripts/test_x.py", failure_class=cls_shell
+    )
+    assert r1["tripped"] is False and r2["tripped"] is True

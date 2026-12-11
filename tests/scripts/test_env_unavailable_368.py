@@ -123,6 +123,75 @@ class EnvUnavailable368(unittest.TestCase):
         self.assertIn("unchecked: ffmpeg", rows[0]["status"])
         self.assertNotIn(rows[0]["status"], {"pass", "passed", "done"})
 
+    def test_issue_791_enotconn_is_env_unavailable_and_stop_safe(self) -> None:
+        import errno
+        import io
+        import sys
+        import tempfile
+        from unittest import mock
+
+        lifecycle = _load("ce_lifecycle_791", hooks_root(ROOT) / "lifecycle.py")
+        cont_gate = _load("ce_cont_791", hooks_root(ROOT) / "continuation_gate.py")
+
+        # 1. ENOTCONN / Transport endpoint is not connected classifies as env-unavailable even with exit_code=1
+        self.assertEqual(
+            "stat",
+            self.reflection.classify_env_unavailable(
+                exit_code=1,
+                stderr="stat: Transport endpoint is not connected",
+                errno_name="ENOTCONN",
+                command="stat AGENTS.md",
+            ),
+        )
+        failure_class, tool = self.guard.classify_result_failure(
+            {"exitCode": 1, "errno": errno.ENOTCONN, "stderr": "OSError: [Errno 107] Transport endpoint is not connected"},
+            ("git status",),
+        )
+        self.assertEqual("env-unavailable", failure_class)
+        self.assertEqual("git", tool)
+
+        # 2. shares_git_directory handles ENOTCONN without raising OSError
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p / ".git").mkdir()
+            with mock.patch.object(Path, "is_file", side_effect=OSError(errno.ENOTCONN, "Transport endpoint is not connected")):
+                self.assertFalse(self.guard.shares_git_directory(p))
+
+        # 3. lifecycle.run_hook_protocol maps ENOTCONN on Stop to exit 0 (not HOOK_PROTOCOL_ERROR / continue)
+        def raise_enotconn(_event, _host):
+            raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
+
+        buf = io.StringIO()
+        with mock.patch.object(sys, "stdout", buf):
+            rc = lifecycle.run_hook_protocol(
+                json.dumps({"hook_event_name": "Stop", "session_id": "s791"}),
+                {"Stop": raise_enotconn},
+                host_for_input=lambda _raw: "claude",
+            )
+        self.assertEqual(0, rc)
+        self.assertEqual({}, json.loads(buf.getvalue().strip() or "{}"))
+
+        buf_pre = io.StringIO()
+        buf_err = io.StringIO()
+        with mock.patch.object(sys, "stdout", buf_pre), mock.patch.object(sys, "stderr", buf_err):
+            rc_pre = lifecycle.run_hook_protocol(
+                json.dumps({"hook_event_name": "PreToolUse", "session_id": "s791", "tool_name": "Read"}),
+                {"PreToolUse": raise_enotconn},
+                host_for_input=lambda _raw: "claude",
+            )
+        self.assertEqual(2, rc_pre)
+        self.assertIn("unavailable", (buf_pre.getvalue() + buf_err.getvalue()).casefold())
+
+        # 4. continuation_gate halts cleanly on env_unavailable
+        res = cont_gate.evaluate_continuation(
+            ledger_active=True,
+            open_items=[{"id": "1", "status": "in-progress"}],
+            env_unavailable=True,
+        )
+        self.assertFalse(res["continue_loop"])
+        self.assertEqual(0, res["exit_code"])
+        self.assertEqual("blocked: env_unavailable", res["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

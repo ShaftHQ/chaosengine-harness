@@ -807,9 +807,26 @@ def session_start_context(
     if budget_info.get("line"):
         tail.append(str(budget_info["line"]))
     base = "\n".join(parts)
+    retro_digest = ""
+    try:
+        retro_path = _overlay_module("retro_ledger.py")
+        if retro_path.is_file():
+            import importlib.util as _ilu
+
+            _rspec = _ilu.spec_from_file_location("ce_retro_ledger_ss", retro_path)
+            if _rspec is not None and _rspec.loader is not None:
+                _rmod = _ilu.module_from_spec(_rspec)
+                _rspec.loader.exec_module(_rmod)
+                retro_digest = _rmod.wake_up_digest(eff_project, max_bytes=320)
+    except Exception:
+        retro_digest = ""
     hint_probe = _env_memory_hints(max_bytes=480)
     brain_card = _brain_map_card(project)
-    fit_tail = [*tail, brain_card] if brain_card and len(brain_card.encode("utf-8")) <= SESSION_START_MAX_BYTES // 2 else tail
+    fit_tail = [*tail]
+    if brain_card and len(brain_card.encode("utf-8")) <= SESSION_START_MAX_BYTES // 2:
+        fit_tail.append(brain_card)
+    if retro_digest:
+        fit_tail.append(retro_digest)
     parts.append(
         _identity_context_block(
             base, "\n".join(fit_tail), prefer_compact=bool(hint_probe or brain_card)
@@ -845,6 +862,22 @@ def session_start_context(
         candidate = f"{rendered}\n{drift_line}"
         if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:
             rendered = candidate
+    if brain_card:
+        candidate = f"{rendered}\n{brain_card}"
+        if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:
+            rendered = candidate
+    else:
+        candidate = f"{rendered}\n{_PILLARS_ABSENT}"
+        encoded = candidate.encode("utf-8")
+        if len(encoded) <= SESSION_START_MAX_BYTES and len(encoded) // 4 <= _SESSION_START_SOFT_TOKENS:
+            rendered = candidate
+    # P10: bounded <= 320 B cross-session behavioral guardrail digest + pending queue locator
+    if retro_digest:
+        cand = f"{rendered}\n{retro_digest}"
+        within_hard = len(cand.encode("utf-8")) <= SESSION_START_MAX_BYTES
+        keeps_smoke = not _identity_over_soft(cand) or _identity_over_soft(rendered)
+        if within_hard and keeps_smoke:
+            rendered = cand
     ladder_line = (
         "Delegation ladder: skills/chaos-engine/SKILL.md. "
         "Free writer at highest effort, then ask, then cheapest paid. "
@@ -855,15 +888,6 @@ def session_start_context(
     within_soft = len(candidate.encode("utf-8")) // 4 <= _SESSION_START_SOFT_TOKENS
     if within_hard and within_soft:
         rendered = candidate
-    if brain_card:
-        candidate = f"{rendered}\n{brain_card}"
-        if len(candidate.encode("utf-8")) <= SESSION_START_MAX_BYTES:
-            rendered = candidate
-    else:
-        candidate = f"{rendered}\n{_PILLARS_ABSENT}"
-        encoded = candidate.encode("utf-8")
-        if len(encoded) <= SESSION_START_MAX_BYTES and len(encoded) // 4 <= _SESSION_START_SOFT_TOKENS:
-            rendered = candidate
     with contextlib.suppress(Exception):
         counters_path = _overlay_module("learning_counters.py")
         if counters_path.is_file():
@@ -1013,13 +1037,27 @@ def _emit_hook_output(output: dict, result: int, host: str) -> None:
     _write_json(output, sys.stderr if host == "claude" and result == 2 else sys.stdout)
 
 
-def _protocol_failure_reason(event_name: str, error: BaseException) -> str:
-    """Name a delete-guard failure that escaped before the callback printed JSON.
+_CWD_UNAVAILABLE_REASON = (
+    "repository working directory unavailable; restore the original mount or checkout, then retry"
+)
 
-    ``Unsure`` from a ``git worktree remove`` loop is a real refusal. Replacing
-    it with only ``HOOK_PROTOCOL_ERROR`` hides the cause (#590). Other
-    exceptions stay on that generic reason.
-    """
+
+def _is_mount_unavailable(error: BaseException) -> bool:
+    import errno as _errno
+
+    if isinstance(error, OSError) and error.errno in {
+        getattr(_errno, "ENOTCONN", 107),
+        getattr(_errno, "ESTALE", 116),
+    }:
+        return True
+    low = str(error or "").casefold()
+    return "transport endpoint is not connected" in low or "stale file handle" in low
+
+
+def _protocol_failure_reason(event_name: str, error: BaseException) -> str:
+    """Name a delete-guard or mount-disconnect failure before the callback returns JSON."""
+    if _is_mount_unavailable(error):
+        return _CWD_UNAVAILABLE_REASON
     if event_name != "PreToolUse" or type(error).__name__ != "Unsure":
         return ""
     detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
@@ -1132,12 +1170,15 @@ def run_hook_protocol(
         json.dumps(output, allow_nan=False)
     except (Exception, KeyboardInterrupt, SystemExit) as error:
         print(f"Hook protocol error: {error}", file=sys.stderr)
+        mount_drop = _is_mount_unavailable(error)
         try:
             fallback_output = fallback(event_name, host)
             if not isinstance(fallback_output, dict):
                 fallback_output = {}
             named = _protocol_failure_reason(event_name, error)
-            if named:
+            if mount_drop and event_name in {"Stop", "SubagentStop"}:
+                fallback_output = {}
+            elif named:
                 fallback_output = dict(fallback_output)
                 fallback_output["decision"] = "block"
                 fallback_output["reason"] = named
@@ -1148,12 +1189,14 @@ def run_hook_protocol(
         except (Exception, KeyboardInterrupt, SystemExit) as fallback_error:
             print(f"Hook fallback error: {fallback_error}", file=sys.stderr)
             output = {}
-        # PreToolUse protocol errors fail closed on every host. Claude keeps
-        # exit 2 for its other deny events. Every remaining event stays exit 0.
-        if event_name == "PreToolUse" or (host == "claude" and event_name in _CLAUDE_DENY_EXIT):
+        # PreToolUse protocol errors fail closed on every host. Stop/SubagentStop
+        # on an unrecoverable mount drop allow cleanly so the host never loops.
+        if mount_drop and event_name in {"Stop", "SubagentStop"}:
+            result = 0
+        elif event_name == "PreToolUse" or (host == "claude" and event_name in _CLAUDE_DENY_EXIT):
             result = 2
             if not output:
-                output = {"decision": "block", "reason": HOOK_PROTOCOL_ERROR}
+                output = {"decision": "block", "reason": _CWD_UNAVAILABLE_REASON if mount_drop else HOOK_PROTOCOL_ERROR}
         else:
             result = 0
     _emit_hook_output(output, result, host)

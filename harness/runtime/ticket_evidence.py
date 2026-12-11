@@ -79,6 +79,20 @@ def harness_issue_body(
 
 
 def _section_lines(note: str, title: str) -> list[str]:
+    """Delegate section extraction to shared retro_parser.py (#787 BUG-04)."""
+    import importlib.util
+    from pathlib import Path
+
+    rp_path = Path(__file__).resolve().with_name("retro_parser.py")
+    if rp_path.is_file():
+        spec = importlib.util.spec_from_file_location("ce_retro_parser_te", rp_path)
+        if spec is not None and spec.loader is not None:
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            parsed = mod.parse_retrospective(note)
+            key = "stop_doing" if title.casefold().startswith("stop") else ("start_doing" if title.casefold().startswith("start") else "")
+            if key and key in parsed["sections"]:
+                return list(parsed["sections"][key])
     lines = (note or "").splitlines()
     start = None
     for index, line in enumerate(lines):

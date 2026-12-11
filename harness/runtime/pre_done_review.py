@@ -750,6 +750,24 @@ def mechanical_problems(obs: dict) -> list[str]:
         found.extend(_memory_cause_problems(obs.get("memory_note")))
     if "rules" in obs:
         found.extend(apply_wired_rules(obs.get("rules")))
+    if root:
+        try:
+            import importlib.util as _ilu
+
+            rl_path = Path(__file__).resolve().with_name("retro_ledger.py")
+            if rl_path.is_file():
+                spec = _ilu.spec_from_file_location("ce_retro_ledger_pd", rl_path)
+                if spec is not None and spec.loader is not None:
+                    rl_mod = _ilu.module_from_spec(spec)
+                    spec.loader.exec_module(rl_mod)
+                    rl_mod.record_prospective_belief(
+                        Path(str(root)),
+                        confidence=str(obs.get("prospective_confidence") or "medium"),
+                        risk_surface=str(obs.get("risk_surface") or "general"),
+                        session_id=str(obs.get("session_id") or ""),
+                    )
+        except Exception:
+            pass
     found.extend(_plan_evidence_findings(obs))
     found.extend(_docs_drift_findings(obs))
     found.extend(_review_model_findings(obs))

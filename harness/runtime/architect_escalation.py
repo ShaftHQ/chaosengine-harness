@@ -29,7 +29,7 @@ ESCALATION_DIRECTIVE = (
     "before making any further code edits."
 )
 
-_IGNORED_FAILURE_CLASSES = frozenset({"env-unavailable", "blocked", "interrupted"})
+_IGNORED_FAILURE_CLASSES = frozenset({"env-unavailable", "blocked", "interrupted", "edit-mismatch"})
 _VERIFICATION_MARKERS = (
     "pytest",
     " -m unittest",

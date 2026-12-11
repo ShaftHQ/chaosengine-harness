@@ -32,15 +32,30 @@ def _load_learning():
     return _load_sibling("learning.py")
 
 
-def _extract_heuristics(session_id: str, limit: int = 3) -> list[dict]:
-    """Pull ≤N privacy-safe heuristics from recent queue lessons (#5656)."""
+def _extract_heuristics(session_id: str, limit: int = 3, *, note: str | None = None) -> list[dict]:
+    """Pull <=N privacy-safe heuristics from retro sections and queue lessons (#787 BUG-02)."""
     try:
         heuristics = _load_sibling("heuristics.py")
         learning = _load_learning()
     except RuntimeError:
         return []
-    state = Path.cwd() / ".chaos-engine-state" / "learning"
+    project = Path.cwd()
+    try:
+        up = _load_sibling("user_paths.py")
+        state = up.workspace_state_dir(project) / "learning"
+    except RuntimeError:
+        state = project / ".chaos-engine-state" / "learning"
     lessons: list[str] = []
+    if isinstance(note, str) and note.strip():
+        try:
+            retro = _load_sibling("retro_ledger.py")
+            res = retro.ingest_retrospective(project, note, session_id=session_id)
+            for m in res.get("memories") or []:
+                txt = str(m.get("text") or "").strip()
+                if txt:
+                    lessons.append(f"{m.get('polarity')}: {txt}")
+        except RuntimeError:
+            pass
     try:
         document = learning.queue_document(state)
     except (OSError, ValueError):
@@ -61,7 +76,7 @@ def _extract_heuristics(session_id: str, limit: int = 3) -> list[dict]:
     return heuristics.extract_from_lessons(
         lessons,
         limit=limit,
-        project=Path.cwd(),
+        project=project,
         source=f"session-{session_id[:24]}",
     )
 
@@ -667,7 +682,7 @@ def finalize(
         receipt["privacyReady"] = True
     heuristics_added: list[dict] = []
     if extract_heuristics and disposition == "issues-first":
-        heuristics_added = _extract_heuristics(session_id.strip())
+        heuristics_added = _extract_heuristics(session_id.strip(), note=note)
         receipt["heuristicsExtracted"] = len(heuristics_added)
     significance_drained = _drain_significance(session_id.strip())
     receipt["significanceDrained"] = len(significance_drained)

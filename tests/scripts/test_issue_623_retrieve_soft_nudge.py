@@ -141,3 +141,53 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
                 retrieve_rt._record_store_outcome(p2, "graphify", "skipped", "q", "", "no-index")
                 rj_data2 = json.loads(rj.read_text(encoding="utf-8"))
                 self.assertTrue((rj_data2.get("sessions") or {}).get("ag-conv-rt2", {}).get("retrieved"))
+
+    def test_issue_790_find_primaries_and_gh_run_download_forensics(self):
+        # gh run download + find /tmp/... -maxdepth 3 -type f must not fire broad_grep_redirect.
+        cmd_tmp = "gh run download 48618193613 -R ShaftHQ/SHAFT_ENGINE -D /tmp/gh-8316 && find /tmp/gh-8316 -maxdepth 3 -type f -name '*.txt'"
+        with mock.patch.object(self.gate, "project_index_state", return_value="ok"):
+            self.assertIsNone(_read(self.gate, self.project, cmd_tmp, "s790-tmp"))
+            # In-repo find . -type f and find src -type f MUST still trigger redirect when brain index is ready.
+            self.assertIsNotNone(_read(self.gate, self.project, "find . -type f", "s790-dot"))
+            self.assertIsNotNone(_read(self.gate, self.project, "find src -type f", "s790-src"))
+            self.assertEqual([], self.gate._find_start_paths(["-type", "f", "-maxdepth", "3"]))
+            self.assertEqual(["/tmp/gh-8316"], self.gate._find_start_paths(["-L", "/tmp/gh-8316", "-maxdepth", "3", "-type", "f"]))
+
+    def test_issue_789_cross_repo_target_resolves_target_repo_retrieve_state(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            repo_a = base / "repoA"
+            repo_b = base / "repoB"
+            (repo_a / ".git").mkdir(parents=True)
+            (repo_b / ".chaos-engine").mkdir(parents=True)
+            (repo_b / ".chaos-engine" / "install.py").write_text("# install\n", encoding="utf-8")
+            (repo_b / ".chaos-engine" / "tool.py").write_text("# tool\n", encoding="utf-8")
+            (repo_b / "src").mkdir(parents=True)
+            target_b = repo_b / "src" / "foo.py"
+            target_b.write_text("x = 1\n", encoding="utf-8")
+
+            # target_project_root resolves /repoB even when event cwd is /repoA.
+            resolved = self.gate.target_project_root(repo_a, {"file_path": str(target_b)}, ())
+            self.assertEqual(repo_b.resolve(), resolved)
+
+            # Retrieving /repoA does NOT clear impact check for /repoB.
+            self.gate.record_store_outcome(repo_a, "graphify", "used", "q", "README.md:1", "hits", session_id="s789")
+            blocked = self.gate.impact_edit_block_reason(
+                project=resolved,
+                event_name="PreToolUse",
+                tool_name="Edit",
+                session_id="s789",
+                tool_input={"file_path": str(target_b)},
+            )
+            self.assertIsNotNone(blocked)
+
+            # Retrieving /repoB DOES clear impact check for /repoB/src/foo.py.
+            self.gate.record_store_outcome(repo_b, "graphify", "used", "foo", "src/foo.py:1", "hits", session_id="s789")
+            cleared = self.gate.impact_edit_block_reason(
+                project=resolved,
+                event_name="PreToolUse",
+                tool_name="Edit",
+                session_id="s789",
+                tool_input={"file_path": str(target_b)},
+            )
+            self.assertIsNone(cleared)

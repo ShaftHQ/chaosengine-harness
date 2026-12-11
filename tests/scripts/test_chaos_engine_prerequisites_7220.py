@@ -158,6 +158,29 @@ class Prerequisites7220Test(unittest.TestCase):
         with mock.patch.object(self.m, "provision", side_effect=RuntimeError("x")):
             self.assertEqual("error", self.m.run(self.project, install_ok=True)["mode"])
 
+    def test_stale_fuse_enotconn_path_detection_and_fix_next(self):
+        import errno
+        import os
+
+        stale_dir = "/media/test/disconnected-drive/bin"
+        ok_dir = str(self.project)
+        real_stat = os.stat
+
+        def fake_stat(p, *a, **kw):
+            if str(p) == stale_dir:
+                raise OSError(errno.ENOTCONN, "Transport endpoint is not connected", stale_dir)
+            return real_stat(p, *a, **kw)
+
+        env = {"PATH": f"{stale_dir}{os.pathsep}{ok_dir}"}
+        with mock.patch.object(self.m.os, "stat", side_effect=fake_stat):
+            stale = self.m.stale_fuse_path_entries(env)
+            self.assertEqual([stale_dir], stale)
+            fix = self.m.stale_fuse_path_fix_next(stale)
+            self.assertIn(stale_dir, fix)
+            self.assertIn("fusermount", fix)
+            with mock.patch.object(self.m.shutil, "which", side_effect=OSError(errno.ENOTCONN, "Transport endpoint is not connected", stale_dir)):
+                self.assertIsNone(self.m._safe_which("nonexistent-ce-tool", env=env))
+
 
 if __name__ == "__main__":
     unittest.main()
