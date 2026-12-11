@@ -218,11 +218,20 @@ def pytest_configure(config):
     if isinstance(worker, dict):
         worker_id = str(worker.get("workerid") or "worker")
     base_tmp = fast_temp_base()
-    run_tmp = tempfile.mkdtemp(prefix=f"ce-run-{worker_id or 'main'}-", dir=base_tmp)
-    for key in ("TMPDIR", "TEMP", "TMP"):
-        os.environ[key] = run_tmp
+    if worker is None:
+        base_parent = os.path.dirname(base_tmp)
+        tmp_parent = (
+            base_parent
+            if os.path.basename(base_tmp).startswith("ce-pytest-")
+            and base_parent
+            and os.access(base_parent, os.W_OK | os.X_OK)
+            else base_tmp
+        )
+        run_tmp = tempfile.mkdtemp(prefix="ce-r-", dir=tmp_parent)
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            os.environ[key] = run_tmp
+        atexit.register(shutil.rmtree, run_tmp, ignore_errors=True)
     tempfile.tempdir = None
-    atexit.register(shutil.rmtree, run_tmp, ignore_errors=True)
     real = _real_grok_home()
     updated = grok_sandbox_env(dict(os.environ), worker_id=worker_id, real_home=real)
     os.environ.update(updated)

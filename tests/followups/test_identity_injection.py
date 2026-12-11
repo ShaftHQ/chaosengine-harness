@@ -43,7 +43,14 @@ def _hook(host: str, event_name: str, source: str | None = None) -> subprocess.C
         event = {"hook_event_name": event_name, "session_id": f"identity-{host}-{event_name}", "cwd": temporary, }
         if source is not None:
             event["source"] = source
-        env = {**os.environ, "CHAOS_ENGINE_HOST": host, "CHAOS_ENGINE_STORE_REFRESH": "0", "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT), }
+        env = {
+            **os.environ,
+            "CHAOS_ENGINE_HOST": host,
+            "CHAOS_ENGINE_STORE_REFRESH": "0",
+            "CHAOS_ENGINE_PROTECTED_CHECKOUTS": str(ROOT),
+            "XDG_STATE_HOME": os.path.join(temporary, "xdg-state"),
+            "XDG_DATA_HOME": os.path.join(temporary, "xdg-data"),
+        }
         return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=False, env=env, cwd=temporary, )
 
 
