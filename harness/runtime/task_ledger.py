@@ -1307,23 +1307,9 @@ def checkpoint_step(ns: argparse.Namespace) -> int:
                     )
                     return 2
     head = getattr(ns, "head", "") or git_head(workdir or last_field(entries(ns.task), "workdir") or "")
-    record(
-        ns.task,
-        ns.step,
-        branch=ns.branch,
-        pr=ns.pr,
-        next_action=ns.next_action,
-        start=ns.start,
-        spec=str(spec) if ns.spec and spec else "",
-        kind=kind,
-        workdir=workdir,
-        head=head if ns.step != DONE else "",
-        prereqs=getattr(ns, "prereq", None) or None,
-        triage=getattr(ns, "triage", "") or "",
-        full_check=full_check_result,
-        session_id=getattr(ns, "session_id", "") or "",
-    )
+    record(ns.task, ns.step, branch=ns.branch, pr=ns.pr, next_action=ns.next_action, start=ns.start, spec=str(spec) if ns.spec and spec else "", kind=kind, workdir=workdir, head=head if ns.step != DONE else "", prereqs=getattr(ns, "prereq", None) or None, triage=getattr(ns, "triage", "") or "", full_check=full_check_result, session_id=getattr(ns, "session_id", "") or "")
     _save_handoff(ns.task)
+    _sync_plan_checkpoint(task=ns.task, step=ns.step, next_action=ns.next_action, workdir=str(wd_path), session_id=getattr(ns, "session_id", "") or "")
     if ns.step != DONE and not ns.next_action:
         print(
             f"{ns.task}: no --next; 'Resume at' keeps the last one. "
@@ -1442,6 +1428,13 @@ def next_implementation_step(instructions, criteria=None, nudge=""):
 def evidence_pass(checkout, commit=""):
     """Delegate a pass check. A dirty checkout is not evidence about the commit."""
     return _load_sibling("clean_evidence").accept_pass(checkout, commit=commit)
+
+
+def _sync_plan_checkpoint(**kwargs) -> None:
+    try:
+        _load_sibling("plan_autoseed").sync_checkpoint_plan(**kwargs)
+    except Exception:
+        pass
 
 
 def session_gate(name: str, minutes: float, now: float | None = None) -> int:
@@ -1637,22 +1630,8 @@ def main(argv: list[str] | None = None, command: str = "checkpoint") -> int:
                     "self_reported": True,
                 }
             eff_status = ns.status or str(prev_item.get("status") or "todo")
-            record_item(
-                ns.task,
-                ns.item,
-                group=ns.group,
-                status=eff_status,
-                note=ns.note,
-                files=parsed_files if parsed_files else None,
-                goal=ns.goal,
-                check=ns.check_cmd,
-                touched=parsed_touched if parsed_touched else None,
-                owner_note=ns.owner_note,
-                split_from=ns.split_from,
-                check_result=check_res,
-                workdir=ns.workdir,
-                session_id=ns.session_id,
-            )
+            record_item(ns.task, ns.item, group=ns.group, status=eff_status, note=ns.note, files=parsed_files if parsed_files else None, goal=ns.goal, check=ns.check_cmd, touched=parsed_touched if parsed_touched else None, owner_note=ns.owner_note, split_from=ns.split_from, check_result=check_res, workdir=ns.workdir, session_id=ns.session_id)
+            _sync_plan_checkpoint(task=ns.task, item_id=ns.item, status=eff_status, goal=ns.goal, workdir=str(wd), session_id=ns.session_id)
             print(items_table(ns.task))
             return 0
         if ns.budget is not None:
