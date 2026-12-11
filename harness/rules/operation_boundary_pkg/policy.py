@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -56,12 +57,23 @@ from .parser import (
 _FACADE = (Path(__file__).resolve().parents[1] / "operation_boundary.py").resolve()
 
 def _load(path: Path, name: str) -> Any:
-    spec = importlib.util.spec_from_file_location(name, path)
+    resolved = path.resolve()
+    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:12]
+    scoped = f"{name}_{digest}"
+    cached = sys.modules.get(scoped)
+    cached_file = getattr(cached, "__file__", None) if cached is not None else None
+    if cached is not None and cached_file and Path(cached_file).resolve() == resolved:
+        return cached
+    spec = importlib.util.spec_from_file_location(scoped, resolved)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
+        raise ImportError(f"cannot load {resolved}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
+    sys.modules[scoped] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(scoped, None)
+        raise
     return module
 
 
@@ -933,26 +945,50 @@ def command_blocks(root: Path, command: str, *, attempt_token: str = "") -> list
 
 
 def _watcher_loop_failures(root: Path, changed: list[str]) -> list[str]:
-    interesting = [relative for relative in changed if relative.replace("\\", "/").endswith("watch_pr_checks.py")]
+    interesting = [
+        relative
+        for relative in changed
+        if Path(relative.replace("\\", "/")).name == "watch_pr_checks.py"
+    ]
     if not interesting:
         return []
-    watcher = _load(
-        _FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py",
-        "ce_boundary_watch",
+    resolved_root = Path(root).resolve()
+    candidates: list[Path] = []
+    if len(_FACADE.parents) > 2:
+        candidates.append(_FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py")
+    candidates.extend(
+        [
+            resolved_root / "scripts" / "agents" / "watch_pr_checks.py",
+            resolved_root / "scripts" / "ci" / "watch_pr_checks.py",
+        ]
     )
+    preflight = None
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            watcher = _load(candidate, "ce_boundary_watch")
+        except Exception as error:
+            return [f"watcher:checker-error:{type(error).__name__}"]
+        fn = getattr(watcher, "preflight_unbounded_loops", None)
+        if callable(fn):
+            preflight = fn
+            break
+    if preflight is None:
+        return []
     hits: list[str] = []
     for relative in interesting:
-        normal = relative.replace("\\", "/")
-        if not normal.endswith("watch_pr_checks.py"):
+        normal = relative.replace("\\", "/").strip()
+        if not normal or Path(normal).is_absolute():
             continue
-        path = Path(root) / relative
-        if not path.is_file():
+        path = (resolved_root / normal).resolve()
+        if not path.is_relative_to(resolved_root) or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for item in watcher.preflight_unbounded_loops(text):
+        for item in preflight(text):
             hits.append(f"watcher:{item}")
     return hits
 

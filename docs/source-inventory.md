@@ -100,7 +100,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | functools | stdlib | 207,227 | required | all | python | runtime | fails closed |
 | glob | stdlib | 20,141 | required | all | python | runtime | fails closed |
 | grp | stdlib | 316 | required | all | python | runtime | fails closed |
-| hashlib | stdlib | 1,12,13,14,18,20,29,34,59,60,64,65,66,69,72,73,74,76,82,85,87,92,95,98,102,115,116,117,119,129,130,133,134,141,143,148,151,152,155,164,166,171,177,182,185,192,194,208,215,217,222,223,224,230,232,233,234,243,251,259,263,264,270,273,275,278,280,281,283,284,285,292,293,303,316,318,324,325,331 | required | all | python | runtime | fails closed |
+| hashlib | stdlib | 1,12,13,14,18,20,29,34,59,60,64,65,66,69,72,73,74,76,82,85,87,92,95,98,102,103,105,115,116,117,119,129,130,133,134,141,143,148,151,152,155,164,166,171,177,182,185,192,194,208,215,217,222,223,224,230,232,233,234,243,251,259,263,264,270,273,275,278,280,281,283,284,285,292,293,303,316,318,324,325,331 | required | all | python | runtime | fails closed |
 | hmac | stdlib | 13,73,82,141,171 | required | all | python | runtime | fails closed |
 | html | stdlib | 2,24,28,33,39,151,160,186,235 | required | all | python | runtime | fails closed |
 | http | stdlib | 32,199 | required | all | python | runtime | fails closed |

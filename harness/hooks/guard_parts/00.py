@@ -2072,15 +2072,33 @@ def _overlay_one_push(
     push_args: list[str] | None = None,
     cwd: Path | None = None,
 ) -> str:
+    import hashlib as _hashlib
+
     project = _pushed_repository(prefix, work_tree, cwd)
     script = project / "scripts/ci/overlay_pre_push.py"
     if not script.is_file():
         return ""
-    spec = importlib.util.spec_from_file_location("chaos_engine_overlay_pre_push", script)
+    digest = _hashlib.sha256(str(script.resolve()).encode("utf-8")).hexdigest()[:12]
+    spec_name = f"chaos_engine_overlay_pre_push_{digest}"
+    spec = importlib.util.spec_from_file_location(spec_name, script)
     if spec is None or spec.loader is None:
         return "overlay pre-push contract failed: checker unavailable"
     module = importlib.util.module_from_spec(spec)
     captured = io.StringIO()
+    prefixes = (
+        "operation_boundary_pkg",
+        "ce_boundary_",
+        "chaos_engine_operation_boundary",
+        "chaos_engine_harness_pr_gate",
+        "chaos_engine_overlay_pre_push",
+    )
+    stashed = {
+        key: sys.modules.pop(key)
+        for key in list(sys.modules)
+        if key == "operation_boundary_pkg"
+        or key.startswith(("operation_boundary_pkg.", "operation_boundary_pkg_"))
+        or any(key.startswith(item) for item in prefixes[1:])
+    }
     try:
         with contextlib.redirect_stdout(captured):
             spec.loader.exec_module(module)
@@ -2103,6 +2121,15 @@ def _overlay_one_push(
         # hook protocol report invalid JSON, and the same push is retried.
         detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
         return "overlay pre-push contract failed: " + type(error).__name__ + ": " + detail
+    finally:
+        for key in list(sys.modules):
+            if (
+                key == "operation_boundary_pkg"
+                or key.startswith(("operation_boundary_pkg.", "operation_boundary_pkg_"))
+                or any(key.startswith(item) for item in prefixes[1:])
+            ):
+                sys.modules.pop(key, None)
+        sys.modules.update(stashed)
     if not failures:
         return ""
     return "overlay pre-push contract failed: " + str(failures[0])
