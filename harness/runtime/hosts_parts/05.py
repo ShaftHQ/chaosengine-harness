@@ -1570,9 +1570,22 @@ def package_hook_bytes(name: str) -> bytes:
 
 
 
-def ensure_launch_py_after(after: dict[str, bytes]) -> dict[str, bytes]:
-    """#7667: ship launch.py with plugin hooks without growing desired_content."""
+def ensure_launch_py_after(
+    after: dict[str, bytes | None],
+    *,
+    project: Path | None = None,
+    before: dict[str, bytes | None] | None = None,
+) -> dict[str, bytes | None]:
+    """#7667: ship launch.py with plugin hooks while honoring selective hosts and consumer mode (#799)."""
     after = dict(after)
-    after["plugins/chaos-engine/hooks/launch.py"] = package_hook_bytes("launch.py")
+    rel = "plugins/chaos-engine/hooks/launch.py"
+    after[rel] = package_hook_bytes("launch.py")
+    if project is not None:
+        sel = _explicit_selected_hosts(project)
+        if sel and not _path_allowed_for_hosts(rel, sel):
+            after[rel] = (before or {}).get(rel)
+        consumer = consumer_mode_module()
+        if consumer is not None and consumer.enabled(project) and before is not None:
+            after, _ = consumer.filter_content(project, before, after)
     return after
 

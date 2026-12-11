@@ -143,22 +143,59 @@ def tracked_core_advice(count: int) -> str:
     )
 
 
+def _reincluded_by_tracked_gitignore(project: Path, candidates: list[str]) -> set[str]:
+    """Paths that a tracked ``.gitignore`` negation (e.g. ``!plugins/chaos-engine/**``) forces into ``git status``."""
+    if not candidates:
+        return set()
+    gi = Path(project) / ".gitignore"
+    if not gi.is_file() or gi.is_symlink():
+        return set()
+    try:
+        lines = [ln.strip() for ln in gi.read_text(encoding="utf-8", errors="ignore").splitlines()]
+    except OSError:
+        return set()
+    negated_prefixes: list[str] = []
+    for ln in lines:
+        if ln.startswith("!"):
+            pat = ln[1:].lstrip("/")
+            if pat.endswith("/**"):
+                negated_prefixes.append(pat[:-2])
+            elif pat.endswith("/"):
+                negated_prefixes.append(pat)
+    if not negated_prefixes:
+        return set()
+    return {
+        rel for rel in candidates
+        if any(rel.startswith(prefix) for prefix in negated_prefixes)
+    }
+
+
 def filter_content(
     project: Path,
     before: dict[str, bytes | None],
     after: dict[str, bytes | None],
 ) -> tuple[dict[str, bytes | None], list[str]]:
-    """Keep every tracked file and ``.gitignore`` at its current bytes.
+    """Keep every tracked file and ``.gitignore`` at its current bytes, and skip new ``!``-negated untracked files.
 
     Returns the filtered desired content and the tracked files ChaosEngine
     would have changed but left untouched.
     """
     filtered = dict(after)
-    filtered[".gitignore"] = before.get(".gitignore")
+    filtered[".gitignore"] = _live_bytes(project, ".gitignore", before.get(".gitignore")) if tracked(project, [".gitignore"]) else before.get(".gitignore")
     changed = [rel for rel in filtered if filtered[rel] != before.get(rel)]
     untouched = sorted(tracked(project, changed))
     for relative in untouched:
         filtered[relative] = _live_bytes(project, relative, before.get(relative))
+    untouched_set = set(untouched)
+    new_untracked = [
+        rel for rel in changed
+        if rel not in untouched_set
+        and filtered.get(rel) is not None
+        and before.get(rel) is None
+        and not (Path(project) / rel).exists()
+    ]
+    for relative in _reincluded_by_tracked_gitignore(project, new_untracked):
+        filtered[relative] = before.get(relative)
     return filtered, untouched
 
 

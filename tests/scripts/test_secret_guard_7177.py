@@ -78,6 +78,11 @@ class FindingsTest(SecretGuardTestCase):
         token = b"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkw.sig"
         self.assertEqual(["JWT-like token"], self.guard.findings("a.txt", token, set(), []))
         self.assertEqual(["secret assignment"], self.guard.findings("a.yml", b"clientSecret: abcd1234efgh5678ijkl", set(), []))
+        self.assertEqual([], self.guard.findings("target/allure-results/1-result.json", b'{"trace": "WebDriverException: sessionId=8c3f9a1b-4d2e-4f8a-9b1c-0d1e2f3a4b5c"}', set(), []))
+        self.assertEqual(["secret assignment"], self.guard.findings("prod.env", b"sessionId=8c3f9a1b-4d2e-4f8a-9b1c-0d1e2f3a4b5c", set(), []))
+        self.assertEqual(["secret assignment"], self.guard.findings("allure-auth.yml", b"sessionId: LiveJwtOrHmacTokenValue99xyz", set(), []))
+        self.assertEqual(["secret assignment"], self.guard.findings("a.json", b'{"browserstack": true, "sessionId": "LiveSecretToken99xyz"}', set(), []))
+        self.assertEqual(["secret assignment"], self.guard.findings("a.yml", b"sessionId: LiveJwtOrHmacTokenValue99xyz", set(), []))
         self.assertEqual([], self.guard.findings("a.java", b'password = readPassword("x")', set(), []))
         self.assertEqual([], self.guard.findings("a.txt", b"plain text", set(), []))
 

@@ -384,14 +384,38 @@ def _blob(tool_input: object) -> str:
     return str(tool_input or "")
 
 
+_SUBAGENT_TYPE_KEYS = ("subagent_type", "subagentType", "agent_type", "agentType", "TypeName", "typeName", "Role", "role")
+_INTERROGATIVE_TO_PREVIOUS = frozenset({"how", "what", "whether", "where", "when", "why", "which", "who"})
+
+
 def _subagent_type(tool_input: object) -> str:
     if not isinstance(tool_input, dict):
         return ""
-    for key in ("subagent_type", "subagentType", "agent_type", "agentType", "TypeName", "typeName", "Role", "role"):
+    for key in _SUBAGENT_TYPE_KEYS:
         value = tool_input.get(key)
         if isinstance(value, str) and value.strip():
             return value
     return ""
+
+
+def _subagent_type_blob(tool_input: object) -> str:
+    if not isinstance(tool_input, dict):
+        return ""
+    return " ".join(
+        value.strip()
+        for key in _SUBAGENT_TYPE_KEYS
+        if isinstance((value := tool_input.get(key)), str) and value.strip()
+    )
+
+
+def _explicit_readonly_flag(tool_input: object) -> bool:
+    if not isinstance(tool_input, dict):
+        return False
+    for key in ("readonly", "read_only", "readOnly"):
+        if tool_input.get(key) is True:
+            return True
+    mode = str(tool_input.get("mode") or tool_input.get("sandbox_mode") or "").strip().casefold()
+    return mode in {"read-only", "readonly", "research", "explore"}
 
 
 def _unquoted(text: str) -> str:
@@ -451,6 +475,11 @@ def _verb_is_instruction(text: str, match: re.Match[str]) -> bool:
     if previous is not None and previous.group(1).casefold().endswith("ly"):
         return True
     if previous is not None and previous.group(1).casefold() in _IMPERATIVE_PREVIOUS:
+        if previous.group(1).casefold() == "to":
+            prior_prefix = before[: previous.start()].rstrip(" 	")
+            prior_word = _PREV_WORD.search(prior_prefix)
+            if prior_word is not None and prior_word.group(1).casefold() in _INTERROGATIVE_TO_PREVIOUS:
+                return False
         return True
     if previous is not None and previous.group(1).casefold() in _NOUN_MODIFIER_PREVIOUS:
         return False
@@ -594,11 +623,13 @@ def classify(tool_name: str, tool_input: object, commands: tuple[str, ...]) -> s
             return "free-writer"
     if _WRITER_TOOL.search(tool_name or ""):
         kind = _subagent_type(tool_input)
+        kind_all = _subagent_type_blob(tool_input)
         text = _blob(tool_input)
-        reviewer = _REVIEW_TYPE.search(kind) is not None
+        reviewer = _REVIEW_TYPE.search(kind_all) is not None
         adversarial = _REVIEW_TEXT.search(text) is not None
-        readonly_consult = _CONSULT_TYPE.search(kind) is not None or (
-            not _WORKER_TYPE.search(kind) and not _MICRO_WORKER.search(kind) and _READ_ONLY_TEXT.search(text) is not None
+        is_worker = _WORKER_TYPE.search(kind_all) is not None or _MICRO_WORKER.search(kind_all) is not None
+        readonly_consult = not is_worker and (
+            _CONSULT_TYPE.search(kind_all) is not None or _READ_ONLY_TEXT.search(text) is not None or _explicit_readonly_flag(tool_input)
         )
         # A title or a noun keeps an edit verb. Ignore that for an adversarial reviewer
         # or a read-only research / owner-consult subagent when no change instruction remains.

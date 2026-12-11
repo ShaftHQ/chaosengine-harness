@@ -965,5 +965,29 @@ class QualityGate230And236Tests(unittest.TestCase):
             self.assertIn(tok, reason)
 
 
+    def test_802_impact_receipt_skipped_for_paths_outside_repo_root(self):
+        rj = load(hooks_root(ROOT) / "retrieve_justification.py", "ce_rj_802")
+        with tempfile.TemporaryDirectory() as proj_tmp, tempfile.TemporaryDirectory() as ext_tmp:
+            proj = Path(proj_tmp)
+            ext_file = Path(ext_tmp) / "external_notes.py"
+            self.assertIsNone(
+                rj.impact_edit_block_reason(
+                    project=proj,
+                    event_name="PreToolUse",
+                    tool_name="Write",
+                    session_id="s-802",
+                    tool_input={"file_path": str(ext_file)},
+                )
+            )
+            inside = rj.impact_edit_block_reason(
+                project=proj,
+                event_name="PreToolUse",
+                tool_name="Write",
+                session_id="s-802",
+                tool_input={"file_path": str(proj / "src/app.py")},
+            )
+            self.assertIn("Impact receipt missing", inside or "")
+
+
 if __name__ == "__main__":
     unittest.main()

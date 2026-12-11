@@ -14,6 +14,10 @@ Given the seeded state. When the user acts. Then the observable outcomes hold. T
 
 Skip a surface the scenario does not use. Say so in the report as not executed.
 
+## Mobile & cloud preflight
+
+Run 2-tier preflight before allocating WebDriver/Appium sessions: evaluate `preClassSkipReason` / `preSkipReason` (platform restrictions, missing profile audience, or remote-config `TEMPORARILY UNAVAILABLE` rows mapped to `Blocked`) in `< 3s` pre-driver hooks, validate capability parity (`browserStack.local` tunnel state, OS vs `bs://` binary, zero Android `appPackage` leaks onto iOS), refresh auth tokens every `< 30 min` on long journeys, and keep local emulators/mock daemons inside one guarded shell scope with `88 C` pause / `92 C` kill thermal bounds.
+
 ## Data and time
 
 Factories build synthetic people, cards, and addresses. No real names, national IDs, or production tokens. Freeze the clock. A retry uses the same seed.

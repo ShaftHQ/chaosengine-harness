@@ -747,6 +747,24 @@ def _cmd_gate(ns: argparse.Namespace) -> int:
     code = plan_gate.gate(ns.task)
     labels = {0: "approved", 4: "awaiting", 5: "stopped", 6: "no plan"}
     print(labels.get(code, str(code)))
+    if code == 0:
+        cwd = Path.cwd()
+        active_sid = plan_model.user_paths.resolve_env_session_id()
+        if not active_sid:
+            active_doc = plan_model.read_active_session(root=cwd)
+            if isinstance(active_doc, dict):
+                active_sid = str(active_doc.get("sessionId") or "").strip()
+        if active_sid:
+            try:
+                from runtime import architect_intake as _ai
+            except ImportError:
+                import architect_intake as _ai  # type: ignore[no-redef]
+            if _ai.marked(cwd, active_sid) and not _ai.approved_for_session(active_sid, project=cwd):
+                detail = _ai.intake_mismatch_detail(active_sid, project=cwd)
+                print(
+                    f"plan: warning: `{ns.task}` is approved, but active session intake remains unapproved{detail}",
+                    file=sys.stderr,
+                )
     return code
 
 

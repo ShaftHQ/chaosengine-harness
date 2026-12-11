@@ -34,7 +34,11 @@ ALLOW_LICENSES: dict[str, dict[str, str]] = {
     "libplacebo": {"spdx": "LGPL-2.1+", "role": "Spline36/KrigBilateral chroma + CAS"},
     "cas": {"spdx": "MIT", "role": "FidelityFX contrast-adaptive sharpening"},
     "opencolorio": {"spdx": "BSD-3-Clause", "role": "OCIO v2 scene-referred color management"},
-    "deepfilternet3": {"spdx": "MIT OR Apache-2.0", "role": "85/15 speech noise reduction"},
+    "deepfilternet3": {"spdx": "MIT OR Apache-2.0", "role": "42 dB post-filtered speech isolation"},
+    "pymatting": {"spdx": "MIT", "role": "variational estimate_foreground_ml color decontamination"},
+    "nara-wpe": {"spdx": "MIT", "role": "weighted prediction error late-reverb dereverberation"},
+    "mossformer2": {"spdx": "Apache-2.0", "role": "ClearerVoice MossFormer2_SE_48K speech enhancement"},
+    "clearervoice": {"spdx": "Apache-2.0", "role": "48 kHz studio speech separation and isolation"},
 }
 
 DENY_LICENSES: dict[str, dict[str, str]] = {
@@ -60,6 +64,9 @@ _ALIASES = {
     "ultralytics yolo": "ultralytics-yolo",
     "flashvsr-v1.1": "flashvsr",
     "deepfilternet": "deepfilternet3",
+    "mossformer2-se-48k": "mossformer2",
+    "clearervoice-studio": "clearervoice",
+    "nara_wpe": "nara-wpe",
 }
 
 PIPELINE_STAGES: tuple[dict[str, object], ...] = (
@@ -150,10 +157,48 @@ def emit_effectcraft_rig(out: Path | None = None) -> dict[str, object]:
     return rig
 
 
-def plan_pipeline(vram_gb: float = 6.0) -> tuple[int, dict[str, object]]:
+VOICE_ISOLATION_STAGES: tuple[dict[str, object], ...] = (
+    {"stage": 1, "name": "NARA-WPE Late-Reverb Dereverberation", "tool": "nara-wpe", "params": {"size": 2048, "shift": 512, "delay": 3, "taps": 18}, "vram_gb": 0.0},
+    {"stage": 2, "name": "Chunked MossFormer2_SE_48K Enhancement", "tool": "mossformer2", "params": {"window_s": 15, "sample_rate_hz": 48000}, "vram_gb": 2.4},
+    {"stage": 3, "name": "DeepFilterNet3 Post-Filter Polish", "tool": "deepfilternet3", "params": {"pf": True, "atten_lim_db": 42, "dry_bleed_pct": 0}, "vram_gb": 0.6},
+    {"stage": 4, "name": "Soft RMS Downward Expander", "tool": "filmcraft", "params": {"floor_db": -12.0}, "vram_gb": 0.0},
+    {"stage": 5, "name": "3-Pole 80 Hz HPF & 155 Hz Anechoic Warmth", "tool": "filmcraft", "params": {"hpf_hz": 80, "warmth_hz": 155, "warmth_gain_db": 2.4}, "vram_gb": 0.0},
+    {"stage": 6, "name": "290/310 Hz Room-Mode Cut", "tool": "filmcraft", "params": {"notch_hz": [290, 310]}, "vram_gb": 0.0},
+    {"stage": 7, "name": "3.6/3.8 kHz Dynamic Presence & 9 kHz Air", "tool": "filmcraft", "params": {"presence_khz": [3.6, 3.8], "air_khz": 9.0}, "vram_gb": 0.0},
+    {"stage": 8, "name": "Wideband 6.6 kHz De-Esser", "tool": "filmcraft", "params": {"center_khz": 6.6}, "vram_gb": 0.0},
+    {"stage": 9, "name": "Serial 4:1 Peak + 2.5:1 Body Compression", "tool": "filmcraft", "params": {"ratios": [4.0, 2.5]}, "vram_gb": 0.0},
+    {"stage": 10, "name": "Two-Pass Linear -14.0 LUFS / -1.5 dBTP 192 kHz Alimiter", "tool": "filmcraft", "params": {"lufs": -14.0, "dbtp": -1.5, "oversample_khz": 192, "level": 0}, "vram_gb": 0.0},
+)
+
+
+def check_raw_source_lock(source_path: str, *, pipeline_rendered: bool = False) -> tuple[int, dict[str, object]]:
+    normalized = str(source_path or "").strip().replace("\\", "/")
+    if not normalized:
+        return 2, {"ok": False, "source": source_path, "reason": "empty source path rejected"}
+    parts = [p for p in normalized.strip("/").split("/") if p and p != "."]
+    in_output = "output" in {p.casefold() for p in parts[:-1]}
+    locked_ok = not pipeline_rendered and not in_output
+    reason = "" if locked_ok else ("pipeline_rendered=true" if pipeline_rendered else "rendered output/ path rejected")
+    return (0 if locked_ok else 2), {"ok": locked_ok, "source": source_path, "reason": reason}
+
+
+def plan_pipeline(vram_gb: float = 6.0, *, stack: str = "artcraft") -> tuple[int, dict[str, object]]:
     peak = max(float(s["vram_gb"]) for s in PIPELINE_STAGES)
     fits = vram_gb >= peak and peak < 5.0
-    return (0 if fits else 2), {"target_vram_gb": vram_gb, "peak_vram_gb": peak, "under_5gb_cap": peak < 5.0, "fits_budget": fits, "stages": list(PIPELINE_STAGES)}
+    backends = ["native", "artcraft"] if stack == "both" else [stack]
+    return (0 if fits else 2), {
+        "stack": stack,
+        "backends": backends,
+        "ssim_parity_floor": 0.97,
+        "outer_rim_glow": 0.0,
+        "bottom_anchor_origin": "50% 100%",
+        "target_vram_gb": vram_gb,
+        "peak_vram_gb": peak,
+        "under_5gb_cap": peak < 5.0,
+        "fits_budget": fits,
+        "stages": list(PIPELINE_STAGES),
+        "voice_isolation_stages": list(VOICE_ISOLATION_STAGES),
+    }
 
 
 def qc_metrics(*, facial_key_ire: float, blacks_ire: float, skin_angle_deg: float, lufs: float, true_peak_dbtp: float, vram_peak_gb: float) -> tuple[int, dict[str, object]]:
@@ -182,6 +227,10 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--out", type=Path, default=None)
     pp = sub.add_parser("plan-pipeline")
     pp.add_argument("--vram-gb", type=float, default=6.0)
+    pp.add_argument("--stack", choices=("native", "artcraft", "both"), default="artcraft")
+    pl = sub.add_parser("check-raw-lock")
+    pl.add_argument("--source", required=True)
+    pl.add_argument("--pipeline-rendered", action="store_true")
     pq = sub.add_parser("qc-metrics")
     pq.add_argument("--facial-key-ire", type=float, required=True)
     pq.add_argument("--blacks-ire", type=float, required=True)
@@ -197,7 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "emit-effectcraft-rig":
         rc, payload = 0, emit_effectcraft_rig(args.out)
     elif args.cmd == "plan-pipeline":
-        rc, payload = plan_pipeline(args.vram_gb)
+        rc, payload = plan_pipeline(args.vram_gb, stack=args.stack)
+    elif args.cmd == "check-raw-lock":
+        rc, payload = check_raw_source_lock(args.source, pipeline_rendered=args.pipeline_rendered)
     else:
         rc, payload = qc_metrics(
             facial_key_ire=args.facial_key_ire,

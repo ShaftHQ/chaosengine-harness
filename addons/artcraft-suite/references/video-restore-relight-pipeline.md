@@ -29,3 +29,9 @@ Execute sequential stages with explicit GPU memory unload barriers (`< 5.0 GB` p
 10. **FilmCraft Linear Scopes & HSL Secondary:** Lock `60-68 IRE` facial key, `3-5 IRE` blacks, and `~123 deg` vectorscope skin-tone line.
 11. **2.5px Exponential Light-Wrap Composite:** `0.14` opacity background edge wrap.
 12. **Vulkan `libplacebo` CAS (`0.40`) + 16-Bit Deband + `1.5%` Temporal Grain + Broadcast Voice:** `DeepFilterNet3 --atten-lim 14` (`85/15` wet/dry) + EBU R128 (`-14.0 LUFS`, `<= -1.5 dBTP`).
+
+## 3. Unified Dual-Stack Parity (`--stack native|artcraft|both`), Zero-Glow Matting & 10-Stage Voice Isolation
+
+- **Raw-Source Lock & ProRes 4444 Parity (`SSIM >= 0.97`):** Enforce Stage-1 raw-footage verification (rejecting `output/` paths or `pipeline_rendered=true`), exchange straight-alpha 16-bit PNG / `yuva444p10le` BT.709 cutouts (`toneMapped={false}`), align neutral portrait curves (`highlights=-10, shadows=+6, blacks=-3, dehaze=+2, clarity=+3, vibrance=+6`), cap interior-masked CAS at `<= 0.28`, lock `3.8 IRE` shadow toe, and apply shared `1.5%` post-composite sensor grain.
+- **Zero-Glow Variational Matting & Bottom-Anchored Framing (`0.0px` Gap):** Add `pymatting` (`MIT`) variational `estimate_foreground_ml` + Euclidean SDF sub-pixel choke (`-0.85px` torso / `-0.25px` hair, `0.0` outer rim / zero CSS `drop-shadow`) and anchor `transformOrigin: '50% 100%'` with `+2px` bottom bleed (or `y = 1580` desk ledge when scale `> 1.05x`), cutting split-screen frames strictly at bottom-of-sternum MCU lines.
+- **10-Stage `48 kHz` Podcast Voice Isolation (`0%` Dry Bleed):** Add `NARA-WPE` (`MIT`) + `ClearerVoice MossFormer2_SE_48K` (`Apache-2.0`, `<= 2.4 GB` VRAM) + `DeepFilterNet3 --pf` (`42 dB`) + `155 Hz` anechoic warmth + `192 kHz` `alimiter` (`level=0`) for `-14.0 LUFS` / `<= -1.5 dBTP` studio masters.

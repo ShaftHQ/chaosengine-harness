@@ -138,6 +138,19 @@ class ConsumerModeInstallTest(ConsumerFixture):
         self.assertTrue(manifest.is_file())
         self.assertEqual(committed, manifest.read_bytes())
         self.assertNotIn(" D ", self.status())
+        launch_hook = self.project / "plugins/chaos-engine/hooks/launch.py"
+        launch_hook.write_bytes(b"# adopter tracked launch.py\n")
+        (self.project / "plugins/chaos-engine/hooks/entry_gate.py").unlink(missing_ok=True)
+        (self.project / "plugins/chaos-engine/hooks/hook_dedupe.py").unlink(missing_ok=True)
+        git(self.project, "add", "-A")
+        git(self.project, "commit", "-qm", "adopter customized launch and pre-entry_gate state")
+        with mock.patch.dict(os.environ, {"CHAOS_ENGINE_CONSUMER": "1"}):
+            MODULE.install_with_dependencies(self.project, SOURCE, "3" * 40)
+        self.assertEqual(b"# adopter tracked launch.py\n", launch_hook.read_bytes())
+        self.assertFalse((self.project / "plugins/chaos-engine/hooks/entry_gate.py").exists())
+        self.assertFalse((self.project / "plugins/chaos-engine/hooks/hook_dedupe.py").exists())
+        non_manifest = [line for line in self.status().splitlines() if not line.endswith(".chaos-engine/manifest.json")]
+        self.assertEqual([], non_manifest)
 
     def test_mode_persists_so_reinstall_keeps_one_block_and_a_clean_status(self):
         self.install()

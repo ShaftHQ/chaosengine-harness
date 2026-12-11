@@ -461,6 +461,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_DISABLE_THERMAL_GUARD",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "1",
+      "optin": "opt-in",
+      "effect": "Set to 1 to disable CPU thermal throttling during MemPalace fast-mine (#801).",
+      "read_at": [
+        "runtime/mempalace_fast_mine.py:169"
+      ],
+      "since": "1.20261211.5"
+    },
+    {
       "name": "CHAOS_ENGINE_DRAFT_SKILL_PRS",
       "class": "user",
       "type": "str",
@@ -918,6 +931,32 @@
         "runtime/corpus_split.py:21"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_MINE_NICE",
+      "class": "internal",
+      "type": "int",
+      "default": "10",
+      "values": "POSIX nice level",
+      "optin": "value",
+      "effect": "POSIX scheduling priority applied to MemPalace fast-mine workers (#801).",
+      "read_at": [
+        "runtime/mempalace_fast_mine.py:86"
+      ],
+      "since": "1.20261211.5"
+    },
+    {
+      "name": "CHAOS_ENGINE_MINE_WORKERS",
+      "class": "internal",
+      "type": "int",
+      "default": "min(4, max(1, cpus // 2))",
+      "values": "integer >= 1",
+      "optin": "value",
+      "effect": "Worker thread cap exported to BLAS/OMP/Rayon during MemPalace fast-mine (#801).",
+      "read_at": [
+        "runtime/mempalace_fast_mine.py:81"
+      ],
+      "since": "1.20261211.5"
     },
     {
       "name": "CHAOS_ENGINE_MODEL_SLOTS",
@@ -1382,6 +1421,32 @@
         "runtime/stores.py:2118"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_THERMAL_PAUSE_C",
+      "class": "internal",
+      "type": "float",
+      "default": "88.0",
+      "values": "Celsius threshold",
+      "optin": "value",
+      "effect": "CPU temperature threshold in Celsius that pauses MemPalace fast-mine (#801).",
+      "read_at": [
+        "runtime/mempalace_fast_mine.py:173"
+      ],
+      "since": "1.20261211.5"
+    },
+    {
+      "name": "CHAOS_ENGINE_THERMAL_RESUME_C",
+      "class": "internal",
+      "type": "float",
+      "default": "78.0",
+      "values": "Celsius threshold",
+      "optin": "value",
+      "effect": "CPU temperature threshold in Celsius where MemPalace fast-mine resumes (#801).",
+      "read_at": [
+        "runtime/mempalace_fast_mine.py:174"
+      ],
+      "since": "1.20261211.5"
     },
     {
       "name": "CHAOS_ENGINE_TOKEN",

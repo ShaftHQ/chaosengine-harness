@@ -20,11 +20,190 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import sqlite3
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 SUPPORTED_VERSIONS = frozenset({"3.8.0", "3.10.0", "3.11.0", "3.12.0"})
+DEFAULT_MINE_NICE = 10
+DEFAULT_THERMAL_PAUSE_C = 88.0
+DEFAULT_THERMAL_RESUME_C = 78.0
+_THERMAL_CHECK_INTERVAL = 8
+_THERMAL_OPS = 0
+_SENSORS_BIN_MISSING = False
+_PREFERRED_TEMP_LABELS = frozenset({"tctl", "tdie", "package id 0", "cpu", "core 0"})
+_SENSORS_TEMP_RE = re.compile(r"(?:Tctl|Tdie|Package id 0|CPU)\s*:\s*\+?([0-9]+(?:\.[0-9]+)?)\s*°?C", re.IGNORECASE)
+
+
+def default_mine_workers(cpu_count: int | None = None) -> int:
+    """Cap background mine concurrency to at most half of logical cores (bounded to 1..4)."""
+    logical = cpu_count if isinstance(cpu_count, int) and cpu_count > 0 else (os.cpu_count() or 2)
+    return min(4, max(1, logical // 2))
+
+
+def parse_shim_args(argv: list[str]) -> tuple[int | None, list[str]]:
+    """Extract optional ``--workers N`` / ``--workers=N`` shim flag before forwarding to MemPalace CLI."""
+    workers: int | None = None
+    forwarded: list[str] = []
+    idx = 0
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == "--workers" and idx + 1 < len(argv):
+            try:
+                workers = max(1, int(argv[idx + 1]))
+            except ValueError:
+                workers = default_mine_workers()
+            idx += 2
+            continue
+        if arg.startswith("--workers="):
+            try:
+                workers = max(1, int(arg.split("=", 1)[1]))
+            except ValueError:
+                workers = default_mine_workers()
+            idx += 1
+            continue
+        forwarded.append(arg)
+        idx += 1
+    return workers, forwarded
+
+
+def apply_low_priority_and_worker_caps(
+    workers: int | None = None,
+    *,
+    nice_target: int | None = None,
+    environ: dict[str, str] | None = None,
+) -> dict[str, object]:
+    """Lower scheduling priority (POSIX nice 10) and bound BLAS/OMP/Rayon worker pools."""
+    env = os.environ if environ is None else environ
+    if workers is None:
+        raw_env_w = str(env.get("CHAOS_ENGINE_MINE_WORKERS") or "").strip()
+        workers = max(1, int(raw_env_w)) if raw_env_w.isdigit() and int(raw_env_w) > 0 else default_mine_workers()
+    else:
+        workers = max(1, int(workers))
+    if nice_target is None:
+        raw_nice = str(env.get("CHAOS_ENGINE_MINE_NICE") or "").strip()
+        try:
+            nice_target = int(raw_nice) if raw_nice else DEFAULT_MINE_NICE
+        except ValueError:
+            nice_target = DEFAULT_MINE_NICE
+    applied_nice: int | None = None
+    if hasattr(os, "nice") and nice_target > 0:
+        try:
+            current = os.nice(0)
+            if current < nice_target:
+                applied_nice = os.nice(nice_target - current)
+            else:
+                applied_nice = current
+        except OSError:
+            applied_nice = None
+    w_str = str(workers)
+    env["CHAOS_ENGINE_MINE_WORKERS"] = w_str
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_MAX_THREADS", "RAYON_NUM_THREADS"):
+        env.setdefault(var, w_str)
+    env.setdefault("TOKENIZERS_PARALLELISM", "false")
+    return {"workers": workers, "nice": applied_nice}
+
+
+def read_cpu_temp_c(hwmon_root: Path = Path("/sys/class/hwmon")) -> float | None:
+    """Read Linux CPU package/Tctl temperature in Celsius via sysfs hwmon (fallback: ``sensors``)."""
+    best_labeled: float | None = None
+    best_any: float | None = None
+    if hwmon_root.is_dir():
+        for hwdir in sorted(hwmon_root.glob("hwmon*")):
+            chip = ""
+            try:
+                if (hwdir / "name").is_file():
+                    chip = (hwdir / "name").read_text(encoding="utf-8", errors="ignore").strip().casefold()
+            except OSError:
+                chip = ""
+            for inp in sorted(hwdir.glob("temp*_input")):
+                try:
+                    milli = int(inp.read_text(encoding="utf-8", errors="ignore").strip())
+                except (OSError, ValueError):
+                    continue
+                temp_c = milli / 1000.0 if milli > 200 else float(milli)
+                if not (5.0 <= temp_c <= 130.0):
+                    continue
+                lbl_path = hwdir / inp.name.replace("_input", "_label")
+                label = ""
+                try:
+                    if lbl_path.is_file():
+                        label = lbl_path.read_text(encoding="utf-8", errors="ignore").strip().casefold()
+                except OSError:
+                    label = ""
+                if label in _PREFERRED_TEMP_LABELS or chip in {"k10temp", "coretemp", "zenpower"}:
+                    if best_labeled is None or temp_c > best_labeled:
+                        best_labeled = temp_c
+                elif best_any is None or temp_c > best_any:
+                    best_any = temp_c
+    if best_labeled is not None:
+        return best_labeled
+    if best_any is not None and sys.platform.startswith("linux"):
+        return best_any
+    if not sys.platform.startswith("linux"):
+        return None
+    global _SENSORS_BIN_MISSING
+    if _SENSORS_BIN_MISSING:
+        return None
+    try:
+        proc = subprocess.run(["sensors"], capture_output=True, text=True, timeout=1.5, check=False)
+    except FileNotFoundError:
+        _SENSORS_BIN_MISSING = True
+        return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    matches = [float(m.group(1)) for m in _SENSORS_TEMP_RE.finditer(proc.stdout or "")]
+    return max(matches) if matches else None
+
+
+def thermal_guard_wait(
+    *,
+    pause_c: float | None = None,
+    resume_c: float | None = None,
+    sleep_fn=time.sleep,
+    temp_fn=None,
+    poll_seconds: float = 2.0,
+    max_polls: int = 60,
+) -> int:
+    """When CPU temperature >= *pause_c* (default 88 C), sleep/yield until <= *resume_c* (default 78 C)."""
+    if os.environ.get("CHAOS_ENGINE_DISABLE_THERMAL_GUARD") == "1":
+        return 0
+    high = DEFAULT_THERMAL_PAUSE_C if pause_c is None else float(pause_c)
+    low = DEFAULT_THERMAL_RESUME_C if resume_c is None else float(resume_c)
+    raw_hi = os.environ.get("CHAOS_ENGINE_THERMAL_PAUSE_C", "").strip()
+    raw_lo = os.environ.get("CHAOS_ENGINE_THERMAL_RESUME_C", "").strip()
+    if raw_hi:
+        try:
+            high = float(raw_hi)
+        except ValueError:
+            pass
+    if raw_lo:
+        try:
+            low = float(raw_lo)
+        except ValueError:
+            pass
+    if low > high:
+        low = high - 5.0
+    probe = read_cpu_temp_c if temp_fn is None else temp_fn
+    current = probe()
+    if current is None or current < high:
+        return 0
+    polls = 0
+    while current is not None and current > low and polls < max_polls:
+        sleep_fn(poll_seconds)
+        polls += 1
+        current = probe()
+    return polls
+
+
+def _maybe_thermal_throttle() -> None:
+    global _THERMAL_OPS
+    _THERMAL_OPS += 1
+    if _THERMAL_OPS % _THERMAL_CHECK_INTERVAL == 0:
+        thermal_guard_wait()
 SOURCE_FILE_INDEX = (
     "CREATE INDEX IF NOT EXISTS chaos_engine_idx_source_file "
     "ON documents(collection_id, json_extract(metadata_json, '$.source_file'))"
@@ -79,6 +258,7 @@ def replace_fts(original):
     prepared: set[int] = set()
 
     def _replace_fts(self, cur, collection_id, doc_id, document):
+        _maybe_thermal_throttle()
         if not self._fts_available(cur):
             return
         if id(self) not in prepared:
@@ -155,6 +335,7 @@ def wrap_file_already_mined(original):
     """Treat another checkout's absolute ``source_file`` as the same repository file."""
 
     def file_already_mined(collection, source_file, check_mtime=False, *args, **kwargs):
+        _maybe_thermal_throttle()
         if original(collection, source_file, check_mtime=check_mtime, *args, **kwargs):
             return True
         try:
@@ -256,11 +437,14 @@ def install() -> bool:
 
 
 def main(argv: list[str]) -> int:
-    """Patch when supported, then run the MemPalace CLI with ``argv``."""
+    """Throttle priority/workers, guard thermals, patch when supported, then run MemPalace CLI."""
+    workers, forwarded = parse_shim_args(argv)
+    apply_low_priority_and_worker_caps(workers)
+    thermal_guard_wait()
     install()
     from mempalace import cli
 
-    sys.argv = ["mempalace", *argv]
+    sys.argv = ["mempalace", *forwarded]
     result = cli.main()
     return int(result or 0)
 

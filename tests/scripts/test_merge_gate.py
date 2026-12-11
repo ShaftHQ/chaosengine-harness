@@ -385,6 +385,11 @@ class InstallerContractMergeGateTests(unittest.TestCase):
     def test_empty_check_list_still_blocks(self):
         self.assertIn("CI checks have not finished", self.guard.merge_readiness_reason(ready(checks=[], files=["install.py"])), )
         self.assertIn("CI checks have not finished", self.guard.merge_readiness_reason(ready(checks=[])), )
+        self.assertIn("CI checks have not finished", self.guard.merge_readiness_reason(ready(checks=[], repoHasWorkflows=True)), )
+
+    def test_ci_less_repo_empty_rollup_clean_allows_merge_802(self):
+        self.assertEqual("", self.guard.merge_readiness_reason(ready(checks=[], mergeStateStatus="CLEAN", repoHasWorkflows=False)))
+        self.assertIn("BLOCKED", self.guard.merge_readiness_reason(ready(checks=[], mergeStateStatus="BLOCKED", repoHasWorkflows=False)))
 
     def test_rollup_preserves_workflow_name_and_probe_reads_files(self):
         checks = self.guard.checks_from_rollup_contexts([

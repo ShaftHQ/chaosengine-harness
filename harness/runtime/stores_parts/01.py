@@ -1388,15 +1388,118 @@ def install_schedule(project: Path, *, home: Path | None = None) -> Path:
     return destination
 
 
+def _schedule_timer_paths(home: Path | None = None) -> tuple[Path, ...]:
+    root = (home or _user_home()).resolve()
+    win_paths: list[Path] = []
+    if os.name == "nt" and home is None:
+        from runtime.user_paths import data_dir
+
+        win_paths.append(windows_schedule_destination(data_dir()))
+    win_paths.extend((
+        root / "AppData/Local/chaos-engine/stores-refresh.cmd",
+        root / "AppData/Local/ChaosEngine/stores-refresh.cmd",
+    ))
+    return (
+        root / ".config/systemd/user/chaosengine-stores.timer",
+        root / ".config/systemd/user/chaosengine-stores.service",
+        root / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist",
+        *dict.fromkeys(win_paths),
+    )
+
+
 def schedule_installed(home: Path | None = None) -> bool:
     """Return whether a user-level timer file is present. Does not query the OS."""
-    root = (home or _user_home()).resolve()
-    candidates = (
-        root / ".config/systemd/user/chaosengine-stores.timer",
-        root / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist",
-        root / "AppData/Local/ChaosEngine/stores-refresh.cmd",
-    )
-    return any(path.is_file() for path in candidates)
+    return any(path.is_file() for path in _schedule_timer_paths(home) if not path.name.endswith(".service"))
+
+
+def prune_registered_root(project: Path) -> bool:
+    """Remove *project* from ``store-registry`` records and return True if other installed roots remain (#807)."""
+    target_str = str(Path(project).resolve())
+    other_active = False
+    try:
+        reg_dir = _registry_dir()
+    except (OSError, RuntimeError):
+        return False
+    if not reg_dir.is_dir():
+        return False
+    for rec_path in sorted(reg_dir.glob("*.json")):
+        if rec_path.name.endswith("-receipt.json"):
+            continue
+        try:
+            doc = json.loads(rec_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        roots = [r for r in doc.get("roots", []) if isinstance(r, str) and r]
+        kept: list[str] = []
+        changed = False
+        for item in roots:
+            try:
+                resolved = str(Path(item).resolve())
+            except OSError:
+                resolved = item
+            if resolved == target_str:
+                changed = True
+                continue
+            if (Path(item) / ".chaos-engine" / "tool.py").is_file():
+                other_active = True
+                kept.append(item)
+            else:
+                changed = True
+        if changed:
+            doc["roots"] = kept
+            try:
+                rec_path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+    return other_active
+
+
+def uninstall_schedule(
+    project: Path | None = None,
+    *,
+    home: Path | None = None,
+    force: bool = False,
+    runner=subprocess.run,
+) -> list[Path]:
+    """Remove per-user daily store-refresh timer files when no other installed project shares them (#807)."""
+    other_active = prune_registered_root(project) if project is not None else False
+    if other_active and not force:
+        return []
+    removed: list[Path] = []
+    for path in _schedule_timer_paths(home):
+        if path.is_file() or path.is_symlink():
+            try:
+                path.unlink()
+                removed.append(path)
+            except OSError:
+                continue
+    if removed and home is None:
+        if sys.platform == "darwin":
+            uid = os.getuid() if hasattr(os, "getuid") else 0
+            try:
+                runner(
+                    ["launchctl", "bootout", f"gui/{uid}/com.chaosengine.stores.refresh"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+        elif os.name != "nt":
+            try:
+                runner(
+                    ["systemctl", "--user", "disable", "--now", "chaosengine-stores.timer"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return removed
 
 
 DEFAULT_STALL_SECONDS = 120

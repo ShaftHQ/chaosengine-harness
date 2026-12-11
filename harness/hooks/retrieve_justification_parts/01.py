@@ -375,6 +375,28 @@ STALE_EDIT_BLOCK = (
 INSTRUCTION_ONLY_HOSTS = ("grok-bot",)
 
 
+def _outside_project_edit(project: Path, tool_input: dict | None) -> bool:
+    """True when at least one path is edited and every path resolves outside *project*."""
+    paths = _input_paths(tool_input or {})
+    if not paths:
+        return False
+    try:
+        root = Path(project).resolve()
+    except OSError:
+        return False
+    for raw in paths:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return False
+        if resolved == root or root in resolved.parents:
+            return False
+    return True
+
+
 def _scratch_edit(project: Path, tool_input: dict | None) -> bool:
     """True when every edited path is outside the repo and inside the scratch dir."""
     paths = _input_paths(tool_input or {})
@@ -558,7 +580,7 @@ def impact_edit_block_reason(
     """
     if event_name not in _PREVENTIVE_EVENTS or not _impact_edit(tool_name, tool_input):
         return None
-    if _scratch_edit(project, tool_input):
+    if _scratch_edit(project, tool_input) or _outside_project_edit(project, tool_input):
         return None
     sink = _workspace_state_rj(project) / "research-receipt.md"
     try:

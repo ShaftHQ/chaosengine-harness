@@ -1048,6 +1048,7 @@ def _uninstall_with_dependencies(  # noqa: MC0001 - coordinated host, runtime, a
             consumer.remove_exclude(project)
         if user_overlay is not None:
             user_overlay.remove_pointer(project)
+        _uninstall_store_schedule(project)
 
 
 def finalize_dependency_tombstone(removing: Path) -> None:

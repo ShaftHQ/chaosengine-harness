@@ -211,8 +211,44 @@ PYTHON_314_UV_HINT = (
     "python -m pytest -q -n auto tests"
 )
 
+def _real_user_home() -> Path:
+    if os.name != "nt" and hasattr(os, "getuid"):
+        try:
+            import pwd
+
+            return Path(pwd.getpwuid(os.getuid()).pw_dir)
+        except (ImportError, KeyError, OSError):
+            pass
+    return Path.home()
+
+
+def _schedule_home_snapshot(home: Path) -> dict[str, bytes | None]:
+    rels = (
+        "Library/LaunchAgents/com.chaosengine.stores.refresh.plist",
+        ".config/systemd/user/chaosengine-stores.timer",
+        ".config/systemd/user/chaosengine-stores.service",
+        "AppData/Local/chaos-engine/stores-refresh.cmd",
+        "AppData/Local/ChaosEngine/stores-refresh.cmd",
+    )
+    return {rel: _read(home / rel) for rel in rels}
+
+
+def _schedule_home_problems(before: dict[str, bytes | None], after: dict[str, bytes | None]) -> list[str]:
+    problems: list[str] = []
+    for rel, prior in before.items():
+        curr = after.get(rel)
+        if curr != prior:
+            state = "created" if prior is None else ("deleted" if curr is None else "modified")
+            problems.append(f"real home timer file {state} during pytest: ~/{rel}")
+    return problems
+
+
 def pytest_configure(config):
+    real_user_home = _real_user_home()
+    schedule_before = _schedule_home_snapshot(real_user_home)
     strip_ambient_harness_env(os.environ)
+    if os.environ.get("CHAOS_ENGINE_ALLOW_TEST_STORE_SCHEDULE") != "1":
+        os.environ["CHAOS_ENGINE_STORE_SCHEDULE"] = "0"
     fast_env = select_fast_temp_and_pycache(create=False)
     if sys.pycache_prefix is None and not sys.dont_write_bytecode:
         sys.pycache_prefix = fast_env["PYTHONPYCACHEPREFIX"]
@@ -258,6 +294,8 @@ def pytest_configure(config):
                 real=real,
                 log=Path(updated["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"]),
                 before=_read(real / "config.toml"),
+                real_user_home=real_user_home,
+                schedule_before=schedule_before,
                 overlay_session_id=os.environ.get("CE_OVERLAY_SESSION_ID", ""),
                 run_tmp=run_tmp,
             )
@@ -278,6 +316,13 @@ def pytest_sessionfinish(session, exitstatus):
     if problems:
         session.config._grok_home_problems = problems
         session.exitstatus = 1
+    sched_home = _STATE.get("real_user_home")
+    sched_before = _STATE.get("schedule_before")
+    if isinstance(sched_home, Path) and isinstance(sched_before, dict):
+        sched_problems = _schedule_home_problems(sched_before, _schedule_home_snapshot(sched_home))
+        if sched_problems:
+            session.config._store_schedule_problems = sched_problems
+            session.exitstatus = 1
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
@@ -285,6 +330,11 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     if problems:
         terminalreporter.section("grok home sandbox (#8070)", red=True)
         for item in problems:
+            terminalreporter.line(f"  {item}", red=True)
+    sched_problems = getattr(config, "_store_schedule_problems", None)
+    if sched_problems:
+        terminalreporter.section("store-refresh home sandbox (#806)", red=True)
+        for item in sched_problems:
             terminalreporter.line(f"  {item}", red=True)
 
 

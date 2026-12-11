@@ -65,6 +65,13 @@ ASSIGNMENT = re.compile(
     rb"(?i)(client_?secret|access_?key|password|api_?key|session_?id)[\"']?\s*[:=]\s*[\"']?"
     rb"([A-Za-z0-9._~+/=-]{16,})(?!\s*\()"
 )
+_WEBDRIVER_SESSION_UUID_OR_HEX = re.compile(
+    rb"^(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32,40})$"
+)
+_FRAMEWORK_TRACE_CONTEXT = re.compile(
+    rb"(?i)(?:Capabilities\s*\{|Build info:|Driver info:|RemoteWebDriver|WebDriverException|"
+    rb"org\.openqa\.selenium|io\.appium|bstack:options|browserstack|allure)"
+)
 REPORT_BLOB = re.compile(rb'd\("[^"]+","([A-Za-z0-9+/=]{16,})"\)')
 SECRET_LINE = re.compile(r"\s*[^#=:\s]+\s*[=:]\s*(\S{12,})")
 MINIMUM_VALUE_LENGTH = 12
@@ -167,6 +174,21 @@ def _decoded_blobs(data: bytes) -> list[bytes]:
     return blobs
 
 
+def _is_benign_framework_session_id(path: str, data: bytes, match: re.Match[bytes]) -> bool:
+    """Exempt W3C WebDriver / Appium / BrowserStack UUID or hex ``sessionId`` trace fields (#799)."""
+    key = match.group(1).lower().replace(b"_", b"")
+    if key != b"sessionid":
+        return False
+    val = match.group(2).rstrip(b".,;)")
+    if _WEBDRIVER_SESSION_UUID_OR_HEX.fullmatch(val) is None:
+        return False
+    line_start = data.rfind(b"\n", 0, match.start()) + 1
+    line_end = data.find(b"\n", match.end())
+    line = data[line_start : (len(data) if line_end < 0 else line_end)]
+    norm_path = path.replace("\\", "/").casefold()
+    return _FRAMEWORK_TRACE_CONTEXT.search(line) is not None or "allure-results" in norm_path
+
+
 def findings(
     path: str, data: bytes, values: set[bytes], allow: list[str], blocked: re.Pattern[str] = BLOCKED_PATH
 ) -> list[str]:
@@ -180,7 +202,9 @@ def findings(
     if any(TOKEN.search(blob) for blob in blobs):
         found.append("JWT-like token")
     if any(
-        re.search(rb"\d", match.group(2)) and re.search(rb"[A-Za-z]", match.group(2))
+        re.search(rb"\d", match.group(2))
+        and re.search(rb"[A-Za-z]", match.group(2))
+        and not _is_benign_framework_session_id(path, data, match)
         for match in ASSIGNMENT.finditer(data)
     ):
         found.append("secret assignment")

@@ -379,26 +379,82 @@ def _plan_model():
     return module
 
 
-def approved_for_session(session_id: str) -> bool:
+def _session_plan_slug(model, session_id: str) -> str:
+    clean_sid = model.unwrap_session_id(session_id)
+    if not clean_sid:
+        return ""
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", f"session-{clean_sid[:12]}")[:96].strip(".-")
+    return cleaned if model.task_ledger.NAME_RE.match(cleaned) else ""
+
+
+def _session_matching_targets(model, session_id: str, project: Path | None = None) -> tuple[str, str, str, set[str], list[Path]]:
+    raw_sid = str(session_id or "").strip()
+    clean_sid = model.unwrap_session_id(raw_sid)
+    expected_slug = _session_plan_slug(model, clean_sid or raw_sid)
+    expected_sid = clean_sid or raw_sid
+    active = model.read_active_session(root=project, session_id=expected_sid)
+    active_sid = model.unwrap_session_id(str((active or {}).get("sessionId") or "").strip()) if isinstance(active, dict) else ""
+    bound_task = str((active or {}).get("task") or "").strip() if isinstance(active, dict) and active_sid == expected_sid else ""
+    valid_tasks = {t for t in (raw_sid, clean_sid, expected_slug, bound_task) if t}
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    for candidate in (*model._candidate_tasks_dirs(root=project), model.task_ledger.tasks_root()):
+        try:
+            resolved = Path(candidate).resolve()
+        except OSError:
+            continue
+        if resolved not in seen and Path(candidate).is_dir():
+            seen.add(resolved)
+            dirs.append(Path(candidate))
+    return raw_sid, clean_sid, expected_slug, valid_tasks, dirs
+
+
+def approved_for_session(session_id: str, project: Path | None = None) -> bool:
     """True when a stored ce-plan/v1 plan for this session is approved at its revision."""
     if not str(session_id or "").strip():
         return False
     model = _plan_model()
-    root = model.task_ledger.tasks_root()
-    if not root.is_dir():
-        return False
-    for path in sorted(root.glob("*.plan.json")):
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            plan = model.normalize(payload)
-        except (OSError, UnicodeError, json.JSONDecodeError, model.PlanError, TypeError, ValueError):
-            continue
-        approval = plan.get("approval") or {}
-        if str(approval.get("ref") or "") != session_id and plan.get("task") != session_id:
-            continue
-        if approval.get("state") == "approved" and not model.blocks(plan):
-            return True
+    raw_sid, clean_sid, _slug, valid_tasks, dirs = _session_matching_targets(model, session_id, project=project)
+    valid_refs = {r for r in (raw_sid, clean_sid) if r}
+    for root in dirs:
+        for path in sorted(root.glob("*.plan.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                plan = model.normalize(payload)
+            except (OSError, UnicodeError, json.JSONDecodeError, model.PlanError, TypeError, ValueError):
+                continue
+            approval = plan.get("approval") or {}
+            ref_val = str(approval.get("ref") or "").strip()
+            task_val = str(plan.get("task") or "").strip()
+            if ref_val not in valid_refs and task_val not in valid_tasks:
+                continue
+            if approval.get("state") == "approved" and not model.blocks(plan):
+                return True
     return False
+
+
+def intake_mismatch_detail(session_id: str, project: Path | None = None) -> str:
+    """Return diagnostic suffix when stored plans exist but none satisfies this session's intake marker."""
+    if not str(session_id or "").strip():
+        return ""
+    try:
+        model = _plan_model()
+        raw_sid, clean_sid, expected_slug, _valid_tasks, _dirs = _session_matching_targets(model, session_id, project=project)
+    except Exception:
+        return ""
+    scoped_dirs = [model._active_tasks_dir(root=project)]
+    plan_files = [p for d in scoped_dirs if d.is_dir() for p in sorted(d.glob("*.plan.json"))]
+    if not plan_files:
+        return ""
+    sid_label = clean_sid or raw_sid
+    active = model.read_active_session(root=project, session_id=sid_label)
+    active_sid = model.unwrap_session_id(str((active or {}).get("sessionId") or "").strip()) if isinstance(active, dict) else ""
+    bound_task = str((active or {}).get("task") or "").strip() if isinstance(active, dict) and active_sid == sid_label else ""
+    target_hint = bound_task or expected_slug or sid_label
+    return (
+        f" (session={sid_label}, expected task={expected_slug or sid_label}, "
+        f"bound={bound_task or 'none'}; approve `{target_hint}` with zero open blocks)"
+    )
 
 
 def escalation_path(project: Path, session_id: str) -> Path:
@@ -580,6 +636,6 @@ def write_block(
         return ""
     if not marked(project, session_id):
         return ""
-    if approved_for_session(session_id):
+    if approved_for_session(session_id, project=project):
         return ""
-    return DENY
+    return DENY + intake_mismatch_detail(session_id, project=project)
