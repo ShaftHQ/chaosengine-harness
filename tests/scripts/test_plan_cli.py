@@ -352,3 +352,466 @@ def test_step_plan_key_csi_size_validation_and_dead_subparsers_773(tmp_path, mon
     sub = next(a for a in plan_cli._parser()._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
     for dead in ("open", "reopen", "pane"):
         assert dead not in sub.choices
+
+
+def test_watch_double_box_transition_resize_clear_and_cmd_watch_sigwinch(tmp_path, monkeypatch):
+    import argparse
+    import fcntl
+    import io
+    import pty
+    import struct
+    import termios
+    from runtime import plan_pane
+
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tmp_path / "tasks"))
+    monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", "tty:/dev/pts/77")
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+    md = tmp_path / "four.md"
+    _write(md, "- [x] Create worktree\n- [ ] Regenerate indexes\n- [ ] Push draft PR\n- [ ] Verify CI\n")
+    assert plan_cli.main(["new", "mega-780", "--from-md", str(md)]) == 0
+    assert plan_cli.main(["step", "mega-780", "s2", "--status", "in_progress"]) == 0
+    plan_model.bind_active_task("mega-780", session_id="sid-1", terminal_key="tty:/dev/pts/77", root=tmp_path)
+
+    # Simulate 160-col active plan (25%) -> empty Ready state (0%) -> 92-col resize inside _VtScreen.
+    cols_seq = [160, 160, 92]
+    loop_idx = {"n": 0}
+
+    class _LiveResizableBuf(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setenv("COLORTERM", "truecolor")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(
+        plan_render.ce_ui.shutil,
+        "get_terminal_size",
+        lambda fallback=(80, 24): os.terminal_size((cols_seq[min(loop_idx["n"], len(cols_seq) - 1)], 20)),
+    )
+
+    chunks: list[str] = []
+    buf = _LiveResizableBuf()
+
+    def on_wait() -> None:
+        chunks.append(buf.getvalue())
+        buf.seek(0)
+        buf.truncate(0)
+        loop_idx["n"] += 1
+        if loop_idx["n"] == 1:
+            # Same-terminal reset transitions 25% -> 0% Ready at 160 cols.
+            plan_model.begin_session("sid-2", root=tmp_path, terminal_key="tty:/dev/pts/77")
+
+    rc = plan_cli.watch_task(
+        "",
+        latest=True,
+        sentinel_key="tty:/dev/pts/77",
+        is_tty=True,
+        caps=None,
+        out=buf,
+        sleep=lambda _d: None,
+        on_wait=on_wait,
+        max_loops=2,
+        project=tmp_path,
+    )
+    chunks.append(buf.getvalue())
+    assert rc == 0
+
+    # Frame 0 (25% at 160 cols) and Frame 1 (0% Ready at 160 cols) both pre-erase each line at col 1 (\033[2K) so exact-width 160-col VT buffers keep right borders intact.
+    assert "\033[2K" in chunks[0] and "25%" in chunks[0]
+    assert "\033[2K" in chunks[1] and "0%" in chunks[1] and "\033[2J" not in chunks[1]
+    vt160 = plan_pane._VtScreen(20, 160)
+    vt160.feed(chunks[0])
+    vt160.feed(chunks[1])
+    rendered_160 = "\n".join(plan_render._strip_ansi(r) for r in vt160.render_viewport())
+    assert "ChaosEngine Plan · Ready" in rendered_160
+    assert "25%" not in rendered_160
+    for row_txt in rendered_160.splitlines()[:5]:
+        stripped_r = row_txt.rstrip()
+        if stripped_r:
+            assert len(stripped_r) == 160
+            assert stripped_r.count("│") in {0, 2}
+
+    # Frame 2 resized 160 -> 92 cols: emits \033[2J and redraws at exact 92 cols!
+    assert "\033[?2026h\033[2J\033[H" in chunks[2]
+    vt160.resize(20, 92)
+    vt160.feed(chunks[2])
+    rendered_92 = "\n".join(plan_render._strip_ansi(r) for r in vt160.render_viewport())
+    for row_txt in rendered_92.splitlines()[:5]:
+        stripped_r = row_txt.rstrip()
+        if stripped_r:
+            assert len(stripped_r) == 92
+
+    # Verify _cmd_watch passes caps=None (dynamic width via real PTY fd resize).
+    mfd, sfd = pty.openpty()
+    try:
+        fcntl.ioctl(sfd, termios.TIOCSWINSZ, struct.pack("HHHH", 18, 132, 0, 0))
+        captured_caps: list[object] = []
+        monkeypatch.setattr(plan_cli, "watch_task", lambda *_a, **kw: captured_caps.append(kw.get("caps")) or 0)
+        with os.fdopen(sfd, "w", encoding="utf-8", closefd=False) as fake_stdout:
+            monkeypatch.setattr(plan_cli.sys, "stdout", fake_stdout)
+            ns = argparse.Namespace(latest=True, task=None, sentinel_key="pty-k", no_alt_screen=False)
+            assert plan_cli._cmd_watch(ns) == 0
+        assert captured_caps == [None]
+    finally:
+        os.close(mfd)
+        os.close(sfd)
+
+
+def test_live_dual_pty_docks_and_multitab_multiserver_tmux(tmp_path, monkeypatch):
+    import fcntl
+    import pty
+    import select
+    import shutil
+    import struct
+    import termios
+    import threading
+    import time
+    from runtime import plan_pane
+
+    tasks_dir = tmp_path / ".chaos-engine-state" / "tasks"
+    tasks_dir.mkdir(parents=True)
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks_dir))
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", raising=False)
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_MUX", raising=False)
+
+    child_script = tmp_path / "dock_child.py"
+    _write(
+        child_script,
+        (
+            "import os, sys\n"
+            f"sys.path.insert(0, {str(runtime_root(ROOT))!r})\n"
+            "import plan_model, plan_pane\n"
+            "mode, sid, task_name, root = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]\n"
+            "plan_model.begin_session(sid)\n"
+            "steps = [plan_model.blank_step('s1', f'{task_name}-step-1', 'done'), plan_model.blank_step('s2', f'{task_name}-step-2', 'in_progress')]\n"
+            "plan_model.save(plan_model.fresh_plan(task_name, steps, goal=task_name))\n"
+            "plan_model.bind_active_task(task_name, session_id=sid)\n"
+            "if mode == 'right':\n"
+            "    plan_pane.move_watch_pane(root, 'right', size=48)\n"
+            "print(f'READY:{sid}:{os.environ.get(\"CHAOS_ENGINE_PLAN_MUX\")}', flush=True)\n"
+            "sys.stdin.readline()\n"
+        ),
+    )
+
+    m1, s1 = pty.openpty()
+    m2, s2 = pty.openpty()
+    fcntl.ioctl(s1, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 104, 0, 0))
+    fcntl.ioctl(s2, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 104, 0, 0))
+    cap1, cap2, rc1, rc2 = bytearray(), bytearray(), [], []
+    t1 = threading.Thread(
+        target=lambda: rc1.append(
+            plan_pane.run_frozen_pane_dock(
+                tmp_path,
+                [sys.executable, str(child_script), "right", "dock-sid-1", "dock-one-plan", str(tmp_path)],
+                position="bottom",
+                size=8,
+                tty_in_fd=s1,
+                tty_out_fd=s1,
+            )
+        ),
+        daemon=True,
+    )
+    t2 = threading.Thread(
+        target=lambda: rc2.append(
+            plan_pane.run_frozen_pane_dock(
+                tmp_path,
+                [sys.executable, str(child_script), "bottom", "dock-sid-2", "dock-two-plan", str(tmp_path)],
+                position="bottom",
+                size=8,
+                tty_in_fd=s2,
+                tty_out_fd=s2,
+            )
+        ),
+        daemon=True,
+    )
+    t1.start()
+    t2.start()
+    try:
+        deadline = time.time() + 8.0
+        sent_exit2 = False
+        sent_exit1 = False
+        while (t1.is_alive() or t2.is_alive()) and time.time() < deadline:
+            rdy, _, _ = select.select([fd for fd in (m1, m2)], [], [], 0.05)
+            if m1 in rdy:
+                cap1.extend(os.read(m1, 16384))
+            if m2 in rdy:
+                cap2.extend(os.read(m2, 16384))
+            d1 = cap1.decode("utf-8", "replace")
+            d2 = cap2.decode("utf-8", "replace")
+            if not sent_exit2 and "dock-one-plan" in d1 and "dock-two-plan" in d2:
+                assert len(plan_pane.live_watchers(tmp_path)) >= 2
+                os.write(m2, b"done2\n")
+                sent_exit2 = True
+            if sent_exit2 and not t2.is_alive() and not sent_exit1:
+                # After Dock 2 closes, Dock 1 is STILL registered as live watcher!
+                assert len(plan_pane.live_watchers(tmp_path)) >= 1
+                os.write(m1, b"done1\n")
+                sent_exit1 = True
+        if not sent_exit2:
+            os.write(m2, b"done2\n")
+        if not sent_exit1:
+            os.write(m1, b"done1\n")
+        t2.join(timeout=3.0)
+        t1.join(timeout=3.0)
+    finally:
+        for fd in (m1, s1, m2, s2):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    dec1 = cap1.decode("utf-8", "replace")
+    dec2 = cap2.decode("utf-8", "replace")
+    assert rc1 == [0] and rc2 == [0]
+    assert "dock-one-plan" in dec1 and "dock-two-plan" not in dec1
+    assert "dock-two-plan" in dec2 and "dock-one-plan" not in dec2
+    assert "ChaosEngine Plan (BOTTOM)" in dec2
+
+    # Live real tmux multi-tab (2 windows @0 and @1) + 2 separate tmux server sockets!
+    if shutil.which("tmux"):
+        srv_a = f"ce_srva_{os.getpid()}"
+        srv_b = f"ce_srvb_{os.getpid()}"
+        ws_tmux = tmp_path / "tmux-multi"
+        ws_tmux.mkdir()
+        (ws_tmux / ".chaos-engine").symlink_to(ROOT / "harness", target_is_directory=True)
+        try:
+            subprocess.run(["tmux", "-L", srv_a, "new-session", "-d", "-s", "main", "-x", "120", "-y", "30", "sleep 25"], check=True, timeout=5)
+            p_tab0 = subprocess.check_output(["tmux", "-L", srv_a, "list-panes", "-t", "main:0", "-F", "#{pane_id}"], text=True).strip()
+            # Open second tab (window 1) and keep focus on window 1 while launching pane for window 0!
+            subprocess.run(["tmux", "-L", srv_a, "new-window", "-t", "main", "sleep 25"], check=True, timeout=5)
+            p_tab1 = subprocess.check_output(["tmux", "-L", srv_a, "list-panes", "-t", "main:1", "-F", "#{pane_id}"], text=True).strip()
+            sk_a = subprocess.check_output(["tmux", "-L", srv_a, "display-message", "-t", "main:0", "-p", "#{socket_path},#{pid},0"], text=True).strip()
+
+            env_tab0 = {"TERM": "xterm-256color", "TMUX": sk_a, "TMUX_PANE": p_tab0, "CHAOS_ENGINE_STICKY_CHECKLIST": "1", "CHAOS_ENGINE_PLAN_AUTO_PANE": "1"}
+            env_tab1 = {"TERM": "xterm-256color", "TMUX": sk_a, "TMUX_PANE": p_tab1, "CHAOS_ENGINE_STICKY_CHECKLIST": "1", "CHAOS_ENGINE_PLAN_AUTO_PANE": "1"}
+
+            assert plan_pane.maybe_launch_watch_pane(ws_tmux, env=env_tab0) == "launched"
+            panes_w0 = subprocess.check_output(["tmux", "-L", srv_a, "list-panes", "-t", "main:0", "-F", "#{pane_id}"], text=True).strip().splitlines()
+            panes_w1 = subprocess.check_output(["tmux", "-L", srv_a, "list-panes", "-t", "main:1", "-F", "#{pane_id}"], text=True).strip().splitlines()
+            assert len(panes_w0) == 2 and len(panes_w1) == 1
+
+            # Window 1 launches its OWN watch pane without being blocked by Window 0's sentinel!
+            assert plan_pane.maybe_launch_watch_pane(ws_tmux, env=env_tab1) == "launched"
+            panes_w1_after = subprocess.check_output(["tmux", "-L", srv_a, "list-panes", "-t", "main:1", "-F", "#{pane_id}"], text=True).strip().splitlines()
+            assert len(panes_w1_after) == 2
+
+            # Separate tmux server B ALSO has %0; socket-qualified terminal key prevents collision!
+            subprocess.run(["tmux", "-L", srv_b, "new-session", "-d", "-s", "main", "-x", "120", "-y", "30", "sleep 25"], check=True, timeout=5)
+            p_srvb = subprocess.check_output(["tmux", "-L", srv_b, "list-panes", "-t", "main:0", "-F", "#{pane_id}"], text=True).strip()
+            sk_b = subprocess.check_output(["tmux", "-L", srv_b, "display-message", "-t", "main:0", "-p", "#{socket_path},#{pid},0"], text=True).strip()
+            env_srvb = {"TERM": "xterm-256color", "TMUX": sk_b, "TMUX_PANE": p_srvb, "CHAOS_ENGINE_STICKY_CHECKLIST": "1", "CHAOS_ENGINE_PLAN_AUTO_PANE": "1"}
+            assert plan_pane._window_key(env_tab0, ws_tmux) != plan_pane._window_key(env_srvb, ws_tmux)
+            assert plan_pane.maybe_launch_watch_pane(ws_tmux, env=env_srvb) == "launched"
+            panes_srvb = subprocess.check_output(["tmux", "-L", srv_b, "list-panes", "-t", "main:0", "-F", "#{pane_id}"], text=True).strip().splitlines()
+            assert len(panes_srvb) == 2
+        finally:
+            subprocess.run(["tmux", "-L", srv_a, "kill-server"], check=False, timeout=3)
+            subprocess.run(["tmux", "-L", srv_b, "kill-server"], check=False, timeout=3)
+
+
+def test_adversarial_2d_vt_physics_transitions_conpty_autowrap_cp1252_and_tmux_project_anchor(tmp_path, monkeypatch):
+    import io
+    import shutil
+    import time
+    from runtime import plan_pane
+
+    # 1. Independent strict 2D VT simulator checking BOTH xterm-strict EL0 (erases col==cols-1) AND non-xenl immediate wrap (ConPTY).
+    class _StrictVtSim:
+        def __init__(self, rows: int, cols: int, *, xenl: bool) -> None:
+            self.rows, self.cols, self.xenl = rows, cols, xenl
+            self.grid = [[" "] * cols for _ in range(rows)]
+            self.cx, self.cy, self.lcf, self.scrolls = 0, 0, False, 0
+
+        def resize(self, rows: int, cols: int) -> None:
+            self.grid = [(r + [" "] * cols)[:cols] for r in self.grid[:rows]] + [[" "] * cols for _ in range(max(0, rows - len(self.grid)))]
+            self.rows, self.cols = rows, cols
+            self.cx, self.cy, self.lcf = min(self.cx, cols - 1), min(self.cy, rows - 1), False
+
+        def _lf(self) -> None:
+            self.lcf = False
+            if self.cy + 1 >= self.rows:
+                self.grid.pop(0)
+                self.grid.append([" "] * self.cols)
+                self.scrolls += 1
+            else:
+                self.cy += 1
+
+        def feed(self, data: str) -> None:
+            i = 0
+            while i < len(data):
+                ch = data[i]
+                if ch == "\x1b" and i + 1 < len(data) and data[i + 1] == "[":
+                    j = i + 2
+                    while j < len(data) and not ("@" <= data[j] <= "~"):
+                        j += 1
+                    params, cmd = data[i + 2 : j], (data[j] if j < len(data) else "")
+                    i = j + 1
+                    if params.startswith("?") or cmd == "m":
+                        continue
+                    nums = [int(p) if p.isdigit() else 0 for p in (params.split(";") if params else [])]
+                    p1 = nums[0] if nums else 0
+                    p2 = nums[1] if len(nums) > 1 else 0
+                    self.lcf = False
+                    if cmd in {"H", "f"}:
+                        self.cy = max(0, min(self.rows - 1, (p1 or 1) - 1))
+                        self.cx = max(0, min(self.cols - 1, (p2 or 1) - 1))
+                    elif cmd == "K":
+                        rng = range(self.cx, self.cols) if p1 == 0 else (range(0, self.cx + 1) if p1 == 1 else range(0, self.cols))
+                        for x in rng:
+                            self.grid[self.cy][x] = " "
+                    elif cmd == "J":
+                        if p1 in {2, 3}:
+                            self.grid = [[" "] * self.cols for _ in range(self.rows)]
+                        elif p1 == 0:
+                            for x in range(self.cx, self.cols):
+                                self.grid[self.cy][x] = " "
+                            for y in range(self.cy + 1, self.rows):
+                                self.grid[y] = [" "] * self.cols
+                    continue
+                i += 1
+                if ch == "\r":
+                    self.cx, self.lcf = 0, False
+                elif ch == "\n":
+                    self._lf()
+                elif ord(ch) >= 32:
+                    w = plan_pane._cw(ch)
+                    if w == 0:
+                        continue
+                    if self.lcf:
+                        self.cx = 0
+                        self._lf()
+                    if self.cx + w > self.cols:
+                        self.cx = 0
+                        self._lf()
+                    self.grid[self.cy][self.cx] = ch
+                    if w == 2 and self.cx + 1 < self.cols:
+                        self.grid[self.cy][self.cx + 1] = ""
+                    if self.cx + w >= self.cols:
+                        if self.xenl:
+                            self.cx = self.cols - 1
+                            self.lcf = True
+                        else:
+                            self.cx = 0
+                            self._lf()
+                    else:
+                        self.cx += w
+
+        def lines(self) -> list[str]:
+            return ["".join(c for c in r if c != "").rstrip() for r in self.grid]
+
+    steps6 = [
+        plan_model.blank_step("s1", "Create isolated worktree", "done"),
+        plan_model.blank_step("s2", "Run 5 deterministic generators", "in_progress"),
+        plan_model.blank_step("s3", "Audit concurrency & atomic I/O", "pending"),
+        plan_model.blank_step("s4", "Verify 2D VT screen-buffer physics", "pending"),
+        plan_model.blank_step("s5", "Audit cross-OS terminal spawning", "pending"),
+        plan_model.blank_step("s6", "Run all 6 CI test shards", "pending"),
+    ]
+    steps6[1]["activeText"] = "Validating bootstrap and reference sync"
+    active_plan = {"task": "adv-6", "explanation": "Adversarial 6-step matrix", "steps": steps6}
+
+    for xenl in (True, False):
+        sim = _StrictVtSim(14, 160, xenl=xenl)
+        vt = plan_pane._VtScreen(14, 160)
+        transitions = [
+            (160, 14, False, active_plan),
+            (160, 14, False, None),
+            (120, 14, True, None),
+            (80, 14, True, active_plan),
+            (45, 14, True, active_plan),
+            (160, 14, True, active_plan),
+        ]
+        for cols, rows, resized, pl in transitions:
+            if resized:
+                sim.resize(rows, cols)
+                vt.resize(rows, cols)
+            caps = plan_render.fixed_caps(unicode=True, width=cols, tty=True, color="truecolor")
+            max_r = rows - 1
+            raw_f = (
+                plan_render.render_empty_tui(caps, session_id="ccade3f3-ac1", elapsed_seconds=12)
+                if pl is None
+                else plan_render.render_tui(pl, caps, elapsed_seconds=12, max_rows=max_r)
+            )
+            expected_rows = len(raw_f.rstrip("\n").splitlines()[:max_r])
+            tty_f = plan_cli._format_tty_frame(raw_f, full_clear=resized, max_lines=max_r, term_rows=rows)
+            sim.feed(tty_f)
+            vt.feed(tty_f)
+            assert sim.scrolls == 0
+            sim_lines = sim.lines()
+            assert sim_lines[0].startswith("╭") and sim_lines[0].endswith("╮")
+            assert sim_lines[expected_rows - 1].startswith("╰") and sim_lines[expected_rows - 1].endswith("╯")
+            for r_idx in range(1, expected_rows - 1):
+                assert sim_lines[r_idx].startswith("│") and sim_lines[r_idx].endswith("│")
+            for r_idx in range(expected_rows, rows):
+                assert sim_lines[r_idx] == ""
+            if pl is None:
+                assert all("17%" not in ln and "25%" not in ln for ln in sim_lines)
+
+    # 2. _VtScreen preserves pending-wrap (LCF) across SGR \x1b[0m and joins ZWJ emoji clusters.
+    vt_sgr = plan_pane._VtScreen(4, 10)
+    vt_sgr.feed("\x1b[32m" + ("A" * 10) + "\x1b[0mB")
+    vp = [plan_render._strip_ansi(r).rstrip() for r in vt_sgr.render_viewport()]
+    assert vp[0] == "A" * 10 and vp[1] == "B"
+
+    # 3. Non-UTF-8 cp1252 / ascii stream never raises UnicodeEncodeError even when titles have Emoji & CJK.
+    class _StrictCp1252Tty:
+        encoding = "cp1252"
+
+        def __init__(self) -> None:
+            self.raw = io.BytesIO()
+
+        def isatty(self) -> bool:
+            return True
+
+        def write(self, s: str) -> int:
+            self.raw.write(s.encode("cp1252"))
+            return len(s)
+
+        def flush(self) -> None:
+            pass
+
+    tdir = tmp_path / ".chaos-engine-state" / "tasks"
+    tdir.mkdir(parents=True)
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tdir))
+    uni_plan = plan_model.fresh_plan(
+        "cp1252-job",
+        [plan_model.blank_step("s1", "Deploy 🚀 日本語 👨‍💻 box ✓", "in_progress")],
+        goal="Unicode 🚀 goal",
+    )
+    plan_model.save(uni_plan)
+    cp_sink = _StrictCp1252Tty()
+    assert plan_cli.watch_task("cp1252-job", is_tty=True, out=cp_sink, sleep=lambda _d: None, max_loops=0, project=tmp_path) == 0
+    assert b"ChaosEngine Plan" in cp_sink.raw.getvalue() or b"[>]" in cp_sink.raw.getvalue()
+
+    # 4. Stale inherited CODEX_THREAD_ID in watch pane env does NOT freeze watcher when tab starts a new session.
+    monkeypatch.setenv("CODEX_THREAD_ID", "stale-inherited-sid")
+    plan_model.begin_session("stale-inherited-sid", root=tmp_path, terminal_key="tmux:%42", now=100.0)
+    plan_model.bind_active_task("cp1252-job", session_id="stale-inherited-sid", terminal_key="tmux:%42", root=tmp_path, now=101.0)
+    assert plan_cli.latest_active_task(root=tmp_path, terminal_key="tmux:%42") == "cp1252-job"
+    plan_model.begin_session("fresh-tab-sid", root=tmp_path, terminal_key="tmux:%42", now=200.0)
+    assert plan_cli.latest_active_task(root=tmp_path, terminal_key="tmux:%42") is None
+
+    # 5. Live tmux server started in fake_home anchors spawned watcher to sub/repo via --project & -c.
+    if shutil.which("tmux"):
+        srv = f"ce_proj_anc_{os.getpid()}"
+        fake_home = tmp_path / "fake_home"
+        sub_repo = tmp_path / "nested" / "repo"
+        fake_home.mkdir()
+        sub_repo.mkdir(parents=True)
+        (sub_repo / ".chaos-engine").symlink_to(ROOT / "harness", target_is_directory=True)
+        try:
+            subprocess.run(["tmux", "-L", srv, "new-session", "-d", "-s", "m", "-c", str(fake_home), "sleep 20"], check=True, timeout=5)
+            p0 = subprocess.check_output(["tmux", "-L", srv, "list-panes", "-t", "m:0", "-F", "#{pane_id}"], text=True).strip()
+            sk = subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "m:0", "-p", "#{socket_path},#{pid},0"], text=True).strip()
+            tenv = {"TERM": "xterm-256color", "TMUX": sk, "TMUX_PANE": p0, "CHAOS_ENGINE_STICKY_CHECKLIST": "1", "CHAOS_ENGINE_PLAN_AUTO_PANE": "1"}
+            assert plan_pane.maybe_launch_watch_pane(sub_repo, env=tenv) == "launched"
+            deadline = time.time() + 4.0
+            while time.time() < deadline and not plan_pane.live_watchers(sub_repo):
+                time.sleep(0.1)
+            assert len(plan_pane.live_watchers(sub_repo)) == 1
+            assert not (fake_home / ".chaos-engine-state").exists()
+        finally:
+            subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)

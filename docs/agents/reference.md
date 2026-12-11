@@ -155,6 +155,7 @@ Version 1.20261209.9.
 | `CHAOS_ENGINE_OWNER_FINISH_GOAL` | user | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L101) |
 | `CHAOS_ENGINE_PLAN_MUX` | maint | value | `unset` | Active in-terminal frozen… | [owner](../../harness/runtime/plan_pane.py#L121) |
 | `CHAOS_ENGINE_PLAN_TASK` | user | value | `session` | Delegation plan task id.… | [owner](../../harness/hooks/delegation_gate.py#L1646) |
+| `CHAOS_ENGINE_PLAN_TERMINAL_KEY` | maint | value | `unset` | Explicit terminal-tab or… | [owner](../../harness/runtime/plan_pane.py#L217) |
 | `CHAOS_ENGINE_PLATFORM` | user | value | `unset` | Overrides process.platfor… | [owner](../../harness/hooks/launch.js#L188) |
 | `CHAOS_ENGINE_PLAYWRIGHT_MCP_VERSION` | user | value | `unset` | Playwright MCP package ve… | [owner](../../harness/runtime/mcp_cli_config.py#L23) |
 | `CHAOS_ENGINE_PREREQ_DISK_PATH` | maint | value | `unset` | unknown — see read site | [owner](../../harness/runtime/task_ledger.py#L692) |

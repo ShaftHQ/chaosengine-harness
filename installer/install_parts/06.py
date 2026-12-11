@@ -1222,10 +1222,11 @@ def attach_plan_tracker_doctor(result: dict, project: Path) -> None:
     pane = _runtime_piece("plan_pane.py")
     if pane is not None:
         try:
-            payload = pane.read_sentinel(Path(project))
-            pid = payload.get("pid")
-            if pane._pid_alive(pid):
-                watcher = "running pid=%s" % int(pid)
+            live = pane.live_watchers(Path(project)) if hasattr(pane, "live_watchers") else []
+            if len(live) == 1:
+                watcher = "running pid=%s" % int(live[0]["pid"])
+            elif len(live) > 1:
+                watcher = "running (%d panes)" % len(live)
         except Exception:
             watcher = "idle"
     components["plan-tracker"] = {

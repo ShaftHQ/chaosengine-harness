@@ -175,7 +175,7 @@ def mirror_todo_tool(
     task: str | None = None,
     session_id: str | None = None,
 ) -> bool:
-    """Fold one native todo payload into the active plan. Other tools do no work."""
+    """Fold one native todo payload into the caller's session/terminal plan without cross-tab hijacking."""
     if not isinstance(tool_input, dict):
         return False
     folded_name = str(tool_name or "").strip().casefold()
@@ -188,12 +188,13 @@ def mirror_todo_tool(
         import os as _os
 
         plan_cli, plan_model = _plan_modules()
+        sid = str(session_id or "").strip()
         explicit = _os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
         if explicit and not plan_model.task_ledger.NAME_RE.match(explicit):
             explicit = ""
         chosen = task or explicit
         if not chosen:
-            candidate = plan_cli.latest_active_task()
+            candidate = plan_cli.latest_active_task(session_id=sid)
             if candidate:
                 loaded = plan_model.load(candidate)
                 if loaded and any(
@@ -205,24 +206,24 @@ def mirror_todo_tool(
             folded = plan_model.fold_tool_call(tool_name, tool_input, [])
             if not folded:
                 return False
-            chosen = _session_task_name(session_id)
+            chosen = _session_task_name(sid or None)
             if plan_model.load(chosen) is not None:
-                ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=session_id or ""))
+                ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=sid))
             else:
                 goal = plan_model.extract_payload_goal(tool_input) or "Active session checklist"
                 plan = plan_model.fresh_plan(chosen, folded, goal=goal)
                 plan_model.save(plan)
                 plan_model.seed_ledger(plan)
-                plan_model.emit_reflection_plan_epoch(chosen, session_id=session_id or "")
+                plan_model.emit_reflection_plan_epoch(chosen, session_id=sid)
                 ok = True
             if ok:
-                plan_model.bind_active_task(chosen, session_id=session_id or "")
+                plan_model.bind_active_task(chosen, session_id=sid)
             return ok
-        ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=session_id or ""))
+        ok = bool(plan_model.apply_fold(chosen, tool_name, tool_input, session_id=sid))
         if ok:
-            active = plan_model.read_active_session()
-            if active is not None and not str(active.get("task") or "").strip():
-                plan_model.bind_active_task(chosen, session_id=session_id or "")
+            active = plan_model.read_active_session(session_id=sid)
+            if active is None or not str(active.get("task") or "").strip():
+                plan_model.bind_active_task(chosen, session_id=sid)
         return ok
     except Exception:
         # Observer only. A plan write must not fail the host tool.

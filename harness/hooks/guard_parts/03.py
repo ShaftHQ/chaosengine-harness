@@ -1147,12 +1147,12 @@ def _has_candidate_plan(cwd_path: Path) -> bool:
     return False
 
 
-def _reset_session_if_present(autoseed, root: Path) -> bool:
+def _reset_session_if_present(autoseed, root: Path, session_id: str = "") -> bool:
     model = autoseed.plan_model
     ledger = model.task_ledger
-    if not (model.plan_path("session").is_file() or ledger.ledger("session").is_file()):
+    if model.has_foreign_terminal_binding("session", root=root, session_id=session_id) or not (model.plan_path("session").is_file() or ledger.ledger("session").is_file()):
         return False
-    model.reset_plan("session", root=root)
+    model.reset_plan("session", root=root, session_id=session_id)
     return True
 
 
@@ -1170,11 +1170,11 @@ def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
         return
     try:
         autoseed.plan_model.begin_session(session_id, root=root)
-        _reset_session_if_present(autoseed, root)
+        _reset_session_if_present(autoseed, root, session_id)
         if not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
             with _scoped_tasks_dir(cwd_path):
-                _reset_session_if_present(autoseed, root)
-        autoseed.plan_model.write_empty_checklist_projection(root=root)
+                _reset_session_if_present(autoseed, root, session_id)
+        autoseed.plan_model.write_empty_checklist_projection(root=root, session_id=session_id)
     except Exception:
         return
     try:
@@ -1192,7 +1192,7 @@ def _sync_plan_subagent_start(event: dict, cwd_path: Path) -> None:
     target = str(event.get("description") or event.get("prompt") or event.get("name") or role).strip()[:80]
     root = _plan_repo_root(cwd_path)
     with contextlib.suppress(Exception), _scoped_tasks_dir(cwd_path):
-        task = autoseed.resolve_active_plan(root)
+        task = autoseed.resolve_active_plan(root, session_id=str(event.get("session_id") or ""))
         if autoseed.plan_model.load(task) is not None:
             autoseed.advance_matching_step(
                 task,
@@ -1245,7 +1245,7 @@ def _sync_plan_post_tool(event: dict, tool_name: str, tool_input: object, comman
         stdout = result
     root = _plan_repo_root(cwd)
     with contextlib.suppress(Exception), _scoped_tasks_dir(cwd):
-        task = autoseed.resolve_active_plan(root)
+        task = autoseed.resolve_active_plan(root, session_id=str(event.get("session_id") or ""))
         if autoseed.plan_model.load(task) is None:
             return
         query = ""
@@ -1798,7 +1798,7 @@ def _emit_notes(
         autoseed = _plan_autoseed_api() if (scoped_plan and _has_candidate_plan(cwd_stop)) else None
         if autoseed is not None:
             with contextlib.suppress(Exception), _scoped_tasks_dir(cwd_stop):
-                active_task = autoseed.resolve_active_plan(root_stop)
+                active_task = autoseed.resolve_active_plan(root_stop, session_id=session_id)
                 if active_task != "session" or autoseed.plan_model.plan_path(active_task).is_file():
                     _, plan_sync_note = autoseed.reconcile_plan_milestones(active_task, cwd=root_stop)
                     if plan_sync_note:

@@ -1713,6 +1713,19 @@
         "harness/runtime/plan_pane.py:121"
       ],
       "since": "1.20261210.0"
+    },
+    {
+      "name": "CHAOS_ENGINE_PLAN_TERMINAL_KEY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Explicit terminal-tab or pane isolation key scoping active plan bindings and watch sentinels.",
+      "read_at": [
+        "harness/runtime/plan_pane.py:217"
+      ],
+      "since": "1.20261210.0"
     }
   ]
 }

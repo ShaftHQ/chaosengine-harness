@@ -4,11 +4,21 @@
 from __future__ import annotations
 
 import html
+import os
 import re
+import struct
 import sys
 import textwrap
 import time
+import unicodedata
 from pathlib import Path
+
+try:
+    import fcntl as _fcntl
+    import termios as _termios
+except ImportError:  # pragma: no cover - Windows
+    _fcntl = None  # type: ignore[assignment]
+    _termios = None  # type: ignore[assignment]
 
 _DIR = str(Path(__file__).resolve().parent)
 if _DIR not in sys.path:
@@ -16,6 +26,8 @@ if _DIR not in sys.path:
 
 import ce_ui  # noqa: E402
 import plan_model  # noqa: E402
+
+MAX_TUI_WIDTH = 240
 
 _UNI = {
     "done": "✓",
@@ -44,42 +56,127 @@ _CLASS = {
 }
 
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_ANSI_RE = re.compile(
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|\Z)"
+    r"|\x1b[PX^_][^\x1b]*(?:\x1b\\|\Z)"
+    r"|\x1b\[[0-9;:?<=>! -/]*[@-~]"
+    r"|\x1b[()*+-./].?"
+    r"|\x1b[@-_]?"
+)
 
 
 def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
 
+def _sanitize_inline(text: object, *, ascii_only: bool = False) -> str:
+    """Strip VT escape sequences and C0/C1 controls; flatten tabs/newlines to spaces."""
+    raw = _strip_ansi(str(text or ""))
+    out: list[str] = []
+    for ch in raw:
+        cp = ord(ch)
+        if ch in "\r\n\t\x0b\x0c":
+            out.append(" ")
+        elif cp < 32 or (0x7F <= cp < 0xA0):
+            continue
+        elif ascii_only and cp > 0x7E:
+            out.append("?")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _char_width(ch: str) -> int:
+    cp = ord(ch)
+    if cp < 32 or (0x7F <= cp < 0xA0):
+        return 0
+    if unicodedata.category(ch) in {"Mn", "Me", "Cf"}:
+        return 0
+    if unicodedata.east_asian_width(ch) in {"W", "F"}:
+        return 2
+    return 1
+
+
+def display_width(text: str) -> int:
+    clean = _strip_ansi(text)
+    total = 0
+    after_zwj = False
+    for ch in clean:
+        if ch == "\u200d":
+            after_zwj = True
+            continue
+        cw = _char_width(ch)
+        if after_zwj and cw > 0:
+            after_zwj = False
+            continue
+        if cw > 0:
+            after_zwj = False
+        total += cw
+    return total
+
+
 def _visible_len(text: str) -> int:
-    return len(_strip_ansi(text))
+    return display_width(text)
+
+
+def _slice_to_width(clean: str, budget: int) -> str:
+    if budget <= 0 or not clean:
+        return ""
+    out: list[str] = []
+    used = 0
+    after_zwj = False
+    for ch in clean:
+        if ch == "\u200d":
+            if out:
+                out.append(ch)
+                after_zwj = True
+            continue
+        cw = _char_width(ch)
+        if after_zwj and cw > 0:
+            out.append(ch)
+            after_zwj = False
+            continue
+        if cw == 0:
+            if out:
+                out.append(ch)
+            continue
+        after_zwj = False
+        if used + cw > budget:
+            break
+        out.append(ch)
+        used += cw
+    while out and out[-1] == "\u200d":
+        out.pop()
+    return "".join(out)
 
 
 def _clip_visible(text: str, limit: int, *, unicode: bool) -> str:
     """Truncate plain or ANSI-free text cleanly at word boundary with ellipsis."""
-    clean = _strip_ansi(text)
+    clean = _sanitize_inline(text, ascii_only=not unicode)
     if limit <= 0:
         return ""
-    if len(clean) <= limit:
+    if display_width(clean) <= limit:
         return clean
     ellipsis = "…" if unicode else "..."
-    if limit <= len(ellipsis):
-        return ellipsis[:limit]
-    budget = limit - len(ellipsis)
-    candidate = clean[:budget]
+    ell_w = display_width(ellipsis)
+    if limit <= ell_w:
+        return _slice_to_width(ellipsis, limit)
+    budget = limit - ell_w
+    candidate = _slice_to_width(clean, budget)
     if " " in candidate:
         trimmed = candidate.rsplit(" ", 1)[0].rstrip()
-        if len(trimmed) >= max(4, budget // 2):
+        if display_width(trimmed) >= max(4, budget // 2):
             candidate = trimmed
-    return candidate.rstrip() + ellipsis
+    return candidate.rstrip().rstrip("\u200d") + ellipsis
 
 
 def _pad_visible(text: str, inner: int, *, unicode: bool) -> str:
-    """Pad (or visibly clamp if needed) a row payload to exact visible width."""
+    """Pad (or visibly clamp then pad) a row payload to exact visible column width."""
     vis = _visible_len(text)
-    if vis <= inner:
-        return text + (" " * (inner - vis))
-    return _clip_visible(text, inner, unicode=unicode)
+    if vis > inner:
+        text = _clip_visible(text, inner, unicode=unicode)
+        vis = _visible_len(text)
+    return text + (" " * max(0, inner - vis))
 
 
 def _paint(text: str, *codes: str, enabled: bool) -> str:
@@ -89,6 +186,43 @@ def _paint(text: str, *codes: str, enabled: bool) -> str:
     if not prefix:
         return text
     return f"{prefix}{text}\x1b[0m"
+
+
+def live_terminal_size(stream=None, fallback: tuple[int, int] = (80, 24)) -> tuple[int, int]:
+    """Query live (cols, rows) from stream's OS TTY fd when available, else shutil fallback."""
+    targets = [stream] if stream is not None else [sys.stdout, sys.stderr]
+    for cand in targets:
+        if cand is None:
+            continue
+        try:
+            if not callable(getattr(cand, "isatty", None)) or not cand.isatty():
+                continue
+            fd = cand.fileno()
+        except (AttributeError, OSError, ValueError):
+            continue
+        if not isinstance(fd, int) or fd < 0:
+            continue
+        try:
+            if not os.isatty(fd):
+                continue
+        except OSError:
+            continue
+        if _fcntl is not None and _termios is not None and hasattr(_termios, "TIOCGWINSZ"):
+            try:
+                raw = _fcntl.ioctl(fd, _termios.TIOCGWINSZ, b"\x00" * 8)
+                rows, cols, _, _ = struct.unpack("HHHH", raw)
+                if cols > 0 and rows > 0:
+                    return int(cols), int(rows)
+            except OSError:
+                pass
+        try:
+            sz = os.get_terminal_size(fd)
+            if sz.columns > 0 and sz.lines > 0:
+                return int(sz.columns), int(sz.lines)
+        except OSError:
+            pass
+    sz = ce_ui.shutil.get_terminal_size(fallback)
+    return max(16, int(sz.columns)), max(4, int(sz.lines))
 
 
 def fixed_caps(*, unicode: bool, width: int = 80, tty: bool = True, color: str = "") -> ce_ui.Capabilities:
@@ -103,21 +237,23 @@ def fixed_caps(*, unicode: bool, width: int = 80, tty: bool = True, color: str =
 
 
 def caps_for(stream=None) -> ce_ui.Capabilities:
-    detected = ce_ui.detect_capabilities(stream)
+    target = sys.stdout if stream is None else stream
+    detected = ce_ui.detect_capabilities(target)
     color = "" if detected.color in ("", "none") or not detected.tty else detected.color
+    width = max(20, live_terminal_size(target, (int(detected.width or 80), 24))[0]) if detected.tty else 80
     return ce_ui.Capabilities(
         tty=bool(detected.tty),
         cursor=bool(detected.cursor),
         color=color,
         unicode=bool(detected.unicode and detected.tty),
         hyperlinks=bool(detected.hyperlinks),
-        width=detected.width if detected.tty else 80,
+        width=width,
     )
 
 
-def display_title(plan: dict) -> str:
-    explanation = str(plan.get("explanation") or "").strip()
-    if explanation and len(explanation) <= 80:
+def display_title(plan: dict, *, ascii_only: bool = False) -> str:
+    explanation = _sanitize_inline(plan.get("explanation") or "", ascii_only=ascii_only).strip()
+    if explanation and display_width(explanation) <= 80:
         return explanation
     return "Plan"
 
@@ -127,17 +263,79 @@ def _fit(line: str, caps: ce_ui.Capabilities) -> str:
     return _clip_visible(line, width, unicode=bool(caps.unicode))
 
 
-def _wrap_visible(text: str, width: int) -> list[str]:
-    clean = " ".join(_strip_ansi(text).split())
+def _split_wide_token(token: str, limit: int) -> list[str]:
+    chunks: list[str] = []
+    cur: list[str] = []
+    used = 0
+    after_zwj = False
+    for ch in token:
+        if ch == "\u200d":
+            if cur:
+                cur.append(ch)
+                after_zwj = True
+            continue
+        cw = _char_width(ch)
+        if after_zwj and cw > 0:
+            cur.append(ch)
+            after_zwj = False
+            continue
+        if cw == 0:
+            if cur:
+                cur.append(ch)
+            continue
+        after_zwj = False
+        if cur and used + cw > limit:
+            while cur and cur[-1] == "\u200d":
+                cur.pop()
+            if cur:
+                chunks.append("".join(cur))
+            cur = [ch]
+            used = cw
+        else:
+            cur.append(ch)
+            used += cw
+    while cur and cur[-1] == "\u200d":
+        cur.pop()
+    if cur:
+        chunks.append("".join(cur))
+    return chunks or [token]
+
+
+def _wrap_visible(text: str, width: int, *, ascii_only: bool = False) -> list[str]:
+    clean = " ".join(_sanitize_inline(text, ascii_only=ascii_only).split())
     if not clean:
         return [""]
-    wrapped = textwrap.wrap(
-        clean,
-        width=max(4, width),
-        break_long_words=True,
-        break_on_hyphens=False,
-    )
-    return wrapped or [clean[: max(4, width)]]
+    limit = max(4, int(width))
+    if all(_char_width(ch) == 1 for ch in clean) and "\u200d" not in clean:
+        wrapped = textwrap.wrap(
+            clean,
+            width=limit,
+            break_long_words=True,
+            break_on_hyphens=False,
+        )
+        return wrapped or [clean[:limit]]
+    lines: list[str] = []
+    cur_words: list[str] = []
+    cur_w = 0
+    for raw_word in clean.split(" "):
+        if not raw_word:
+            continue
+        pieces = _split_wide_token(raw_word, limit) if display_width(raw_word) > limit else [raw_word]
+        for piece in pieces:
+            pw = display_width(piece)
+            if not cur_words:
+                cur_words = [piece]
+                cur_w = pw
+            elif cur_w + 1 + pw <= limit:
+                cur_words.append(piece)
+                cur_w += 1 + pw
+            else:
+                lines.append(" ".join(cur_words))
+                cur_words = [piece]
+                cur_w = pw
+    if cur_words:
+        lines.append(" ".join(cur_words))
+    return lines or [_slice_to_width(clean, limit)]
 
 
 def _clock(seconds: float) -> str:
@@ -187,11 +385,12 @@ def _render_step_rows(
         if a0:
             active_span.append(len(rows))
         mark = marks.get(status, marks["pending"])
-        title = str(step.get("title") or "")
+        title = _sanitize_inline(step.get("title") or "", ascii_only=not uni)
         num = f"[{idx}] " if show_idx else ""
         prefix_plain = f"{mark} {num}"
-        cont_indent = " " * len(prefix_plain)
-        wrapped = _wrap_visible(title, max(8, inner - len(prefix_plain)))
+        prefix_w = _visible_len(prefix_plain)
+        cont_indent = " " * prefix_w
+        wrapped = _wrap_visible(title, max(8, inner - prefix_w), ascii_only=not uni)
         for line_i, segment in enumerate(wrapped):
             if use_color:
                 if line_i == 0:
@@ -212,22 +411,24 @@ def _render_step_rows(
                 row = f"{prefix_plain}{segment}" if line_i == 0 else f"{cont_indent}{segment}"
             rows.append(frame_row(row))
 
-        active_text = str(step.get("activeText") or "").strip()
-        note_text = str(step.get("note") or "").strip()
+        active_text = _sanitize_inline(step.get("activeText") or "", ascii_only=not uni).strip()
+        note_text = _sanitize_inline(step.get("note") or "", ascii_only=not uni).strip()
         if status == "in_progress" and active_text:
             indent = "  " + arrow + " "
+            indent_w = _visible_len(indent)
             step_clock = f" ({_step_elapsed(step, elapsed_seconds, now_ts)})"
-            sub_wrapped = _wrap_visible(active_text, max(8, inner - len(indent) - len(step_clock)))
+            sub_wrapped = _wrap_visible(active_text, max(8, inner - indent_w - _visible_len(step_clock)), ascii_only=not uni)
             for sub_i, sub_seg in enumerate(sub_wrapped):
                 tail = step_clock if sub_i == len(sub_wrapped) - 1 else ""
-                lead = indent if sub_i == 0 else " " * len(indent)
+                lead = indent if sub_i == 0 else " " * indent_w
                 rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}{tail}", inner), "36", enabled=use_color)))
         elif status in {"failed", "blocked"} and note_text:
             indent = "  " + arrow + " "
-            sub_wrapped = _wrap_visible(note_text, max(8, inner - len(indent)))
+            indent_w = _visible_len(indent)
+            sub_wrapped = _wrap_visible(note_text, max(8, inner - indent_w), ascii_only=not uni)
             tone = "31" if status == "failed" else "33"
             for sub_i, sub_seg in enumerate(sub_wrapped):
-                lead = indent if sub_i == 0 else " " * len(indent)
+                lead = indent if sub_i == 0 else " " * indent_w
                 rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}", inner), tone, enabled=use_color)))
         if a0:
             active_span.append(max(active_span[0], len(rows) - 1))
@@ -243,6 +444,10 @@ def compute_scroll_window(total_rows: int, budget: int, scroll_offset: int | Non
     return o, min(t, o + c)
 
 
+def _clamp_plain_lines(lines: list[str], width: int, *, unicode: bool) -> list[str]:
+    return [line if _visible_len(line) <= width else _clip_visible(line, width, unicode=unicode) for line in lines]
+
+
 def render_tui(
     plan: dict,
     caps: ce_ui.Capabilities | None = None,
@@ -254,7 +459,7 @@ def render_tui(
 ) -> str:
     """Boxed checklist with ANSI color support, multi-line wrapping, progress bar, and height budget."""
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
-    width = max(16, min(int(chosen.width or 80), 160))
+    width = max(16, min(int(chosen.width or 80), MAX_TUI_WIDTH))
     use_color = bool(chosen.color and chosen.color != "none")
     uni = bool(chosen.unicode)
     marks = _UNI if uni else _ASCII
@@ -264,8 +469,9 @@ def render_tui(
     n_active = sum(1 for s in steps if s.get("status") == "in_progress")
     n_fail = sum(1 for s in steps if s.get("status") == "failed")
     inner = width - 2
-    task_name = str(plan.get("task") or "").strip()
-    label = task_name or display_title(plan)
+    task_name = _sanitize_inline(plan.get("task") or "", ascii_only=not uni).strip()
+    disp_title = display_title(plan, ascii_only=not uni)
+    label = task_name or disp_title
     clock_str = _clock(elapsed_seconds)
 
     h = "─" if uni else "-"
@@ -287,14 +493,14 @@ def render_tui(
         tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
         header_inner = clip(f"ChaosEngine Plan{sep}{label}", max(4, inner - 4))
         header_tag = f" {header_inner} "
-        fill_dash = max(0, inner - 1 - len(header_tag))
+        fill_dash = max(0, inner - 1 - _visible_len(header_tag))
         top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
         top_line = (
             _paint(f"{tl}{h}", "36", enabled=True)
             + _paint(header_tag, "1", "96", enabled=True)
             + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
         )
-        if len(_strip_ansi(top_raw)) > width:
+        if _visible_len(top_raw) > width:
             top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
         bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
 
@@ -309,15 +515,15 @@ def render_tui(
         summary = f"{done}/{total} done{sep}{pct}%{sep}Active: {n_active}{sep}Failed: {n_fail}{sep}{clock_str}"
         summary_row = _paint(clip(summary, inner), "1", enabled=True)
         head_lines = [top_line, frame_row(bar_row), frame_row(summary_row)]
-        if display_title(plan) != "Plan" and task_name and display_title(plan) != task_name:
-            head_lines.append(frame_row(_paint(clip(display_title(plan), inner), "2", enabled=True)))
+        if disp_title != "Plan" and task_name and disp_title != task_name:
+            head_lines.append(frame_row(_paint(clip(disp_title, inner), "2", enabled=True)))
     else:
         tl, tr, bl, br = ("┌", "┐", "└", "┘") if uni else ("+", "+", "+", "+")
         top_line = tl + (h * inner) + tr
         bot_line = bl + (h * inner) + br
         stats = f" {done}/{total} ({pct}%) {clock_str}" if width >= 44 else f" {done}/{total} {clock_str}"
-        title_budget = max(4, inner - len(stats))
-        header_title = clip(display_title(plan) if display_title(plan) != "Plan" else label, title_budget)
+        title_budget = max(4, inner - _visible_len(stats))
+        header_title = clip(disp_title if disp_title != "Plan" else label, title_budget)
         header = clip(f"{header_title}{stats}", inner)
         filled_w = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
         bar = (fill_ch * filled_w + empty_ch * (inner - filled_w))[:inner]
@@ -354,7 +560,7 @@ def render_tui(
         else:
             sr, fr = [frame_row(r) for r in raw], f"Updated {ts}{sep}{hn}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
         out = [*head_lines, *sr, *([frame_row(_paint(clip(fr, inner), "2", enabled=use_color))] if width >= 48 else []), bot_line]
-        return "\n".join(out if use_color else [x[:width] for x in out]) + "\n"
+        return "\n".join(out if use_color else _clamp_plain_lines(out, width, unicode=uni)) + "\n"
 
     leading_done = 0
     for s in steps:
@@ -406,7 +612,7 @@ def render_tui(
 
     lines = [*head_lines, *step_rows, *footer_lines, bot_line]
     if not use_color:
-        lines = [line[:width] for line in lines]
+        lines = _clamp_plain_lines(lines, width, unicode=uni)
     return "\n".join(lines) + "\n"
 
 
@@ -428,7 +634,7 @@ def render_empty_tui(
 ) -> str:
     """Polished empty-state ChaosEngine Plan box when waiting for a new session plan."""
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
-    width = max(16, min(int(chosen.width or 80), 120))
+    width = max(16, min(int(chosen.width or 80), MAX_TUI_WIDTH))
     use_color = bool(chosen.color and chosen.color != "none")
     uni = bool(chosen.unicode)
     inner = width - 2
@@ -437,6 +643,7 @@ def render_empty_tui(
     empty_ch = "░" if uni else "-"
     sep = " · " if uni else " - "
     clock_str = _clock(elapsed_seconds)
+    clean_sid = _sanitize_inline(session_id, ascii_only=not uni).strip()
 
     def clip(text: str, budget: int) -> str:
         return _clip_visible(text, budget, unicode=uni)
@@ -450,14 +657,14 @@ def render_empty_tui(
         tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
         header_inner = clip(f"ChaosEngine Plan{sep}Ready", max(4, inner - 4))
         header_tag = f" {header_inner} "
-        fill_dash = max(0, inner - 1 - len(header_tag))
+        fill_dash = max(0, inner - 1 - _visible_len(header_tag))
         top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
         top_line = (
             _paint(f"{tl}{h}", "36", enabled=True)
             + _paint(header_tag, "1", "96", enabled=True)
             + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
         )
-        if len(_strip_ansi(top_raw)) > width:
+        if _visible_len(top_raw) > width:
             top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
         bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
         pct_text = "   0%"
@@ -465,8 +672,8 @@ def render_empty_tui(
         bar_row = _paint(empty_ch * bar_w, "2", "37", enabled=True) + _paint(pct_text, "2", "37", enabled=True)
         body_row = _paint(clip(f"0/0 done{sep}Waiting for active task plan...", inner), "2", enabled=True)
         footer_text = f"Listening for active session{sep}{clock_str}{sep}Ctrl+C to close"
-        if session_id and width >= 64:
-            footer_text = f"Listening for active session ({session_id[:12]}){sep}Ctrl+C to close"
+        if clean_sid and width >= 64:
+            footer_text = f"Listening for active session ({clean_sid[:12]}){sep}Ctrl+C to close"
         footer_row = _paint(clip(footer_text, inner), "2", enabled=True)
         lines = [top_line, frame_row(bar_row), frame_row(body_row)]
         if width >= 36:
@@ -477,9 +684,9 @@ def render_empty_tui(
     tl, tr, bl, br = ("╭", "╮", "╰", "╯") if uni else ("+", "+", "+", "+")
     header_inner = clip(f"ChaosEngine Plan{sep}Ready", max(4, inner - 4))
     header_tag = f" {header_inner} "
-    fill_dash = max(0, inner - 1 - len(header_tag))
+    fill_dash = max(0, inner - 1 - _visible_len(header_tag))
     top_line = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
-    if len(top_line) > width:
+    if _visible_len(top_line) > width:
         top_line = tl + (h * inner) + tr
     bot_line = bl + (h * inner) + br
     pct_text = "   0%"
@@ -491,16 +698,18 @@ def render_empty_tui(
     if width >= 36:
         lines.append(frame_row(footer_row))
     lines.append(bot_line)
-    return "\n".join(line[:width] for line in lines) + "\n"
+    return "\n".join(_clamp_plain_lines(lines, width, unicode=uni)) + "\n"
 
 
 def render_term(plan: dict, caps: ce_ui.Capabilities | None = None) -> str:
     chosen = caps or fixed_caps(unicode=True, width=80, tty=True)
-    marks = _UNI if chosen.unicode else _ASCII
+    uni = bool(chosen.unicode)
+    marks = _UNI if uni else _ASCII
     done, total = plan_model.progress(plan)
-    lines = [_fit(f"Plan: {display_title(plan)}  {done}/{total} done", chosen)]
+    lines = [_fit(f"Plan: {display_title(plan, ascii_only=not uni)}  {done}/{total} done", chosen)]
     for step in plan.get("steps") or []:
-        text = step.get("activeText") if step.get("status") == "in_progress" and step.get("activeText") else step.get("title") or ""
+        raw_text = step.get("activeText") if step.get("status") == "in_progress" and step.get("activeText") else step.get("title") or ""
+        text = _sanitize_inline(raw_text, ascii_only=not uni)
         mark = marks.get(step.get("status") or "", marks["pending"])
         lines.append(_fit(f"{mark} {text}", chosen))
     return "\n".join(lines) + "\n"
@@ -629,7 +838,7 @@ def render_compact(plan: dict, *, unicode: bool = True) -> str:
     for step in steps:
         if step.get("status") != "done":
             break
-        done_ids.append(str(step.get("id") or ""))
+        done_ids.append(_sanitize_inline(step.get("id") or "", ascii_only=not unicode))
     if not done_ids:
         span = ""
     elif len(done_ids) == 1:
@@ -645,12 +854,12 @@ def render_compact(plan: dict, *, unicode: bool = True) -> str:
             parts.append(f" {marks['done']} {span}")
         if current is not None:
             shown = f" ({title})" if title else ""
-            parts.append(f" | {marks['in_progress']} Now: {current.get('id') or ''}{shown}")
+            parts.append(f" | {marks['in_progress']} Now: {_sanitize_inline(current.get('id') or '', ascii_only=not unicode)}{shown}")
         if nxt is not None:
-            parts.append(f" | {marks['pending']} Next: {nxt.get('id') or ''}")
+            parts.append(f" | {marks['pending']} Next: {_sanitize_inline(nxt.get('id') or '', ascii_only=not unicode)}")
         return "".join(parts)
 
-    title = str((current or {}).get("title") or "")
+    title = _sanitize_inline((current or {}).get("title") or "", ascii_only=not unicode)
     line = build(title)
     if len(line) > 160 and title:
         line = build(title[: max(0, len(title) - (len(line) - 160))].rstrip())
@@ -737,7 +946,10 @@ def render_walkthrough_html(plan: dict, root: Path | None = None) -> str:
 
 
 def resume_block(plan: dict, caps: ce_ui.Capabilities | None = None) -> str:
+    uni = True if caps is None else bool(caps.unicode)
     lines = [render_term(plan, caps).rstrip("\n")]
     for comment in (plan.get("approval") or {}).get("comments") or []:
-        lines.append(f"comment {comment.get('step')}: {comment.get('text')}")
+        st = _sanitize_inline(comment.get("step") or "", ascii_only=not uni)
+        tx = _sanitize_inline(comment.get("text") or "", ascii_only=not uni)
+        lines.append(f"comment {st}: {tx}")
     return "\n".join(lines) + "\n"

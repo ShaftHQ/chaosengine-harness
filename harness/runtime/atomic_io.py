@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import threading
 import time
 from pathlib import Path
+
+_NONCE = itertools.count()
 
 
 def atomic_write_text(
@@ -16,10 +19,12 @@ def atomic_write_text(
     encoding: str = "utf-8",
     fsync: bool = True,
 ) -> None:
-    """Write ``text`` via a sibling temp file and ``os.replace``."""
+    """Write ``text`` via a PID+thread+nonce-unique sibling temp file and ``os.replace``."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    temporary: Path | None = target.with_name(
+        f".{target.name}.{os.getpid()}.{threading.get_ident()}.{next(_NONCE)}.tmp"
+    )
     try:
         with temporary.open("w", encoding=encoding, newline="\n") as handle:
             handle.write(text)

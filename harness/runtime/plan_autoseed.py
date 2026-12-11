@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -70,6 +69,8 @@ def ensure_session_plan(
     *,
     goal: str = "Active session checklist",
     steps: list[dict] | None = None,
+    session_id: str = "",
+    terminal_key: str = "",
     now: float | None = None,
 ) -> dict:
     """Create plan if missing. Return normalized plan. Atomic."""
@@ -83,7 +84,7 @@ def ensure_session_plan(
     saved = _save_atomic(plan)
     plan_model.seed_ledger(saved, now=moment)
     try:
-        plan_model.bind_active_task(name)
+        plan_model.bind_active_task(name, session_id=session_id, terminal_key=terminal_key)
     except (OSError, plan_model.PlanError):
         pass
     return saved
@@ -231,18 +232,33 @@ _QUERY_STOPWORDS = frozenset({
 })
 
 
-def _latest_open_plan_in(root: Path) -> str | None:
-    """Return newest plan under root that still has an open step, without importing plan_cli."""
+def _session_plan_name_from_id(session_id: str) -> str:
+    raw = f"session-{session_id[:12]}" if session_id else "session"
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:96].strip(".-") or "session"
+    return cleaned if task_ledger.NAME_RE.match(cleaned) else "session"
+
+
+def _latest_open_plan_in(
+    root: Path,
+    *,
+    exclude: set[str] | None = None,
+    session_id: str = "",
+) -> str | None:
+    """Return newest non-foreign plan under root that still has an open step."""
     if not root.is_dir():
         return None
+    blocked = exclude or set()
+    own_sess = _session_plan_name_from_id(session_id) if session_id else ""
     paths = [path for path in root.glob("*.plan.json") if path.is_file()]
     paths.sort(key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
     for path in paths:
         task = path.name[: -len(".plan.json")]
-        if not task_ledger.NAME_RE.match(task):
+        if not task_ledger.NAME_RE.match(task) or task in blocked:
+            continue
+        if session_id and task.startswith("session-") and task != own_sess:
             continue
         try:
-            loaded = plan_model.load(task)
+            loaded = plan_model._load_from_dir(task, root)
         except (OSError, plan_model.PlanError):
             continue
         if loaded and any(
@@ -253,41 +269,36 @@ def _latest_open_plan_in(root: Path) -> str | None:
     return None
 
 
-def _session_plan_name_from_id(session_id: str) -> str:
-    raw = f"session-{session_id[:12]}" if session_id else "session"
-    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", raw)[:96].strip(".-") or "session"
-    return cleaned if task_ledger.NAME_RE.match(cleaned) else "session"
-
-
-def resolve_active_plan(project: Path | None = None) -> str:
-    """Resolve the active plan task: CHAOS_ENGINE_PLAN_TASK, .active-session.json, else newest open."""
+def resolve_active_plan(
+    project: Path | None = None,
+    *,
+    session_id: str = "",
+    terminal_key: str = "",
+) -> str:
+    """Resolve the active plan task scoped to *session_id* / *terminal_key* without hijacking other tabs."""
     explicit = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
     if explicit and task_ledger.NAME_RE.match(explicit):
         return explicit
-    active = plan_model.read_active_session(root=project)
+    explicit_sid = str(session_id or "").strip()
+    explicit_tkey = str(terminal_key or "").strip()
+    sid = explicit_sid or ("" if explicit_tkey else plan_model.user_paths.resolve_env_session_id())
+    active = plan_model.read_active_session(root=project, session_id=explicit_sid, terminal_key=explicit_tkey)
     if active is not None:
         bound = str(active.get("task") or "").strip()
         if bound and task_ledger.NAME_RE.match(bound):
             return bound
-        return _session_plan_name_from_id(str(active.get("sessionId") or "").strip())
-    candidate = _latest_open_plan_in(task_ledger.tasks_root())
+        return _session_plan_name_from_id(str(active.get("sessionId") or sid).strip())
+    foreign = plan_model.foreign_bound_tasks(root=project, session_id=explicit_sid, terminal_key=explicit_tkey)
+    candidate = _latest_open_plan_in(task_ledger.tasks_root(), exclude=foreign, session_id=sid)
     if candidate:
         return candidate
     if project is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR"):
-        local_tasks = Path(project) / ".chaos-engine-state" / "tasks"
+        local_tasks = plan_model._state_dir_for(Path(project)) / "tasks"
         if local_tasks.is_dir():
-            prev = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
-            os.environ["CHAOS_ENGINE_TASKS_DIR"] = local_tasks.as_posix()
-            try:
-                candidate = _latest_open_plan_in(local_tasks)
-                if candidate:
-                    return candidate
-            finally:
-                if prev is None:
-                    os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
-                else:
-                    os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev
-    return "session"
+            candidate = _latest_open_plan_in(local_tasks, exclude=foreign, session_id=sid)
+            if candidate:
+                return candidate
+    return _session_plan_name_from_id(sid) if sid else "session"
 
 
 def _meaningful_words(text: str) -> set[str]:
