@@ -520,3 +520,149 @@ class MaintainTest(unittest.TestCase):
     def test_kanban_dod_runs_maintain(self):
         kanban = (skills_root(SOURCE) / "kanban/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("tool.py maintain", kanban)
+
+    def test_maintain_from_source_harness_root_uses_installed_overlay(self):
+        repo = self.tmp / "dual-repo"
+        source_harness = repo / "harness"
+        source_harness.mkdir(parents=True)
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"repository": "o/r", "branch": "main"}}), encoding="utf-8")
+        (overlay / "stores.py").write_text("# reinstalled\n", encoding="utf-8")
+        lease = repo / ".chaos-engine-state/jobs/stores-refresh/lease.json"
+        lease.parent.mkdir(parents=True)
+        lease.write_text('{"state": "running", "started_at": 1}', encoding="utf-8")
+        calls = []
+
+        def runner(command, **_):
+            calls.append(command)
+            return unittest.mock.Mock(returncode=0)
+
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo), \
+                unittest.mock.patch.object(self.tool, "maintain_sync", return_value=(True, "sync: current")), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = self.tool.maintain(source_harness, runner=runner)
+        self.assertEqual(0, code)
+        self.assertEqual(4, len(calls))
+        self.assertEqual(str(overlay / "bootstrap.py"), calls[0][1])
+        self.assertEqual(str(overlay / "install.py"), calls[1][1])
+        self.assertEqual(str(overlay / "tool.py"), calls[2][1])
+        self.assertEqual(["stop", "stores-refresh"], calls[2][-2:])
+        self.assertEqual(str(overlay / "tool.py"), calls[3][1])
+        self.assertIn("stores-refresh", calls[3])
+        with self.assertRaises(FileNotFoundError):
+            self.tool.maintain_commands(source_harness, repo)
+
+    def test_upgrade_from_source_harness_root_reads_overlay_manifest(self):
+        repo = self.tmp / "dual-upgrade-repo"
+        source_harness = repo / "harness"
+        source_harness.mkdir(parents=True)
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "bootstrap.py").write_text("# boot\n", encoding="utf-8")
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"repository": "custom/org", "branch": "release"}}), encoding="utf-8")
+        seen = []
+
+        def runner(command, **_):
+            seen.append(command)
+            return unittest.mock.Mock(returncode=0)
+
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo):
+            code = self.tool.upgrade(source_harness, [], runner=runner)
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(seen))
+        self.assertEqual("custom/org", seen[0][seen[0].index("--repository") + 1])
+        self.assertEqual("release", seen[0][seen[0].index("--branch") + 1])
+
+    def test_local_reinstall_snapshots_dual_layout_source_excluding_git(self):
+        import shutil
+
+        repo = self.tmp / "dual-local"
+        repo.mkdir(parents=True)
+        _git(repo, "init", "-q")
+        (repo / "harness" / "runtime").mkdir(parents=True)
+        (repo / "harness" / "identity.md").write_text("# id\n", encoding="utf-8")
+        (repo / "installer").mkdir()
+        (repo / "installer" / "install.py").write_text("# installer\n", encoding="utf-8")
+        (repo / "install.py").write_text("# entry\n", encoding="utf-8")
+        (repo / "VERSION").write_text("1.20261211.1\n", encoding="utf-8")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "secret.py").write_text("# ignored\n", encoding="utf-8")
+        _git(repo, "add", "install.py", "VERSION", "harness/identity.md", "installer/install.py")
+        _git(repo, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "-m", "init")
+        overlay = repo / ".chaos-engine"
+        overlay.mkdir()
+        (overlay / "manifest.json").write_text(json.dumps({"source": {"commit": "0" * 40, "kind": "local"}}), encoding="utf-8")
+        reinstall = self.tool.maintain_commands(overlay, repo)[0]
+        snapshot = Path(reinstall[reinstall.index("--source") + 1])
+        try:
+            self.assertTrue((snapshot / "install.py").is_file())
+            self.assertTrue((snapshot / "VERSION").is_file())
+            self.assertTrue((snapshot / "harness" / "identity.md").is_file())
+            self.assertTrue((snapshot / "installer" / "install.py").is_file())
+            self.assertFalse((snapshot / ".git").exists())
+            self.assertFalse((snapshot / "tests").exists())
+            self.assertFalse((snapshot / ".chaos-engine").exists())
+        finally:
+            shutil.rmtree(snapshot.parent, ignore_errors=True)
+
+    def test_snapshot_skips_symlinks_and_noise_while_keeping_evals_tests_and_valid_install(self):
+        import os
+        import shutil
+        from runtime.repo_layout import stage_local_reinstall_snapshot
+
+        legacy_repo = self.tmp / "legacy-noise"
+        legacy_src = legacy_repo / "chaos-engine"
+        (legacy_src / ".git").mkdir(parents=True)
+        (legacy_src / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (legacy_src / ".chaos-engine").mkdir()
+        (legacy_src / ".chaos-engine" / "manifest.json").write_text("{}\n", encoding="utf-8")
+        (legacy_src / ".chaos-engine-state").mkdir()
+        (legacy_src / ".chaos-engine-state" / "tasks").mkdir()
+        (legacy_src / "tests").mkdir()
+        (legacy_src / "tests" / "test_x.py").write_text("# skip top-level tests\n", encoding="utf-8")
+        (legacy_src / "evals" / "live-tasks" / "t1" / "tests").mkdir(parents=True)
+        (legacy_src / "evals" / "live-tasks" / "t1" / "tests" / "check.py").write_text("# keep nested eval tests\n", encoding="utf-8")
+        (legacy_src / "install.py").write_text("# legacy\n", encoding="utf-8")
+        if hasattr(os, "symlink"):
+            os.symlink("/nonexistent-ce-target", legacy_src / "dangling-link")
+            os.symlink(str(legacy_src), legacy_src / "loop-link")
+        snap = stage_local_reinstall_snapshot(legacy_repo)
+        self.assertIsNotNone(snap)
+        try:
+            self.assertTrue((snap / "install.py").is_file())
+            self.assertTrue((snap / "evals" / "live-tasks" / "t1" / "tests" / "check.py").is_file())
+            for excluded in (".git", ".chaos-engine", ".chaos-engine-state", "tests", "dangling-link", "loop-link"):
+                self.assertFalse((snap / excluded).exists(), msg=excluded)
+        finally:
+            shutil.rmtree(snap.parent, ignore_errors=True)
+
+        dual_snap = stage_local_reinstall_snapshot(SOURCE)
+        self.assertIsNotNone(dual_snap)
+        try:
+            self.assertFalse((dual_snap / "harness" / ".chaos-engine-state").exists())
+            self.assertFalse((dual_snap / ".chaos-engine").exists())
+            spec = importlib.util.spec_from_file_location("ce_snap_inst", dual_snap / "installer" / "install.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _distribution, _digest = mod.load_distribution(dual_snap, "portable")
+            loaded = mod.source_files(dual_snap, "portable")
+            self.assertTrue(any(p.name == "identity.md" for p in loaded))
+        finally:
+            shutil.rmtree(dual_snap.parent, ignore_errors=True)
+
+    def test_maintain_without_any_manifest_raises_and_upgrade_uses_root_bootstrap(self):
+        repo = self.tmp / "no-manifest-repo"
+        source_harness = repo / "harness"
+        source_harness.mkdir(parents=True)
+        (repo / "bootstrap.py").write_text("# root bootstrap\n", encoding="utf-8")
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo), \
+                unittest.mock.patch.object(self.tool, "maintain_sync", return_value=(True, "sync: current")), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(FileNotFoundError):
+                self.tool.maintain(source_harness)
+        seen = []
+        with unittest.mock.patch.object(self.tool, "shared_project_root", return_value=repo):
+            code = self.tool.upgrade(source_harness, [], runner=lambda cmd, **_: (seen.append(cmd) or unittest.mock.Mock(returncode=0)))
+        self.assertEqual(0, code)
+        self.assertEqual(str(repo / "bootstrap.py"), seen[0][1])

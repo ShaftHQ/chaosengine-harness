@@ -856,27 +856,13 @@ def maintain_commands(installed_root: Path, project: Path) -> list[list[str]]:
 
 
 def local_reinstall_command(project: Path) -> list[str]:
-    """Reinstall a `kind: local` harness from a snapshot of the project's own source (#6757).
-
-    The snapshot lives outside the tree, matching the repo-only command in bot-entry.md.
-    """
-    import tempfile
-
-    source = project / "chaos-engine"
-    if not (source / "install.py").is_file():
+    """Reinstall a `kind: local` harness from a snapshot of the project's own source (#6757)."""
+    snapshot = _runpy(
+        Path(__file__).resolve().parent / "runtime" / "repo_layout.py", "_ce_repo_layout"
+    )["stage_local_reinstall_snapshot"](project)
+    if snapshot is None:
         raise ValueError(MAINTAIN_NO_LOCAL_SOURCE)
     commit = _maintain_git(project, "rev-parse", "HEAD").stdout.strip()
-    snapshot = Path(tempfile.mkdtemp(prefix="chaos-engine-maintain-")) / "chaos-engine"
-    shutil.copytree(source, snapshot, ignore=shutil.ignore_patterns("__pycache__"))
-    for kind in ("ce-pack", "ce-addons"):
-        for path in sorted(project.glob(f"*/{kind}")):
-            if path.is_symlink() or not path.is_dir():
-                continue
-            destination = snapshot.parent / path.parent.name / kind
-            if destination.exists() or path.resolve() == destination.resolve():
-                continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(path, destination, ignore=shutil.ignore_patterns("__pycache__"))
     return [sys.executable, str(snapshot / "install.py"), "install", "--project", str(project),
             "--source", str(snapshot), "--commit", commit]
 
@@ -905,22 +891,24 @@ def maintain(installed_root: Path, *, runner=None) -> int:
     print(summary)
     if not ok:
         return 1
+    effective_root = _resolve_overlay_root(installed_root, project)
     mindset_path = runtime_module(installed_root, "harness_mindset.py")
+    if not mindset_path.is_file():
+        mindset_path = runtime_module(effective_root, "harness_mindset.py")
     if mindset_path.is_file():
         mindset = _runpy(mindset_path, "_chaos_engine_harness_mindset")
-        project_for_prune = project
-        pruned = mindset["prune_orphaned_host_entries"](project_for_prune)
+        pruned = mindset["prune_orphaned_host_entries"](project)
         print(f"maintain: pruned {len(pruned['removed'])} orphaned host entries")
-        print("maintain: " + mindset["usage_line"](project_for_prune))
+        print("maintain: " + mindset["usage_line"](project))
     try:
-        commands = maintain_commands(installed_root, project)
+        commands = maintain_commands(effective_root, project)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
     for command in commands:
-        if STORES_REFRESH_JOB in command and refresh_runs_superseded_code(installed_root, project):
+        if STORES_REFRESH_JOB in command and refresh_runs_superseded_code(effective_root, project):
             print("maintain: restarting stores refresh on the reinstalled code")
-            runner([sys.executable, str(installed_root / "tool.py"), "job", "stop", STORES_REFRESH_JOB],
+            runner([sys.executable, str(effective_root / "tool.py"), "job", "stop", STORES_REFRESH_JOB],
                    cwd=project, check=False)  # nosec B603 - fixed owned argv.
         completed = runner(command, cwd=project, check=False)  # nosec B603 - fixed owned argv.
         if STORES_REFRESH_JOB in command:
@@ -937,6 +925,15 @@ def maintain(installed_root: Path, *, runner=None) -> int:
     return 0
 
 
+def _resolve_overlay_root(installed_root: Path, project: Path) -> Path:
+    rl_path = Path(__file__).resolve().parent / "runtime" / "repo_layout.py"
+    if rl_path.is_file():
+        return _runpy(rl_path, "_ce_repo_layout")["resolve_overlay_root"](installed_root, project)
+    return installed_root if (installed_root / "manifest.json").is_file() else (
+        project / ".chaos-engine" if (project / ".chaos-engine" / "manifest.json").is_file() else installed_root
+    )
+
+
 def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
     """`tool.py upgrade`: reinstall the installed overlay in place via bootstrap.py (#184)."""
     if arguments and arguments[0] in HELP_FLAGS:
@@ -949,19 +946,19 @@ def upgrade(installed_root: Path, arguments: list[str], *, runner=None) -> int:
         return flag in arguments or any(item.startswith(prefix) for item in arguments)
 
     project = shared_project_root(_resolve_invocation_project(installed_root, arguments)[0])
-    bootstrap = installed_root / "bootstrap.py"
-    if not bootstrap.is_file():
-        bootstrap = project / ".chaos-engine" / "bootstrap.py"
-    if not bootstrap.is_file():
-        bootstrap = Path(__file__).resolve().parent / "bootstrap.py"
-    if not bootstrap.is_file():
+    bootstrap = next(
+        (p for p in (installed_root / "bootstrap.py", project / ".chaos-engine" / "bootstrap.py", project / "bootstrap.py", Path(__file__).resolve().parent / "bootstrap.py") if p.is_file()),
+        None,
+    )
+    if bootstrap is None:
         print("upgrade: bootstrap.py not found", file=sys.stderr)
         return 1
     import json
 
     source: dict = {}
+    effective_root = _resolve_overlay_root(installed_root, project)
     try:
-        payload = json.loads((installed_root / "manifest.json").read_text(encoding="utf-8"))
+        payload = json.loads((effective_root / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         payload = None
     if isinstance(payload, dict) and isinstance(payload.get("source"), dict):
