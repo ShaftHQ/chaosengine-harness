@@ -974,9 +974,15 @@ _VT_RE = _re.compile(r"\x1b\[([0-9;:?<=>! -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07
 _cl = lambda v, lo, hi: max(lo, min(int(v), hi))  # noqa: E731
 
 
+def _vs16_w(cp: int) -> bool:
+    return (cp in {0x23, 0x2A} or 0x30 <= cp <= 0x39 or cp >= 0x00A9) and not (0x2500 <= cp <= 0x259F)
+
+
 def _cw(ch: str) -> int:
     if not ch:
         return 0
+    if "️" in ch and _vs16_w(ord(ch[0])):
+        return 2
     c0 = ch[0]
     cp = ord(c0)
     if cp < 32 or (0x7F <= cp < 0xA0) or unicodedata.category(c0) in {"Mn", "Me", "Cf"}:
@@ -985,34 +991,62 @@ def _cw(ch: str) -> int:
 
 
 def _dw(text: str) -> int:
-    total, zwj = 0, False
+    total, cl_w, cl_cp, zwj = 0, 0, 0, False
     for ch in _ANSI_RE.sub("", text):
         if ch == "\u200d":
-            zwj = True
+            if cl_w > 0:
+                zwj = True
+            continue
+        if ch == "\ufe0f":
+            if cl_w == 1 and _vs16_w(cl_cp):
+                total += 1
+                cl_w = 2
             continue
         w = _cw(ch)
         if zwj and w > 0:
+            if w > cl_w:
+                total += w - cl_w
+                cl_w = w
             zwj = False
             continue
-        if w > 0:
-            zwj = False
+        if w == 0:
+            continue
+        zwj = False
+        cl_w, cl_cp = w, ord(ch)
         total += w
     return total
 
 
 def _clip_cols(text: str, cols: int) -> str:
-    out, used, zwj = [], 0, False
+    out, used, cl_w, cl_cp, cl_idx, zwj = [], 0, 0, 0, 0, False
     for ch in _ANSI_RE.sub("", text):
         if ord(ch) < 32 or (0x7F <= ord(ch) < 0xA0):
             continue
         if ch == "\u200d":
-            if out:
+            if out and cl_w > 0:
                 out.append(ch)
                 zwj = True
             continue
+        if ch == "\ufe0f":
+            if out and cl_w == 1 and _vs16_w(cl_cp):
+                if used + 1 > cols:
+                    del out[cl_idx:]
+                    break
+                out.append(ch)
+                used += 1
+                cl_w = 2
+            elif out:
+                out.append(ch)
+            continue
         w = _cw(ch)
         if zwj and w > 0:
+            delta = max(0, w - cl_w)
+            if used + delta > cols:
+                del out[cl_idx:]
+                break
             out.append(ch)
+            used += delta
+            cl_w = max(cl_w, w)
             zwj = False
             continue
         if w == 0:
@@ -1022,6 +1056,7 @@ def _clip_cols(text: str, cols: int) -> str:
         zwj = False
         if used + w > cols:
             break
+        cl_idx, cl_w, cl_cp = len(out), w, ord(ch)
         out.append(ch)
         used += w
     while out and out[-1] == "\u200d":
@@ -1357,7 +1392,13 @@ class _VtScreen:
             px = self.cx if self.wrap else max(0, self.cx - 1)
             if px > 0 and row[px][0] == "": px -= 1
             if w == 0:
-                if row[px][0]: row[px] = (row[px][0] + ch, row[px][1])
+                if row[px][0]:
+                    was_w = _cw(row[px][0])
+                    row[px] = (row[px][0] + ch, row[px][1])
+                    if ch == "\ufe0f" and was_w == 1 and _cw(row[px][0]) == 2 and px + 1 < self.cols:
+                        row[px + 1] = ("", row[px][1])
+                        self.wrap = (px + 1 >= self.cols - 1)
+                        self.cx = min(self.cols - 1, px + 2)
                 return
             if row[px][0].endswith("\u200d"):
                 row[px] = (row[px][0] + ch, row[px][1])
@@ -1488,20 +1529,24 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
             bv = "\x1b[36m│\x1b[0m" if not nocol else "│"
             bl, ins = (f"{bv}{' ' * max(0, pw - 2)}{bv}" if pw >= 2 else " " * pw), (max(1, len(lns) - (2 if len(lns) >= 4 else 1)) if lns else 0)
             prows = lns[:ph] if len(lns) >= ph else ([bl] * ph if not lns else [*lns[:ins], *([bl] * (ph - len(lns))), *lns[ins:]])
-        bf, bg = ["\x1b[?2026h\x1b[?25l" + ("\x1b[2J" if clear else "")], ("48;5;24" if foc == "plan" else "48;5;236")
+        bf, bg = ["\x1b[?2026h\x1b[?7l\x1b[?25l" + ("\x1b[2J" if clear else "")], ("48;5;24" if foc == "plan" else "48;5;236")
         if pos in {"bottom", "top"}:
             pct, tn = (0 if tot == 0 else round(dn * 100 / tot)), _clip_cols(str((pl or {}).get("task") or ""), 18)
             ttl, rgt = f" {'[+]' if col else '[−]'} ⇕ ChaosEngine Plan ({pos.upper()}) · {dn}/{tot} done ({pct}%)" + (f" · {tn}" if tn and tc >= 88 else ""), f"[{'FOCUS:PLAN · Esc→CLI' if foc == 'plan' else 'Drag/Alt+↑↓ resize · Alt+M edge · Alt+P fold'}] "
             dl = (ttl + f" {'━' * max(1, av - 2)} " + rgt) if (av := tc - _dw(ttl) - _dw(rgt)) >= 3 else _clip_cols(ttl + " " + rgt, tc)
             dl_pad = dl + ("━" * max(0, tc - _dw(dl)))
-            bf.extend([*(f"\x1b[{my + i};1H\x1b[2K{rs}{rst}" for i, rs in enumerate(vrows)), f"\x1b[{dxy};1H\x1b[2K\x1b[1;96;{bg}m{_clip_cols(dl_pad, tc)}{rst}", *(f"\x1b[{py + i};1H\x1b[2K{ps}{rst}" for i, ps in enumerate(prows))])
+            bf.extend([*(f"\x1b[{my + i};1H\x1b[2K{rs}{rst}" for i, rs in enumerate(vrows)), f"\x1b[{dxy};1H\x1b[2K\x1b[1;96;{bg}m{_clip_cols(dl_pad, tc)}{rst}", *(f"{plan_cli._anchor_tty_line(ps, py + i, 1, pw)}{rst}" for i, ps in enumerate(prows))])
         else:
             for ri in range(tr):
+                r1 = ri + 1
                 vs, ps, ds = (vrows[ri] if ri < len(vrows) else " " * mw), (prows[ri] if ri < len(prows) else " " * pw), f"\x1b[1;96;{bg}m{('+' if col else '−') if ri == 0 else ('⇔' if ri == tr // 2 else '┃')}{rst}"
-                row_s = (f"{vs}{rst}{ds}{ps}{rst}" if not col else f"{vs}{rst}{ds}") if pos == "right" else (f"{ps}{rst}{ds}{vs}{rst}" if not col else f"{ds}{vs}{rst}")
-                bf.append(f"\x1b[{ri + 1};1H\x1b[2K{row_s}")
+                if pos == "right":
+                    row_s = f"\x1b[{r1};1H\x1b[2K{vs}{rst}\x1b[{r1};{dxy}H\x1b[0K{ds}" + (f"{plan_cli._anchor_tty_line(ps, r1, px, pw, clear_row=False)}{rst}" if not col else "")
+                else:
+                    row_s = (f"{plan_cli._anchor_tty_line(ps, r1, 1, pw)}{rst}\x1b[{r1};{dxy}H\x1b[0K{ds}{vs}{rst}" if not col else f"\x1b[{r1};1H\x1b[2K{ds}{vs}{rst}")
+                bf.append(row_s)
         if foc == "main" and msb == 0 and vt.cvis: bf.append(f"\x1b[{_cl(my + vt.cy, 1, tr)};{_cl(mx + vt.cx, 1, tc)}H\x1b[?25h")
-        wout("".join(bf) + "\x1b[?2026l")
+        wout("".join(bf) + "\x1b[?7h\x1b[?2026l")
     def step_sz(du: int) -> None:
         nonlocal seq; seq += 1; hz = pos in {"bottom", "top"}
         apply(tc, tr, pos, _cl(pdim + (du if hz else du * 2), *((MIN_PANE_ROWS, max(MIN_PANE_ROWS, tr - 6)) if hz else (MIN_PANE_COLS, max(MIN_PANE_COLS, tc - 24)))), False)

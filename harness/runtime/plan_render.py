@@ -86,6 +86,10 @@ def _sanitize_inline(text: object, *, ascii_only: bool = False) -> str:
     return "".join(out)
 
 
+def _vs16_widens(cp: int) -> bool:
+    return (cp in {0x23, 0x2A} or 0x30 <= cp <= 0x39 or cp >= 0x00A9) and not (0x2500 <= cp <= 0x259F)
+
+
 def _char_width(ch: str) -> int:
     cp = ord(ch)
     if cp < 32 or (0x7F <= cp < 0xA0):
@@ -99,18 +103,28 @@ def _char_width(ch: str) -> int:
 
 def display_width(text: str) -> int:
     clean = _strip_ansi(text)
-    total = 0
-    after_zwj = False
+    total, cl_w, cl_cp, after_zwj = 0, 0, 0, False
     for ch in clean:
         if ch == "\u200d":
-            after_zwj = True
+            if cl_w > 0:
+                after_zwj = True
+            continue
+        if ch == "\ufe0f":
+            if cl_w == 1 and _vs16_widens(cl_cp):
+                total += 1
+                cl_w = 2
             continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
+            if cw > cl_w:
+                total += cw - cl_w
+                cl_w = cw
             after_zwj = False
             continue
-        if cw > 0:
-            after_zwj = False
+        if cw == 0:
+            continue
+        after_zwj = False
+        cl_w, cl_cp = cw, ord(ch)
         total += cw
     return total
 
@@ -123,17 +137,33 @@ def _slice_to_width(clean: str, budget: int) -> str:
     if budget <= 0 or not clean:
         return ""
     out: list[str] = []
-    used = 0
-    after_zwj = False
+    used, cl_w, cl_cp, cl_idx, after_zwj = 0, 0, 0, 0, False
     for ch in clean:
         if ch == "\u200d":
-            if out:
+            if out and cl_w > 0:
                 out.append(ch)
                 after_zwj = True
             continue
+        if ch == "\ufe0f":
+            if out and cl_w == 1 and _vs16_widens(cl_cp):
+                if used + 1 > budget:
+                    del out[cl_idx:]
+                    break
+                out.append(ch)
+                used += 1
+                cl_w = 2
+            elif out:
+                out.append(ch)
+            continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
+            delta = max(0, cw - cl_w)
+            if used + delta > budget:
+                del out[cl_idx:]
+                break
             out.append(ch)
+            used += delta
+            cl_w = max(cl_w, cw)
             after_zwj = False
             continue
         if cw == 0:
@@ -143,6 +173,7 @@ def _slice_to_width(clean: str, budget: int) -> str:
         after_zwj = False
         if used + cw > budget:
             break
+        cl_idx, cl_w, cl_cp = len(out), cw, ord(ch)
         out.append(ch)
         used += cw
     while out and out[-1] == "\u200d":
@@ -266,17 +297,33 @@ def _fit(line: str, caps: ce_ui.Capabilities) -> str:
 def _split_wide_token(token: str, limit: int) -> list[str]:
     chunks: list[str] = []
     cur: list[str] = []
-    used = 0
-    after_zwj = False
+    used, cl_w, cl_cp, cl_idx, after_zwj = 0, 0, 0, 0, False
     for ch in token:
         if ch == "\u200d":
-            if cur:
+            if cur and cl_w > 0:
                 cur.append(ch)
                 after_zwj = True
             continue
+        if ch == "\ufe0f" and cur and cl_w == 1 and _vs16_widens(cl_cp):
+            if used + 1 > limit and cl_idx > 0:
+                head = cur[:cl_idx]
+                while head and head[-1] == "\u200d":
+                    head.pop()
+                if head:
+                    chunks.append("".join(head))
+                cur = cur[cl_idx:] + [ch]
+                cl_idx, cl_w, used = 0, 2, 2
+            else:
+                cur.append(ch)
+                used += 1
+                cl_w = 2
+            continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
+            delta = max(0, cw - cl_w)
             cur.append(ch)
+            used += delta
+            cl_w = max(cl_w, cw)
             after_zwj = False
             continue
         if cw == 0:
@@ -289,9 +336,9 @@ def _split_wide_token(token: str, limit: int) -> list[str]:
                 cur.pop()
             if cur:
                 chunks.append("".join(cur))
-            cur = [ch]
-            used = cw
+            cur, cl_idx, cl_w, cl_cp, used = [ch], 0, cw, ord(ch), cw
         else:
+            cl_idx, cl_w, cl_cp = len(cur), cw, ord(ch)
             cur.append(ch)
             used += cw
     while cur and cur[-1] == "\u200d":
