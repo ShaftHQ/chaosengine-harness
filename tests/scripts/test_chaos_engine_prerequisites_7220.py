@@ -180,6 +180,8 @@ class Prerequisites7220Test(unittest.TestCase):
             self.assertIn("fusermount", fix)
             with mock.patch.object(self.m.shutil, "which", side_effect=OSError(errno.ENOTCONN, "Transport endpoint is not connected", stale_dir)):
                 self.assertIsNone(self.m._safe_which("nonexistent-ce-tool", env=env))
+                rows = self.m.plan(self.project, windows=False, current_mode="report", cache_file=self.project / "cache.json", version_of=lambda _e: ())
+                self.assertIsInstance(rows, list)
 
 
 if __name__ == "__main__":

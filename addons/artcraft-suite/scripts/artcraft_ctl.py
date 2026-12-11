@@ -265,7 +265,10 @@ def _inst(tid: str, cha: str, udir: Path, bdir: Path, src: bool, dry: bool) -> d
       u = at[nm]
       sh = ""
       if nm + ".sha256" in at:
-        sh = _req(at[nm + ".sha256"])[0].decode(errors="replace").split()[0].lower()
+        parts = _req(at[nm + ".sha256"])[0].decode(errors="replace").split()
+        if not parts:
+          raise RuntimeError(f"empty sha256 sidecar for {nm}")
+        sh = parts[0].lower()
       elif "SHA256SUMS.txt" in at:
         sums = _req(at["SHA256SUMS.txt"])[0].decode(errors="replace")
         for line in sums.splitlines():
@@ -275,6 +278,8 @@ def _inst(tid: str, cha: str, udir: Path, bdir: Path, src: bool, dry: bool) -> d
             if len(digest) == 64 and (fname == nm or Path(fname).name == nm):
               sh = digest
               break
+        if not sh:
+          raise RuntimeError(f"missing checksum entry for {nm} in SHA256SUMS.txt")
     bl = _req(u)[0]
     if sh and hashlib.sha256(bl).hexdigest().lower() != sh:
       raise RuntimeError("sha256 mismatch")

@@ -54,10 +54,10 @@ def _antigravity_deny_payload(message: str, event: str | None) -> dict[str, obje
             "injectSteps": [{"errorMessage": {"userMessage": message}}],
             "terminationBehavior": "terminate",
         }
-    if event == "Stop":
+    if event in {"Stop", "SubagentStop"}:
         if message == CWD_UNAVAILABLE:
             return {}
-        return {"decision": "continue", "reason": message}
+        return {"decision": "continue", "reason": message} if event == "Stop" else {"decision": "deny", "reason": message}
     if event in {"PostToolUse", "SessionStart", "PostInvocation"}:
         return {}
     return {"decision": "deny", "reason": message}
@@ -66,9 +66,11 @@ def _antigravity_deny_payload(message: str, event: str | None) -> dict[str, obje
 def deny(message: str, *, host: str | None = None, event: str | None = None) -> None:
     resolved_host = (host or os.environ.get("CHAOS_ENGINE_HOST", "")).strip().lower()
     resolved_event = event if event is not None else os.environ.get("CHAOS_ENGINE_HOOK_EVENT") or None
+    if message == CWD_UNAVAILABLE and resolved_event in {"Stop", "SubagentStop"}:
+        print(message, file=sys.stderr)
+        print(json.dumps({}))
+        raise SystemExit(0)
     if resolved_host == "antigravity":
-        if resolved_event == "Stop" and message == CWD_UNAVAILABLE:
-            print(message, file=sys.stderr)
         print(json.dumps(_antigravity_deny_payload(message, resolved_event)))
         raise SystemExit(0)
     # Codex treats exit 2 with empty stderr as a failed hook and runs the tool.
@@ -164,6 +166,12 @@ def find_guard(data: str | None):
         except OSError:
             found = None  # unreadable hint path; try the next hint
         if found is not None:
+            _base, path = found
+            try:
+                if path.is_symlink():
+                    deny(GUARD_SYMLINK)
+            except OSError:
+                pass
             return found, data
     return None, data
 

@@ -85,7 +85,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | collections | stdlib | 44,69,73,79,94,117,133,143,151,191,201,233,234,237,238,255,265,282,288,324,325 | required | all | python | runtime | fails closed |
 | concurrent | stdlib | 27,324,325 | required | all | python | runtime | fails closed |
 | configparser | stdlib | 32 | required | all | python | runtime | fails closed |
-| contextlib | stdlib | 65,69,73,76,79,85,91,92,121,143,158,171,189,192,194,201,227,240,249,265,270,279,299,316,324,325,331 | required | all | python | runtime | fails closed |
+| contextlib | stdlib | 65,69,73,76,79,85,91,92,121,143,158,171,189,192,194,201,227,240,249,251,265,270,279,299,316,324,325,331 | required | all | python | runtime | fails closed |
 | contextvars | stdlib | 141 | required | all | python | runtime | fails closed |
 | copy | stdlib | 233 | required | all | python | runtime | fails closed |
 | csv | stdlib | 51,60 | required | all | python | runtime | fails closed |
@@ -94,7 +94,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | datetime | stdlib | 4,45,82,87,98,137,143,148,151,158,164,171,185,186,190,191,216,222,242,251,257,287,307,316,324,325,331 | required | all | python | runtime | fails closed |
 | difflib | stdlib | 17,20,33,44,109,293 | required | all | python | runtime | fails closed |
 | email | stdlib | 324,325 | required | all | python | runtime | fails closed |
-| errno | stdlib | 64,69,71,72,78,79,92,143,171,239,335 | required | all | python | runtime | fails closed |
+| errno | stdlib | 64,69,71,72,78,79,82,92,143,171,239,335 | required | all | python | runtime | fails closed |
 | fcntl | stdlib | 65,77,92,143,146,158,192,235,270,332 | required | all | python | runtime | fails closed |
 | fnmatch | stdlib | 20,141,258,324,325 | required | all | python | runtime | fails closed |
 | functools | stdlib | 207,227 | required | all | python | runtime | fails closed |

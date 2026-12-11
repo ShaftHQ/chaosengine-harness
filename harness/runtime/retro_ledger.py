@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -64,13 +65,61 @@ def _read_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
         return dict(default)
 
 
-def _workspace_retro_dir(project: Path | None) -> Path:
+def _repo_root_for_retro(project: Path | None) -> Path:
     base = Path(project) if project is not None else Path.cwd()
+    try:
+        cur = base.resolve()
+    except OSError:
+        cur = base
+    for cand in (cur, *cur.parents):
+        try:
+            if (cand / ".chaos-engine").is_dir() or (cand / ".git").exists():
+                return cand
+        except OSError:
+            continue
+    return base
+
+
+def _workspace_retro_dir(project: Path | None) -> Path:
+    base = _repo_root_for_retro(project)
     try:
         up = _sibling("user_paths.py")
         return up.workspace_state_dir(base) / "retro"
     except Exception:
         return base / ".chaos-engine-state" / "retro"
+
+
+def _tool_cli_hint(project: Path | None) -> str:
+    base = _repo_root_for_retro(project)
+    if (base / "harness" / "tool.py").is_file() and not (base / ".chaos-engine" / "tool.py").is_file():
+        return "harness/tool.py"
+    try:
+        return _sibling("user_paths.py").tool_cli_for_root(project=base)
+    except Exception:
+        return ".chaos-engine/tool.py"
+
+
+def _sync_user_memories(project: Path | None, items: list[dict[str, Any]]) -> None:
+    proj_tag = _repo_root_for_retro(project).name if project is not None else "ws"
+    udir = _user_retro_dir()
+    user_mem_doc = _read_json(udir / "behavioral-memories.json", _empty_memories())
+    by_id: dict[str, dict[str, Any]] = {}
+    for item in (user_mem_doc.get("items") or []):
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "")
+        orig = str(item.get("origin_project") or "")
+        local_id = str(item.get("local_id") or "")
+        key = item_id if ":" in item_id else (f"{orig}:{local_id or item_id}" if orig else item_id)
+        by_id[key] = item
+    for m in items:
+        if m.get("scope") != "user-global":
+            continue
+        raw_id = str(m.get("id") or "")
+        key = raw_id if ":" in raw_id else f"{proj_tag}:{raw_id}"
+        by_id[key] = {**m, "id": key, "local_id": raw_id, "origin_project": proj_tag}
+    user_mem_doc["items"] = _evict_memories(list(by_id.values()))
+    _atomic_write_json(udir / "behavioral-memories.json", user_mem_doc)
 
 
 def _user_retro_dir() -> Path:
@@ -237,7 +286,9 @@ def ingest_retrospective(
 
     # 1. Episode ledger (Insight -> Compilation -> Raw Anchor)
     ledger = _read_json(rdir / "retro-ledger.json", _empty_ledger())
-    episodes = ledger.setdefault("episodes", [])
+    raw_episodes = ledger.get("episodes")
+    episodes = list(raw_episodes) if isinstance(raw_episodes, list) else []
+    ledger["episodes"] = episodes
     day_tag = datetime.now(UTC).strftime("%Y%m%d")
     day_seq = sum(1 for e in episodes if str(e.get("id") or "").startswith(f"EP-{day_tag}-")) + 1
     ep_id = f"EP-{day_tag}-{day_seq:02d}"
@@ -402,15 +453,8 @@ def ingest_retrospective(
     # Sync user-global memories to user_paths.state_dir() / retro (partial-safe if unwritable)
     ui_state = "default" if (persisted_now or pending_now) else "empty"
     try:
+        _sync_user_memories(project, mem_doc["items"])
         udir = _user_retro_dir()
-        user_mem_doc = _read_json(udir / "behavioral-memories.json", _empty_memories())
-        by_id = {str(m.get("id")): m for m in (user_mem_doc.get("items") or []) if isinstance(m, dict)}
-        for m in mem_doc["items"]:
-            if m.get("scope") == "user-global":
-                key = f"{project.name if project else 'ws'}:{m['id']}" if project else str(m["id"])
-                by_id[key] = {**m, "origin_project": project.name if project else ""}
-        user_mem_doc["items"] = _evict_memories(list(by_id.values()))
-        _atomic_write_json(udir / "behavioral-memories.json", user_mem_doc)
         user_pend = _read_json(udir / "pending-approvals.json", _empty_pending())
         up_by_id = {str(p.get("id")): p for p in (user_pend.get("items") or []) if isinstance(p, dict)}
         for p in pend_items:
@@ -443,21 +487,29 @@ def list_memories(
 ) -> list[dict[str, Any]]:
     collected: list[dict[str, Any]] = []
     seen_texts: set[str] = set()
+    quarantined_texts: set[str] = set()
     sources: list[Path] = []
+    ws_path = _workspace_retro_dir(project) / "behavioral-memories.json"
     if scope in {"all", "workspace"}:
-        sources.append(_workspace_retro_dir(project) / "behavioral-memories.json")
+        sources.append(ws_path)
     if scope in {"all", "user"}:
         sources.append(_user_retro_dir() / "behavioral-memories.json")
     for src in sources:
         doc = _read_json(src, _empty_memories())
+        is_ws = src == ws_path
         for item in doc.get("items") or []:
             if not isinstance(item, dict):
                 continue
+            txt_key = str(item.get("text") or "").casefold()
+            item_status = str(item.get("status") or "").casefold()
+            if is_ws and item_status == "quarantined" and txt_key:
+                quarantined_texts.add(txt_key)
+            if not is_ws and txt_key in quarantined_texts:
+                continue
             if polarity and str(item.get("polarity") or "").casefold() != polarity.casefold():
                 continue
-            if status and str(item.get("status") or "").casefold() != status.casefold():
+            if status and item_status != status.casefold():
                 continue
-            txt_key = str(item.get("text") or "").casefold()
             if txt_key in seen_texts:
                 continue
             seen_texts.add(txt_key)
@@ -466,15 +518,23 @@ def list_memories(
     return collected
 
 
+_PENDING_SCOPE_ALIASES = {
+    "workspace": "workspace-local",
+    "user": "user-global",
+    "upstream": "upstream-harness",
+}
+
+
 def list_pending(project: Path | None, *, kind: str | None = None, scope: str | None = None) -> list[dict[str, Any]]:
     doc = _read_json(_workspace_retro_dir(project) / "pending-approvals.json", _empty_pending())
+    mapped_scope = _PENDING_SCOPE_ALIASES.get(scope, scope) if scope else None
     out: list[dict[str, Any]] = []
     for item in doc.get("items") or []:
         if not isinstance(item, dict) or item.get("status") != "pending":
             continue
         if kind and item.get("candidate_kind") != kind:
             continue
-        if scope and scope != "upstream" and item.get("portability_class") != scope:
+        if mapped_scope and item.get("portability_class") != mapped_scope:
             continue
         out.append(item)
     return out
@@ -557,6 +617,9 @@ def record_memory_feedback(project: Path | None, ret_id: str, *, outcome: str, n
         target_item["last_feedback_note"] = note[:160]
     target_item["last_verified_at"] = _now_iso()
     _atomic_write_json(rdir / "behavioral-memories.json", doc)
+    if target_item.get("scope") == "user-global":
+        with contextlib.suppress(OSError):
+            _sync_user_memories(project, [target_item])
     return target_item
 
 
@@ -572,6 +635,9 @@ def promote_rule(project: Path | None, ret_id: str, *, to: str = "check") -> dic
     target = to if to in {"check", "skill", "upstream-draft"} else "check"
     item["promotion_target"] = "executable-check" if target == "check" else ("workflow-skill" if target == "skill" else "upstream-draft")
     _atomic_write_json(rdir / "behavioral-memories.json", doc)
+    if item.get("scope") == "user-global":
+        with contextlib.suppress(OSError):
+            _sync_user_memories(project, [item])
     slug = re.sub(r"[^a-z0-9]+", "_", str(item.get("id") or "rule").casefold()).strip("_")
     return {
         "id": ret_id,
@@ -660,7 +726,8 @@ def wake_up_digest(project: Path | None, *, max_bytes: int = MAX_WAKE_DIGEST_BYT
             txt = txt[:69].rstrip() + "..."
         parts.append(f"[{m.get('polarity')}:{m.get('id')}] {txt}")
     if pending:
-        parts.append(f"[retro] {len(pending)} pending -> python3 harness/tool.py retro pending")
+        cli_hint = _tool_cli_hint(project)
+        parts.append(f"[retro] {len(pending)} pending -> python3 {cli_hint} retro pending")
     if not parts:
         return ""
     out = "\n".join(parts)

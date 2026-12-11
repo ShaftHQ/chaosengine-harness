@@ -1399,12 +1399,16 @@ def classify_result_failure(
         value = payload.get(key)
         if isinstance(value, str) and value.strip():
             parts.append(value.strip())
+    import errno as _errno
+
     errno_name = payload.get("errno_name", payload.get("errno", ""))
+    _enotconn = getattr(_errno, "ENOTCONN", 107)
+    _estale = getattr(_errno, "ESTALE", 116)
     if errno_name in (2, "2"):
         errno_name = "ENOENT"
-    elif errno_name in (107, "107"):
+    elif errno_name in (57, "57", 107, "107", _enotconn, str(_enotconn)):
         errno_name = "ENOTCONN"
-    elif errno_name in (116, "116"):
+    elif errno_name in (70, "70", 116, "116", _estale, str(_estale)):
         errno_name = "ESTALE"
     command = commands[0] if commands else ""
     blob = "\n".join(parts)

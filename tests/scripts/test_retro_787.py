@@ -172,6 +172,43 @@ class Retro787Test(unittest.TestCase):
         self.assertIn("999", reason)
         self.assertNotIn("--auto", reason)
 
+    def test_markdown_inline_headings_pending_scope_and_user_sync(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            state = base / "state"
+            ws_a = base / "projA"
+            ws_b = base / "projB"
+            ws_a.mkdir()
+            ws_b.mkdir()
+            with mock.patch.dict(os.environ, {"CHAOS_ENGINE_STATE_DIR": str(state)}, clear=False):
+                # 1. Markdown headings with inline colon+text (Finding #1)
+                md_inline = (
+                    "## What happened: Tests flaked\n"
+                    "## Why: Missing fixture cleanup\n"
+                    "## Keep: Small surgical diffs\n"
+                    "## Stop: Skipping hook checks across all repositories\n"
+                    "## Start: Re-run offline CI gates before pushing\n"
+                    "## Next action: Close the PR\n"
+                )
+                r1 = self.ledger.ingest_retrospective(ws_a, md_inline, session_id="s-md-1")
+                self.assertEqual("default", r1["state"])
+                self.assertEqual("Tests flaked", r1["episode"]["what_happened"][0])
+                self.assertTrue(any(m["polarity"] == "KEEP" for m in r1["memories"]))
+
+                # 2. User-global sync deduplication + quarantine masking + scope aliases (Findings #2, #4)
+                r1_dup = self.ledger.ingest_retrospective(ws_a, md_inline, session_id="s-md-2")
+                self.assertEqual("default", r1_dup["state"])
+                self.ledger.ingest_retrospective(ws_b, md_inline, session_id="s-md-3")
+                udoc = json.loads((state / "retro" / "behavioral-memories.json").read_text(encoding="utf-8"))
+                self.assertEqual(2, sum(1 for m in udoc["items"] if m.get("polarity") == "STOP"))
+                stop_id = next(m["id"] for m in r1["memories"] if m["polarity"] == "STOP")
+                self.ledger.record_memory_feedback(ws_a, stop_id, outcome="harmful")
+                self.ledger.record_memory_feedback(ws_a, stop_id, outcome="harmful")
+                active_a = self.ledger.list_memories(ws_a, status="active", scope="all")
+                self.assertFalse(any("Skipping hook checks" in m.get("text", "") for m in active_a))
+                self.assertTrue(self.ledger.list_pending(ws_a, scope="upstream"))
+                self.assertEqual([], self.ledger.list_pending(ws_a, scope="workspace"))
+
 
 if __name__ == "__main__":
     unittest.main()

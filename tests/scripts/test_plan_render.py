@@ -157,11 +157,7 @@ def test_scrollable_unfolded_tui_and_scrollbar():
 
 
 def test_render_tui_empty_width_parity_and_wide_unicode_alignment(monkeypatch):
-    import fcntl
     import os
-    import pty
-    import struct
-    import termios
 
     steps = [
         {"id": "s1", "title": "🚀 Launch cluster & verify 日本語テスト configuration", "status": "done"},
@@ -190,6 +186,15 @@ def test_render_tui_empty_width_parity_and_wide_unicode_alignment(monkeypatch):
             for ln in empty_plain[1:-1]:
                 assert ln.startswith("│") and ln.endswith("│")
 
+    if os.name == "nt":
+        return
+    try:
+        import fcntl
+        import pty
+        import struct
+        import termios
+    except ImportError:
+        return
     master_fd, slave_fd = pty.openpty()
     try:
         monkeypatch.setenv("TERM", "xterm-256color")

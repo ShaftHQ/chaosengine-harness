@@ -55,7 +55,7 @@ def render_retro_card(
         return json.dumps(out, indent=2, sort_keys=True) + "\n"
 
     if active_mode == "quiet":
-        quarantined = [m for m in payload.get("memories", []) if m.get("status") == "quarantined"]
+        quarantined = [m for m in (payload.get("memories") or []) if m.get("status") == "quarantined"]
         if ui_state in {"error", "permission-denied"} or quarantined:
             msg = payload.get("error") or f"{len(quarantined)} rule(s) auto-quarantined"
             return f"[retro:{ui_state}] {msg}\n"
@@ -155,7 +155,8 @@ def render_retro_card(
         content.append(f"UPSTREAM & PENDING APPROVALS ({len(pending)}):")
         for apr in pending:
             content.append(f"⏳ [{apr.get('id')}] {apr.get('portability_class')} -> {apr.get('title')}")
-        content.append(f"Approve: python3 harness/tool.py retro approve {pending[0].get('id')}")
+        cli_hint = "harness/tool.py" if (Path.cwd() / "harness" / "tool.py").is_file() and not (Path.cwd() / ".chaos-engine" / "tool.py").is_file() else ".chaos-engine/tool.py"
+        content.append(f"Approve: python3 {cli_hint} retro approve {pending[0].get('id')}")
     content.append(f"Wake-Up Digest: {digest_bytes}/320 B · L1 Growth: +0 B")
 
     if cols >= 80 and active_caps.unicode:

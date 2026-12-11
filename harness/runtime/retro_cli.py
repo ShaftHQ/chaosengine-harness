@@ -24,7 +24,7 @@ def _sibling(name: str):
 def _project_root() -> Path:
     try:
         up = _sibling("user_paths.py")
-        return up.invocation_project_root(Path(__file__).resolve().parent)
+        return up.invocation_project_root(Path(__file__).resolve().parents[1])
     except Exception:
         return Path.cwd()
 
@@ -109,15 +109,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "record":
         if args.file:
-            text = Path(args.file).read_text(encoding="utf-8")
+            try:
+                text = Path(args.file).read_text(encoding="utf-8")
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
         elif args.stdin:
             text = sys.stdin.read()
         else:
             print("retro record requires --file or --stdin", file=sys.stderr)
             return 2
         res = ledger.ingest_retrospective(project, text, session_id=args.session_id)
-        if res.get("state") == "error":
-            _emit(res, as_json=args.json, render_state="error")
+        if res.get("state") in {"error", "permission-denied"}:
+            _emit(res, as_json=args.json, render_state=str(res["state"]))
             return 2
         _emit(res, as_json=args.json, render_state=str(res.get("state") or "default"))
         return 0

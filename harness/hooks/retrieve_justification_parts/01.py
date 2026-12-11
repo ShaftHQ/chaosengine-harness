@@ -67,8 +67,15 @@ def _bounded_graph_read(segment: str) -> bool:
 
 
 def downloads_job_log(command: str) -> bool:
-    """True when the command downloads a GitHub Actions job log, not a checkout file."""
-    return _JOB_LOG_DOWNLOAD.search(command or "") is not None
+    """True when a command segment actually downloads a GitHub Actions job log, not a quoted search."""
+    for seg in _segments(command or ""):
+        head, _args = _command_head(_tokens(seg))
+        bare = seg.lstrip()
+        if bare.startswith("#"):
+            continue
+        if head in {"gh", "gh.exe", "curl", "wget"} and _JOB_LOG_DOWNLOAD.search(seg) is not None:
+            return True
+    return False
 
 
 def _operand_has_path_chars(token: str) -> bool:
@@ -100,6 +107,8 @@ def _segment_reads_project(project: Path, segment: str, cwd: Path | None = None)
             return cwd is None or exploratory_project_path(project, str(cwd))
     elif head in _SEARCH_HEADS:
         paths = _positionals(arguments)[0][1:]
+        if not paths:
+            return cwd is None or exploratory_project_path(project, str(cwd))
     elif head in _PY or not head:
         paths = _shell_read_paths(segment)
     else:
@@ -217,15 +226,19 @@ def _update_effective_cwd(project: Path, effective_cwd: Path, dir_stack: list[Pa
 def _shell_block(project: Path, commands: tuple[str, ...], session_id: str | None = None) -> str | None:
     for command in commands:
         if downloads_job_log(command):
-            for segment in _pipeline_parts(command):
-                if _retrieve_attempt(segment):
-                    _mark_awaiting_receipt(project, session_id)
-                if _bounded_graph_read(segment):
-                    _mark_session(project, session_id, retrieved=True)
-                if _segment_reads_project(project, segment):
-                    reason = _shell_nudge(project, session_id)
-                    if reason:
-                        return reason
+            effective_cwd = project
+            dir_stack: list[Path] = []
+            for statement, _seq_op in _segments_with_separators(command):
+                for segment in _pipeline_parts(statement):
+                    if _retrieve_attempt(segment):
+                        _mark_awaiting_receipt(project, session_id)
+                    if _bounded_graph_read(segment):
+                        _mark_session(project, session_id, retrieved=True)
+                    if _segment_reads_project(project, segment, effective_cwd):
+                        reason = _shell_nudge(project, session_id)
+                        if reason:
+                            return reason
+                    effective_cwd = _update_effective_cwd(project, effective_cwd, dir_stack, segment)
             continue
         if _PY_HEREDOC.search(command or ""):
             # The body is one program. Paths inside it still count. Shell outside

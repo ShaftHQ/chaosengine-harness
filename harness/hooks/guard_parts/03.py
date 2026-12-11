@@ -355,8 +355,10 @@ def _denial_record_path(event: dict) -> Path | None:
     session = _safe_call_token(_scope_session(event))
     if not session:
         return None
+    tool_name = str(event.get("tool_name") or event.get("toolName") or "")
     tool_input = event.get("tool_input")
-    cwd = _target_project_for_event(event, tool_input)
+    commands = _event_commands(tool_name, tool_input)
+    cwd = _target_project_for_event(event, tool_input, commands)
     return _workspace_state_g03(cwd) / "sessions" / f"{session}.denied-calls"
 
 
@@ -416,7 +418,7 @@ def _deny(event: dict, event_name: str, tool_name: str, reason: str) -> int:
         with contextlib.suppress(Exception):
             cwd = Path(str(event.get("cwd") or Path.cwd()))
             commands = _event_commands(tool_name, event.get("tool_input"))
-            root = justification.project_root(cwd)
+            root = _target_project_for_event(event, event.get("tool_input"), commands)
             justification.forget_denied_retrieve(
                 root,
                 _scope_session(event),
@@ -1770,7 +1772,7 @@ def _emit_notes(
     retrieve_note = None
     if justification is not None and _preventive_event(event_name):
         retrieve_note = justification.broad_search_context(
-            justification.project_root(Path(str(event.get("cwd") or Path.cwd()))),
+            _target_project_for_event(event, tool_input, commands),
             session_id,
         )
     advice = None

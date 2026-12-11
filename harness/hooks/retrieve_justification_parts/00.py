@@ -1672,13 +1672,6 @@ _HEREDOC_DELIM = _LazyPattern(r"\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|([A-Za-z_]\w*))
 
 
 _GLOB_FLAGS = frozenset({"-g", "--glob", "--include", "-G"})
-_FIND_ARG_FLAGS = frozenset({
-    "-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-wholename", "-iwholename",
-    "-lname", "-ilname", "-type", "-xtype", "-maxdepth", "-mindepth", "-mtime", "-mmin",
-    "-ctime", "-cmin", "-atime", "-amin", "-size", "-perm", "-newer", "-anewer", "-cnewer",
-    "-user", "-group", "-uid", "-gid", "-inum", "-links", "-samefile", "-printf", "-fprintf",
-    "-fprint", "-fprint0", "-fls", "-fstype", "-context",
-})
 _FIND_OPEN = _LazyPattern(r"(?:^|\s)-(?:execdir|exec|okdir|ok)\b")
 
 

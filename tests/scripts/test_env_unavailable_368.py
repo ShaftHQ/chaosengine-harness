@@ -192,6 +192,24 @@ class EnvUnavailable368(unittest.TestCase):
         self.assertEqual(0, res["exit_code"])
         self.assertEqual("blocked: env_unavailable", res["reason"])
 
+        # 5. launch.py & launch.js Stop/SubagentStop on CWD_UNAVAILABLE exit 0 with {} (Finding #3)
+        import subprocess
+
+        launch_py = ROOT / "harness" / "hooks" / "launch.py"
+        for host in ("claude", "antigravity"):
+            for ev in ("Stop", "SubagentStop"):
+                env = {**os.environ, "CHAOS_ENGINE_HOST": host, "CHAOS_ENGINE_HOOK_EVENT": ev}
+                env.pop("CHAOS_ENGINE_HOOK_PAYLOAD", None)
+                proc = subprocess.run(
+                    [sys.executable, "-c", f"import importlib.util; s=importlib.util.spec_from_file_location('l', {str(launch_py)!r}); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.deny(m.CWD_UNAVAILABLE)"],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(0, proc.returncode, (host, ev, proc.stderr))
+                self.assertEqual({}, json.loads(proc.stdout.strip() or "{}"))
+
 
 if __name__ == "__main__":
     unittest.main()

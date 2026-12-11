@@ -286,10 +286,22 @@ def classify_env_unavailable(
     disconnection is detected. Exit 127, ENOENT, ENOTCONN, ESTALE, and a short
     named missing-tool line are env-unavailable.
     """
+    import errno as _errno
+
     text = str(stderr or "").strip()
     errno_str = str(errno_name or "").strip().upper()
+    mount_codes = {
+        "ENOTCONN",
+        "ESTALE",
+        "57",
+        "70",
+        "107",
+        "116",
+        str(getattr(_errno, "ENOTCONN", 107)),
+        str(getattr(_errno, "ESTALE", 116)),
+    }
     mount_disconnect = (
-        errno_str in {"ENOTCONN", "107", "ESTALE", "116"}
+        errno_str in mount_codes
         or "transport endpoint is not connected" in text.casefold()
         or "stale file handle" in text.casefold()
     )

@@ -28,9 +28,9 @@ function antigravityDenyPayload(message, event) {
       terminationBehavior: "terminate",
     };
   }
-  if (event === "Stop") {
+  if (event === "Stop" || event === "SubagentStop") {
     if (message === CWD_UNAVAILABLE) return {};
-    return { decision: "continue", reason: message };
+    return event === "Stop" ? { decision: "continue", reason: message } : { decision: "deny", reason: message };
   }
   if (["PostToolUse", "SessionStart", "PostInvocation"].includes(event)) return {};
   return { decision: "deny", reason: message };
@@ -39,10 +39,12 @@ function antigravityDenyPayload(message, event) {
 function deny(message, code = 2) {
   const host = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
   const event = process.env.CHAOS_ENGINE_HOOK_EVENT || null;
+  if (message === CWD_UNAVAILABLE && (event === "Stop" || event === "SubagentStop")) {
+    process.stderr.write(message + "\n");
+    process.stdout.write(JSON.stringify({}) + "\n");
+    process.exit(0);
+  }
   if (host === "antigravity") {
-    if (event === "Stop" && message === CWD_UNAVAILABLE) {
-      process.stderr.write(message + "\n");
-    }
     process.stdout.write(JSON.stringify(antigravityDenyPayload(message, event)) + "\n");
     process.exit(0);
   }
@@ -155,6 +157,12 @@ function guardPath() {
       if (Array.isArray(event.workspacePaths)) {
         for (const ws of event.workspacePaths) {
           if (typeof ws === "string" && ws.trim()) extraHints.push(ws);
+        }
+      }
+      const ti = event.tool_input || event.toolInput;
+      if (ti && typeof ti === "object" && !Array.isArray(ti)) {
+        for (const k of ["file_path", "path", "TargetFile", "AbsolutePath", "target_directory"]) {
+          if (typeof ti[k] === "string" && ti[k].trim()) extraHints.push(ti[k].trim());
         }
       }
     }

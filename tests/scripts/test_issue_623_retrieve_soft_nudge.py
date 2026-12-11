@@ -191,3 +191,34 @@ class RetrieveSoftNudgeTest(unittest.TestCase):
                 tool_input={"file_path": str(target_b)},
             )
             self.assertIsNone(cleared)
+
+    def test_issue_790_downloads_job_log_does_not_exempt_quoted_search(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as td:
+            project = Path(td)
+            (project / "src").mkdir()
+            (project / "src" / "x.py").write_text("x = 1\n", encoding="utf-8")
+            (project / "graphify-out").mkdir()
+            (project / "graphify-out" / "graph.json").write_text(
+                json.dumps({"nodes": [{"id": "src/x.py", "source_file": "src/x.py"}]}),
+                encoding="utf-8",
+            )
+            reason = self.gate.file_read_block_reason(
+                project=project,
+                event_name="PreToolUse",
+                tool_name="Bash",
+                tool_input={"command": 'rg "gh run download" src/'},
+                commands=('rg "gh run download" src/',),
+                session_id="s790-quote",
+            )
+            self.assertIsNotNone(reason)
+            reason2 = self.gate.file_read_block_reason(
+                project=project,
+                event_name="PreToolUse",
+                tool_name="Bash",
+                tool_input={"command": "gh run download 123 -D /tmp/logdir && rg secret"},
+                commands=("gh run download 123 -D /tmp/logdir && rg secret",),
+                session_id="s790-empty-rg",
+            )
+            self.assertIsNotNone(reason2)

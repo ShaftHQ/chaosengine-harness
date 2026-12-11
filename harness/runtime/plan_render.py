@@ -294,16 +294,37 @@ def _split_wide_token(token: str, limit: int) -> list[str]:
     cur: list[str] = []
     used = 0
     after_zwj = False
+    prev_cw = 0
     for ch in token:
         if ch == "\u200d":
             if cur:
                 cur.append(ch)
                 after_zwj = True
+                prev_cw = 0
+            continue
+        if ch == "\ufe0f":
+            if cur and prev_cw == 1 and not after_zwj:
+                if used + 1 > limit:
+                    base = cur.pop()
+                    while cur and cur[-1] == "\u200d":
+                        cur.pop()
+                    if cur:
+                        chunks.append("".join(cur))
+                    cur = [base, ch]
+                    used = 2
+                    prev_cw = 2
+                else:
+                    cur.append(ch)
+                    used += 1
+                    prev_cw = 2
+            elif cur:
+                cur.append(ch)
             continue
         cw = _char_width(ch)
         if after_zwj and cw > 0:
             cur.append(ch)
             after_zwj = False
+            prev_cw = cw
             continue
         if cw == 0:
             if cur:
@@ -317,9 +338,11 @@ def _split_wide_token(token: str, limit: int) -> list[str]:
                 chunks.append("".join(cur))
             cur = [ch]
             used = cw
+            prev_cw = cw
         else:
             cur.append(ch)
             used += cw
+            prev_cw = cw
     while cur and cur[-1] == "\u200d":
         cur.pop()
     if cur:

@@ -305,7 +305,7 @@ def plan(project: Path, *, windows: bool, current_mode: str, cache_file: Path,
     rows = _PlanRows()
     for tool in required(project, windows=windows):
         have = _probe_version(version_of, str(TOOLS[tool]["exe"]), rows.trace)
-        present = bool(have) or bool(shutil.which(str(TOOLS[tool]["exe"])))
+        present = bool(have) or bool(_safe_which(str(TOOLS[tool]["exe"])))
         latest = latest_of(tool, cache_file) if (present and current_mode == "install") else ()
         if present and (not latest or not have or have >= latest):
             action = "skip"  # Already present and current (or latest unknown): no download.
@@ -332,7 +332,7 @@ def provision(project: Path, *, env: dict[str, str] | None = None, runner=subpro
     rows = plan(project, windows=windows, current_mode=current, cache_file=cache,
                 version_of=version_of, latest_of=latest_of)
     have_winget = any(r["tool"] == "winget" and r["action"] == "skip" for r in rows)
-    have_brew = bool(shutil.which("brew"))
+    have_brew = bool(_safe_which("brew"))
     for row in rows:
         if row["action"] == "skip":
             continue
@@ -350,7 +350,7 @@ def provision(project: Path, *, env: dict[str, str] | None = None, runner=subpro
     if windows and not have_winget:
         # Chocolatey is the fallback package manager only when winget stayed unavailable.
         choco = {"tool": "choco", "installed": "", "latest": "", "action": "install"}
-        if shutil.which("choco"):
+        if _safe_which("choco"):
             choco.update(action="skip", installed="present")
         elif current == "install" and is_admin() and not offline:
             done = ce_ui.run_captured(  # nosec B603 - fixed argv, stdout and stderr captured.

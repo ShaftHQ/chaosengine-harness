@@ -35,7 +35,7 @@ _SECTION_ALIASES: dict[str, str] = {
 
 _LABEL_PATTERN = "|".join(sorted((re.escape(k) for k in _SECTION_ALIASES), key=len, reverse=True))
 _HEADING_OR_INLINE = re.compile(
-    rf"^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*\*|`)?"
+    rf"^[ \t]*(?:#{{1,6}}[ \t]+)?(?:[-*+][ \t]+)?(?:\*\*|`)?"
     rf"(?P<label>{_LABEL_PATTERN})"
     rf"(?:\*\*|`)?[ \t]*(?P<colon>:)?(?:\*\*)?[ \t]*(?P<rest>.*)$",
     re.IGNORECASE,
