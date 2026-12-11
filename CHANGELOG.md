@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 1.20261211.0 - 2026-12-11
+
+- Isolate `operation_boundary_pkg` and sibling helper module caches per resolved checkout path across `operation_boundary.py`, `operation_boundary_pkg/policy.py`, and `guard_parts/00.py` (`_overlay_one_push`), and resolve watcher preflight scripts against the pushed repo root.
+- Replace space-splitting `_PASSWORD` / shallow `_CODE_EXPR` matching in `delegation_cycle.py` with single-line balanced RHS extraction, type-annotation unwrapping, context/builtin-validated GitHub Actions / template expression parsing (`${{ ... }}`, `${ ... }`, `{{ ... }}`), and nested code-chain parsing so workflow expressions and nested calls pass while literal credentials remain blocked.
+
 ## 1.20261209.9 - 2026-12-09
 
 - Cohesive 10-issue mega release (#715, #720, #719, #718, #714, #716, #717, #710, #712, #711): reclaim `SIZE_CAP` test headroom via duplicate-stem consolidation and AST compaction; add `launch.py` user-scope Python 3.14 re-exec and user-scope `_stop_hook_daemon`; speed up `release-daily.yml` and `credits.py` with GraphQL/bulk batching; preserve pre-#528 `RETAIN_PATHS` and `-m` merge accounting in `prune_parent_repo_history.py`; isolate hermetic CLI discovery and `xdist` determinism; clarify PR-body guard `retrieve:` syntax and pre-validate `## Scope`; add `tool.py perspectives`, empirical `extract_voice_card.py` + `banned_words` preflight, 4 L2 playbooks, and privacy-gated `tool.py skill-sync`; add zero-PII `scan_cv.py` ATS scorecard, cross-OS `gpu_session_guard.py`, `tool.py git-consolidate-plan`, and SHA-256 `tool.py signoff-verify`; add CPU `portrait_rig.py`, Remotion Short `short_pipeline.py` with V07 WCAG auto-tuning, `atempo=1.0` `dub_and_caption.py`, `synth_bgm_sfx.py`, `blind_ab_pair.py`, `presenter_matte.py`, `c2pa_provenance.py`, and optional `--with-course-studio`.

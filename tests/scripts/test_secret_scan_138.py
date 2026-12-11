@@ -67,6 +67,56 @@ class SecretAssignmentTest(unittest.TestCase):
         result = self.rules.evaluate_secrets_text(source, kind="commit")
         self.assertNotIn("password-in-commit", result["hits"])
 
+    def test_github_actions_and_template_expressions_allow_contexts_and_block_literals(self):
+        safe_lines = (
+            "          token: ${{ secrets.BOT_TOKEN }}\n",
+            '          token: "Bearer ${{ secrets.GITHUB_TOKEN }}"\n',
+            "          token: ${{ format('Bearer {0}', secrets.API_TOKEN) }}\n",
+            "          token: ${{ github.event_name == 'pull_request' && secrets.A || secrets.B }}\n",
+            "token=${GITHUB_TOKEN:-}\n",
+            "password: {{ .Values.password }}\n",
+        )
+        for line in safe_lines:
+            result = self.rules.evaluate_secrets_text(line, kind="commit")
+            self.assertNotIn("password-in-commit", result["hits"], line)
+
+        bad_lines = (
+            "          token: ${{ 'real_secret' }}\n",
+            "          token: ${{ secrets.A || 'hunter2' }}\n",
+            "          token: ${{ hunter2 }}\n",
+            '          token: "${{ secrets.A }}leak"\n',
+            "token=${TOK:-hunter2}\n",
+        )
+        for line in bad_lines:
+            result = self.rules.evaluate_secrets_text(line, kind="commit")
+            self.assertIn("password-in-commit", result["hits"], line)
+
+    def test_nested_code_expressions_types_and_comparisons_without_hiding_real_secrets(self):
+        safe_lines = (
+            "            String token = stripQuotes(lines.get(index).strip());\n",
+            'token = os.environ.get("K", "").strip()\n',
+            "token = new TokenSupplier(cfg, logger);\n",
+            'token = (String) env.get("T");\n',
+            "token: str = getToken()\n",
+            'token = "";\n',
+            'if token == "hunter2":\n',
+            "token: str | None\n",
+        )
+        for line in safe_lines:
+            result = self.rules.evaluate_secrets_text(line, kind="commit")
+            self.assertNotIn("password-in-commit", result["hits"], line)
+
+        bad_lines = (
+            'password: str = "hunter2"\n',
+            'token = getToken(); password = "hunter2"\n',
+            'token = env.A || "hunter2"\n',
+            'token = ("hunter2")\n',
+            'password = "p@ssw0rd-value";\n',
+        )
+        for line in bad_lines:
+            result = self.rules.evaluate_secrets_text(line, kind="commit")
+            self.assertIn("password-in-commit", result["hits"], line)
+
 
 class RemovedCommitLineTest(unittest.TestCase):
     def test_add_then_delete_does_not_stay_red(self):

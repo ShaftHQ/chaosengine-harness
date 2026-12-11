@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
+import tempfile
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,3 +60,35 @@ def test_operation_boundary_is_split_across_package_modules() -> None:
     spec.loader.exec_module(module)
     for name in PUBLIC:
         assert callable(getattr(module, name)), name
+
+
+def test_operation_boundary_isolates_package_and_sibling_modules_across_checkouts() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        tmp = Path(temporary)
+        repos: list[Path] = []
+        mods = []
+        sentinel = object()
+        sys.modules["operation_boundary_pkg"] = sentinel  # type: ignore[assignment]
+        try:
+            for tag in ("repo_a", "repo_b"):
+                repo_rules = tmp / tag / "rules"
+                shutil.copytree(PACKAGE, repo_rules / "operation_boundary_pkg")
+                shutil.copy2(FACADE, repo_rules / "operation_boundary.py")
+                shutil.copy2(RULES / "delegation_cycle.py", repo_rules / "delegation_cycle.py")
+                shutil.copy2(RULES / "pdca_cap.py", repo_rules / "pdca_cap.py")
+                facade = repo_rules / "operation_boundary.py"
+                spec = importlib.util.spec_from_file_location(f"ce_ob_{tag}", facade)
+                assert spec is not None and spec.loader is not None
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                repos.append(repo_rules)
+                mods.append(mod)
+
+            assert sys.modules.get("operation_boundary_pkg") is sentinel
+            rules_a = Path(mods[0]._rules().__file__).resolve()
+            rules_b = Path(mods[1]._rules().__file__).resolve()
+            assert rules_a == (repos[0] / "delegation_cycle.py").resolve()
+            assert rules_b == (repos[1] / "delegation_cycle.py").resolve()
+            assert rules_a != rules_b
+        finally:
+            sys.modules.pop("operation_boundary_pkg", None)

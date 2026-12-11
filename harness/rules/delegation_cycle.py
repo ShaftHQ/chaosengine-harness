@@ -52,50 +52,498 @@ def _load_sibling(name: str):
 _SECRET = _LazyPattern(
     r"\b(?:ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{8,})\b"
 )
-_PASSWORD = _LazyPattern(r"\b(password|token)[ \t]*[:=][ \t]*(\S+)", re.I)
+_PASSWORD = _LazyPattern(
+    r"\b(password|token)[ \t]*(?P<op>:=|:(?!:)|=(?![=>]))[ \t]*(?=\S)",
+    re.I,
+)
 _PLACEHOLDER_VALUE = _LazyPattern(
-    r"^(?:#.*|//.*|\$(?:\{[^}]*\}|\w+)|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|['\"]+)$",
+    r"^(?:#.*|//.*|\$\w+|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|['\"]+)$",
     re.I,
 )
 _QUOTE_CLOSING = _LazyPattern(r"^['\"][)\]},;:\s]*$")
-_REGEX_CAPTURE = _LazyPattern(r"^\(.+\)$|^\(.+\):$|^\(.+\)'$")
-_CODE_EXPR = _LazyPattern(
-    r"^(?:"
-    r"[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*\[[^\]]*\]"
-    r"|[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)*\([^)]*\)"
-    r"|[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+"
-    r")$"
-)
+_REGEX_CAPTURE = _LazyPattern(r"^\([^'\"\n]+\)[:']?$")
 _BARE_NAME = _LazyPattern(r"^[A-Za-z_][\w]*$")
 _JWT = _LazyPattern(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
-
 
 # Bare identifiers are code. These words are literals even with no digit.
 _BARE_SECRET_WORDS = frozenset({"letmein", "supersecret"})
 
+_TYPE_EXPR = _LazyPattern(r"^[A-Za-z_][\w.\[\], |&?]*$")
+_AUTH_PREFIX = _LazyPattern(r"^(?:Bearer|Basic|token)[ \t]+", re.I)
+_GHA_CONTEXT_REF = _LazyPattern(
+    r"\b(?:secrets|github|steps|needs|inputs|env|vars|matrix|job|jobs|runner|strategy)\b"
+    r"(?:\s*\.\s*[A-Za-z_][\w-]*|\s*\[[^\]\n]+\])+"
+)
+_GHA_BUILTIN_CALL = _LazyPattern(
+    r"\b(?:fromJSON|toJSON|format|join|hashFiles|always|success|failure|cancelled)\s*\("
+)
+_GHA_FORMAT_TEMPLATE = _LazyPattern(
+    r"^(?:[\s:,-]|Bearer|Basic|token|\{\d+\})+$",
+    re.I,
+)
+_GHA_PREDICATE_BEFORE = _LazyPattern(r"\b(?:contains|startsWith|endsWith)\s*\([^()]*$")
+_CAST_PREFIX = _LazyPattern(r"^\([A-Za-z_][\w.<>\[\], ]*\)[ \t]*")
+_CODE_PREFIX_KW = _LazyPattern(r"^(?:new|await|return|yield|throw)[ \t]+")
+_SHELL_TEMPLATE_SIMPLE = _LazyPattern(r"^\s*[.\w][\w.-]*(?:\s*\.\s*[A-Za-z_][\w-]*|\s*\[[^\]\n]+\])*\s*$")
+_SHELL_TEMPLATE_DEFAULT = _LazyPattern(
+    r"^\s*([A-Za-z_.][\w.-]*)\s*(?::[-=?+]|[-=?+])\s*(.*)$",
+    re.S,
+)
+_GHA_ALLOWED_KEYWORDS = frozenset(
+    {"true", "false", "null", "and", "or", "not", "in", "fromjson", "tojson", "format", "join", "hashfiles", "always", "success", "failure", "cancelled"}
+)
 
-def _credential_looking(value: str) -> bool:
-    """A code expression is not a credential.
 
-    A bare name is a credential only when it contains a digit or is a known
-    literal word. Ordinary identifiers are not. Quoted text still is.
-    """
-    if _CODE_EXPR.match(value):
+def _extract_rhs(text: str, start: int) -> str:
+    """Extract one single-line assignment/value span stopping before statement or comment breaks."""
+    line_end = text.find("\n", start)
+    cr_end = text.find("\r", start)
+    if line_end == -1 or (cr_end != -1 and cr_end < line_end):
+        line_end = cr_end
+    if line_end == -1:
+        line_end = len(text)
+    tail = text[start:line_end]
+    quote = ""
+    escaped = False
+    depth = 0
+    stop = len(tail)
+    for idx, ch in enumerate(tail):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                stop = idx
+                break
+            depth -= 1
+        elif depth == 0:
+            if ch == ";":
+                stop = idx
+                break
+            if ch == "," and (
+                (idx > 0 and tail[idx - 1] in ("'", '"', ")", "]", "}"))
+                or idx + 1 == len(tail)
+                or tail[idx + 1].isspace()
+            ):
+                stop = idx
+                break
+            if (ch == "#" or tail.startswith("//", idx)) and (idx == 0 or tail[idx - 1].isspace()):
+                stop = idx
+                break
+    rhs = tail[:stop].rstrip()
+    if rhs.endswith("`") and rhs.count("`") % 2 == 1:
+        rhs = rhs[:-1].rstrip()
+    return rhs
+
+
+def _balanced_template_end(text: str, start: int, opener: str, closer: str) -> int | None:
+    """Return index right after matching *closer* starting at *opener*, or None if unclosed."""
+    if not text.startswith(opener, start):
+        return None
+    idx = start + len(opener)
+    quote = ""
+    escaped = False
+    depth = 1
+    while idx < len(text):
+        ch = text[idx]
+        if quote:
+            if quote == "'" and opener == "${{" and text.startswith("''", idx):
+                idx += 2
+                continue
+            if quote == '"' and escaped:
+                escaped = False
+            elif quote == '"' and ch == "\\":
+                escaped = True
+            elif quote == "'" and opener != "${{" and escaped:
+                escaped = False
+            elif quote == "'" and opener != "${{" and ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            idx += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            idx += 1
+            continue
+        if opener in ("${{", "{{") and text.startswith(opener, idx):
+            depth += 1
+            idx += len(opener)
+            continue
+        if opener == "${" and text.startswith("${", idx):
+            depth += 1
+            idx += 2
+            continue
+        if opener == "${" and ch == "{":
+            depth += 1
+            idx += 1
+            continue
+        if text.startswith(closer, idx):
+            depth -= 1
+            idx += len(closer)
+            if depth == 0:
+                return idx
+            continue
+        if opener == "${" and ch == "}":
+            depth -= 1
+            idx += 1
+            if depth == 0:
+                return idx
+            continue
+        idx += 1
+    return None
+
+
+def _split_gha_quotes(inner: str) -> tuple[list[str], list[tuple[int, int, str]]]:
+    """Separate non-quoted segments from quoted string literals inside `${{ ... }}`."""
+    code_parts: list[str] = []
+    quotes: list[tuple[int, int, str]] = []
+    last = 0
+    idx = 0
+    while idx < len(inner):
+        ch = inner[idx]
+        if ch not in ("'", '"'):
+            idx += 1
+            continue
+        code_parts.append(inner[last:idx])
+        q_start = idx
+        idx += 1
+        buf: list[str] = []
+        escaped = False
+        closed = False
+        while idx < len(inner):
+            cur = inner[idx]
+            if ch == "'":
+                if inner.startswith("''", idx):
+                    buf.append("'")
+                    idx += 2
+                    continue
+                if cur == "'":
+                    idx += 1
+                    closed = True
+                    break
+            else:
+                if escaped:
+                    buf.append(cur)
+                    escaped = False
+                    idx += 1
+                    continue
+                if cur == "\\":
+                    escaped = True
+                    idx += 1
+                    continue
+                if cur == '"':
+                    idx += 1
+                    closed = True
+                    break
+            buf.append(cur)
+            idx += 1
+        if not closed:
+            return [], [(q_start, len(inner), inner[q_start:])]
+        quotes.append((q_start, idx, "".join(buf)))
+        last = idx
+    code_parts.append(inner[last:])
+    return code_parts, quotes
+
+
+def _is_safe_gha_expr(inner: str) -> bool:
+    """Validate `${{ ... }}` contains a context/builtin and no bare secret literals."""
+    code_parts, quotes = _split_gha_quotes(inner)
+    if not code_parts and quotes:
         return False
-    if _BARE_NAME.match(value):
-        if any(char.isdigit() for char in value):
-            return True
-        return value.casefold() in _BARE_SECRET_WORDS
+    code_joined = " ".join(code_parts)
+    if not (_GHA_CONTEXT_REF.search(code_joined) or _GHA_BUILTIN_CALL.search(code_joined)):
+        return False
+    for q_start, q_end, body in quotes:
+        if body == "":
+            continue
+        before = inner[:q_start].rstrip()
+        after = inner[q_end:].lstrip()
+        if before.endswith(("==", "!=")) or after.startswith(("==", "!=")):
+            continue
+        if _GHA_PREDICATE_BEFORE.search(before):
+            continue
+        if _GHA_FORMAT_TEMPLATE.match(body) and re.search(r"\bformat\s*\([^()]*$", before, re.I):
+            continue
+        return False
+    cleaned = _GHA_CONTEXT_REF.sub(" ", code_joined)
+    cleaned = re.sub(r"\[[^\]]*\]", " ", cleaned)
+    for token in re.findall(r"[A-Za-z0-9_]+", cleaned):
+        if token.casefold() in _GHA_ALLOWED_KEYWORDS:
+            continue
+        if token.isdigit() or any(ch.isdigit() for ch in token) or token.casefold() in _BARE_SECRET_WORDS:
+            return False
     return True
 
 
-def _password_hit(text: str) -> bool:
-    """True for a credential assignment. Expressions, placeholders, and the next line are not."""
-    for match in _PASSWORD.finditer(text or ""):
-        value = match.group(2)
-        if _PLACEHOLDER_VALUE.match(value) or not _credential_looking(value):
+def _is_safe_template_expr(value: str) -> bool:
+    """True when value (or a single quoted wrapper) is solely a safe template expression."""
+    candidate = value.strip()
+    if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in ("'", '"'):
+        inner_wrapped = candidate[1:-1].strip()
+        stripped = _AUTH_PREFIX.sub("", inner_wrapped, count=1).strip()
+        if not stripped.startswith(("${{", "${", "{{")):
+            return False
+        candidate = stripped
+    else:
+        candidate = _AUTH_PREFIX.sub("", candidate, count=1).strip()
+
+    for opener, closer in (("${{", "}}"), ("${", "}"), ("{{", "}}")):
+        if not candidate.startswith(opener):
             continue
-        if _QUOTE_CLOSING.match(value) or _REGEX_CAPTURE.match(value):
+        end = _balanced_template_end(candidate, 0, opener, closer)
+        if end != len(candidate):
+            return False
+        inner = candidate[len(opener) : end - len(closer)].strip()
+        if opener == "${{":
+            return _is_safe_gha_expr(inner)
+        default_match = _SHELL_TEMPLATE_DEFAULT.match(inner)
+        if default_match:
+            var_name, default_rhs = default_match.group(1), default_match.group(2).strip()
+            if not _SHELL_TEMPLATE_SIMPLE.match(var_name):
+                return False
+            if var_name.isdigit() or var_name.casefold() in _BARE_SECRET_WORDS:
+                return False
+            return default_rhs == "" or _is_safe_value(default_rhs, "=")
+        if not _SHELL_TEMPLATE_SIMPLE.match(inner):
+            return False
+        if inner.isdigit() or inner.casefold() in _BARE_SECRET_WORDS:
+            return False
+        if _BARE_NAME.match(inner) and any(ch.isdigit() for ch in inner):
+            return False
+        return True
+    return False
+
+
+def _balanced_delim_end(expr: str, start: int, open_ch: str, close_ch: str) -> int | None:
+    """Match *open_ch*..*close_ch* respecting quotes starting at *start*."""
+    if start >= len(expr) or expr[start] != open_ch:
+        return None
+    idx = start + 1
+    depth = 1
+    quote = ""
+    escaped = False
+    while idx < len(expr):
+        ch = expr[idx]
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            idx += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return idx + 1
+        idx += 1
+    return None
+
+
+def _is_code_chain(expr: str) -> bool:
+    """True for nested/chained calls, member accesses, or index expressions."""
+    candidate = expr.strip()
+    if not candidate:
+        return False
+    idx = 0
+    if candidate.startswith(('"".', "''.")):
+        idx = 2
+    else:
+        match = re.match(r"[A-Za-z_][\w]*", candidate)
+        if not match:
+            return False
+        idx = match.end()
+    steps = 0
+    while idx < len(candidate):
+        rest = candidate[idx:]
+        stripped = rest.lstrip()
+        idx += len(rest) - len(stripped)
+        if idx >= len(candidate):
+            break
+        if candidate[idx] == "(":
+            end = _balanced_delim_end(candidate, idx, "(", ")")
+            if end is None:
+                return False
+            idx = end
+            steps += 1
+            continue
+        if candidate[idx] == "[":
+            end = _balanced_delim_end(candidate, idx, "[", "]")
+            if end is None:
+                return False
+            idx = end
+            steps += 1
+            continue
+        sep = 2 if candidate.startswith(("?.", "::"), idx) else (1 if candidate[idx] == "." else 0)
+        if sep:
+            idx += sep
+            while idx < len(candidate) and candidate[idx].isspace():
+                idx += 1
+            if idx < len(candidate) and candidate[idx] == "<":
+                gen_end = _balanced_delim_end(candidate, idx, "<", ">")
+                if gen_end is None:
+                    return False
+                idx = gen_end
+            member = re.match(r"[A-Za-z_][\w]*", candidate[idx:])
+            if not member:
+                return False
+            idx += member.end()
+            steps += 1
+            continue
+        return False
+    return steps > 0
+
+
+def _split_top_level(expr: str, allow_pipe: bool) -> list[str] | None:
+    """Split top-level `||`, `??`, `? :`, ` or `, or type `|` outside quotes/brackets."""
+    parts: list[str] = []
+    start = 0
+    idx = 0
+    depth = 0
+    quote = ""
+    escaped = False
+    found_ternary = False
+    while idx < len(expr):
+        ch = expr[idx]
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            idx += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            idx += 1
+            continue
+        if ch in "([{":
+            depth += 1
+            idx += 1
+            continue
+        if ch in ")]}":
+            depth = max(0, depth - 1)
+            idx += 1
+            continue
+        if depth == 0:
+            if expr.startswith(("||", "??"), idx):
+                parts.append(expr[start:idx].strip())
+                idx += 2
+                start = idx
+                continue
+            if allow_pipe and ch == "|" and not expr.startswith("||", idx):
+                parts.append(expr[start:idx].strip())
+                idx += 1
+                start = idx
+                continue
+            if ch == "?":
+                found_ternary = True
+                parts.append(expr[start:idx].strip())
+                idx += 1
+                start = idx
+                continue
+            if found_ternary and ch == ":":
+                parts.append(expr[start:idx].strip())
+                idx += 1
+                start = idx
+                found_ternary = False
+                continue
+            if expr[idx:].startswith(" or ") and idx > start:
+                parts.append(expr[start:idx].strip())
+                idx += 4
+                start = idx
+                continue
+        idx += 1
+    if not parts:
+        return None
+    parts.append(expr[start:].strip())
+    return parts
+
+
+def _split_type_annotation(op: str, rhs: str) -> str:
+    """Unwrap `name: Type = value` to `value` when `Type` is a type annotation."""
+    if op != ":":
+        return rhs
+    quote = ""
+    escaped = False
+    depth = 0
+    for idx, ch in enumerate(rhs):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == "=":
+            prev_ch = rhs[idx - 1] if idx > 0 else ""
+            next_ch = rhs[idx + 1] if idx + 1 < len(rhs) else ""
+            if prev_ch not in ("=", "!", "<", ">", ":") and next_ch not in ("=", ">"):
+                lhs = rhs[:idx].strip()
+                if _TYPE_EXPR.match(lhs):
+                    return rhs[idx + 1 :].strip()
+                return rhs
+    return rhs
+
+
+def _is_safe_value(value: str, op: str = "=") -> bool:
+    """True when an extracted RHS is a placeholder, template, type, or code expression."""
+    candidate = _split_type_annotation(op, value).strip()
+    if not candidate:
+        return True
+    if _PLACEHOLDER_VALUE.match(candidate) or _QUOTE_CLOSING.match(candidate) or _REGEX_CAPTURE.match(candidate):
+        return True
+    if _is_safe_template_expr(candidate):
+        return True
+    branches = _split_top_level(candidate, allow_pipe=(op == ":"))
+    if branches is not None and len(branches) >= 2:
+        return all(branch and _is_safe_value(branch, "=") for branch in branches)
+    unwrapped = _CODE_PREFIX_KW.sub("", candidate).strip()
+    unwrapped = _CAST_PREFIX.sub("", unwrapped).strip()
+    if unwrapped != candidate and unwrapped:
+        return _is_safe_value(unwrapped, "=")
+    if _is_code_chain(candidate):
+        return True
+    if _BARE_NAME.match(candidate):
+        return not any(char.isdigit() for char in candidate) and candidate.casefold() not in _BARE_SECRET_WORDS
+    return False
+
+
+def _credential_looking(value: str) -> bool:
+    """Backward-compatible wrapper: True when *value* is not a safe code/placeholder value."""
+    return not _is_safe_value(value, "=")
+
+
+def _password_hit(text: str) -> bool:
+    """True for a credential assignment. Expressions, templates, and the next line are not."""
+    source = text or ""
+    for match in _PASSWORD.finditer(source):
+        op = match.group("op")
+        rhs = _extract_rhs(source, match.end())
+        if not rhs or _is_safe_value(rhs, op):
             continue
         return True
     return False

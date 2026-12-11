@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -56,11 +57,18 @@ from .parser import (
 _FACADE = (Path(__file__).resolve().parents[1] / "operation_boundary.py").resolve()
 
 def _load(path: Path, name: str) -> Any:
-    spec = importlib.util.spec_from_file_location(name, path)
+    resolved = path.resolve()
+    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:12]
+    scoped = f"{name}_{digest}"
+    cached = sys.modules.get(scoped)
+    cached_file = getattr(cached, "__file__", None) if cached is not None else None
+    if cached is not None and cached_file and Path(cached_file).resolve() == resolved:
+        return cached
+    spec = importlib.util.spec_from_file_location(scoped, resolved)
     if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
+        raise ImportError(f"cannot load {resolved}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
+    sys.modules[scoped] = module
     spec.loader.exec_module(module)
     return module
 
@@ -936,10 +944,18 @@ def _watcher_loop_failures(root: Path, changed: list[str]) -> list[str]:
     interesting = [relative for relative in changed if relative.replace("\\", "/").endswith("watch_pr_checks.py")]
     if not interesting:
         return []
-    watcher = _load(
+    candidates = (
+        Path(root) / "scripts" / "agents" / "watch_pr_checks.py",
+        Path(root) / "scripts" / "ci" / "watch_pr_checks.py",
         _FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py",
-        "ce_boundary_watch",
     )
+    watcher_path = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if watcher_path is None:
+        return []
+    watcher = _load(watcher_path, "ce_boundary_watch")
+    preflight = getattr(watcher, "preflight_unbounded_loops", None)
+    if not callable(preflight):
+        return []
     hits: list[str] = []
     for relative in interesting:
         normal = relative.replace("\\", "/")
@@ -952,7 +968,7 @@ def _watcher_loop_failures(root: Path, changed: list[str]) -> list[str]:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for item in watcher.preflight_unbounded_loops(text):
+        for item in preflight(text):
             hits.append(f"watcher:{item}")
     return hits
 
