@@ -27,11 +27,21 @@ if _PKG not in sys.modules:
     _MODULE = importlib.util.module_from_spec(_SPEC)
     _MODULE.__path__ = [str(_PKG_DIR)]
     sys.modules[_PKG] = _MODULE
-    _SPEC.loader.exec_module(_MODULE)
+    try:
+        _SPEC.loader.exec_module(_MODULE)
+    except Exception:
+        sys.modules.pop(_PKG, None)
+        raise
     del _INIT, _SPEC, _MODULE
 
-_PARSER = importlib.import_module(f"{_PKG}.parser")
-_POLICY = importlib.import_module(f"{_PKG}.policy")
+try:
+    _PARSER = importlib.import_module(f"{_PKG}.parser")
+    _POLICY = importlib.import_module(f"{_PKG}.policy")
+except Exception:
+    for _KEY in list(sys.modules):
+        if _KEY == _PKG or _KEY.startswith(f"{_PKG}."):
+            sys.modules.pop(_KEY, None)
+    raise
 del _PKG_DIR, _PKG_TAG, _PKG
 
 _FORCE = _PARSER._FORCE
