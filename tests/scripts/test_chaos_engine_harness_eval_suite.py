@@ -220,6 +220,93 @@ class HarnessEvalSuiteTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertEqual(0.0, report["pass_at_k"])
 
+    def test_worker_env_strips_ambient_vars_and_isolates_tmpdir(self):
+        import os
+
+        probe_code = (
+            "import json, os, tempfile; "
+            "print(json.dumps({"
+            "'ag': os.environ.get('ANTIGRAVITY_CONVERSATION_ID'), "
+            "'ag2': os.environ.get('ANTIGRAVITY_AGENT'), "
+            "'graph': os.environ.get('CHAOS_ENGINE_GRAPHIFY_OUT'), "
+            "'palace': os.environ.get('CHAOS_ENGINE_MEMPALACE'), "
+            "'tmux': os.environ.get('TMUX'), "
+            "'pane': os.environ.get('TMUX_PANE'), "
+            "'tmpdir': os.environ.get('TMPDIR'), "
+            "'tempdir': tempfile.gettempdir()"
+            "}))"
+        )
+        dirty = {
+            "ANTIGRAVITY_CONVERSATION_ID": "conv-794",
+            "ANTIGRAVITY_AGENT": "1",
+            "CHAOS_ENGINE_GRAPHIFY_OUT": "/tmp/dirty-graph",
+            "CHAOS_ENGINE_MEMPALACE": "/tmp/dirty-palace",
+            "CHAOS_ENGINE_SESSION_ID": "sess-794",
+            "CODEX_THREAD_ID": "codex-794",
+            "OPENCODE_SESSION_ID": "opencode-794",
+            "TMUX": "/tmp/tmux-1000/default,1,0",
+            "TMUX_PANE": "%794",
+            "TMPDIR": "/tmp",
+        }
+        with unittest.mock.patch.dict(os.environ, dirty, clear=False):
+            ok1, out1 = _run_command([sys.executable, "-c", probe_code], root=ROOT, timeout=30)
+            ok2, out2 = _run_command([sys.executable, "-c", probe_code], root=ROOT, timeout=30)
+        self.assertTrue(ok1, msg=out1)
+        self.assertTrue(ok2, msg=out2)
+        data1 = json.loads(out1)
+        data2 = json.loads(out2)
+        for data in (data1, data2):
+            self.assertIsNone(data["ag"])
+            self.assertIsNone(data["ag2"])
+            self.assertIsNone(data["graph"])
+            self.assertIsNone(data["palace"])
+            self.assertIsNone(data["tmux"])
+            self.assertIsNone(data["pane"])
+            self.assertNotEqual("/tmp", data["tmpdir"])
+            self.assertEqual(data["tmpdir"], data["tempdir"])
+        self.assertNotEqual(data1["tmpdir"], data2["tmpdir"])
+
+    def test_fast_temp_noexec_fallback_and_forced_worker_env_isolation(self):
+        import os
+        import tempfile
+        import types
+        from tests.support.fast_harness import fast_temp_base, isolated_worker_env, select_fast_temp_and_pycache
+
+        noexec_flag = getattr(os, "ST_NOEXEC", 8)
+        fake_stat = types.SimpleNamespace(f_flag=noexec_flag)
+        with tempfile.TemporaryDirectory() as td:
+            temp_root = Path(td)
+            dirty_parent = {
+                "PATH": os.environ.get("PATH", "/usr/bin"),
+                "CHAOS_ENGINE_STORE_REFRESH": "1",
+                "CHAOS_ENGINE_PROTECTED_GROK_HOME": "/tmp/parent-grok",
+                "CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG": "/tmp/parent.log",
+                "CHAOS_ENGINE_CONFIG_HOME": "/tmp/host-cfg",
+                "CHAOS_ENGINE_STATE_DIR": "/tmp/host-state",
+                "XDG_STATE_HOME": "/tmp/host-xdg",
+            }
+            worker_env = isolated_worker_env(dirty_parent, temp_root=temp_root, grok_home=temp_root / "gh")
+            self.assertEqual("0", worker_env["CHAOS_ENGINE_STORE_REFRESH"])
+            self.assertEqual(str(temp_root / "gh"), worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME"])
+            self.assertEqual(str(temp_root / "grok-home.tripwire.log"), worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"])
+            for stripped in ("CHAOS_ENGINE_CONFIG_HOME", "CHAOS_ENGINE_STATE_DIR", "XDG_STATE_HOME"):
+                self.assertNotIn(stripped, worker_env)
+
+            with (
+                unittest.mock.patch.object(os, "ST_NOEXEC", noexec_flag, create=True),
+                unittest.mock.patch("os.statvfs", return_value=fake_stat),
+                unittest.mock.patch.dict(os.environ, {"TMPDIR": "/dev/shm/ce-pytest-1", "TEMP": "/dev/shm/ce-pytest-1", "TMP": "/dev/shm/ce-pytest-1"}),
+            ):
+                prev = tempfile.tempdir
+                tempfile.tempdir = "/dev/shm/ce-pytest-1"
+                try:
+                    env_sel = select_fast_temp_and_pycache(create=False)
+                    base_sel = fast_temp_base(create=False)
+                finally:
+                    tempfile.tempdir = prev
+                self.assertFalse(env_sel["TMPDIR"].startswith("/dev/shm"))
+                self.assertFalse(base_sel.startswith("/dev/shm"))
+
 
 if __name__ == "__main__":
     unittest.main()

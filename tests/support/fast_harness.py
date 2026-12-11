@@ -11,18 +11,45 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping, MutableMapping
 from pathlib import Path
 
 
-def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
+def _shm_is_executable(shm: Path) -> bool:
+    if os.name == "nt" or not (shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)):
+        return False
+    noexec = getattr(os, "ST_NOEXEC", 0)
+    if noexec and hasattr(os, "statvfs"):
+        try:
+            if os.statvfs(shm).f_flag & noexec:
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _non_shm_tempdir() -> Path:
+    raw = Path(tempfile.gettempdir())
+    if os.name != "nt" and (raw == Path("/dev/shm") or str(raw).startswith("/dev/shm/")) and not _shm_is_executable(Path("/dev/shm")):
+        tmp = Path("/tmp")
+        if tmp.is_dir() and os.access(tmp, os.W_OK | os.X_OK):
+            return tmp
+    return raw
+
+
+def select_fast_temp_and_pycache(
+    min_free_bytes: int = 2 * 1024 * 1024 * 1024,
+    *,
+    create: bool = True,
+) -> dict[str, str]:
     """Use /dev/shm tmpfs when >= 2 GiB free (else system temp) for TMPDIR and PYTHONPYCACHEPREFIX.
 
     Eliminates the -B exec_module penalty on large modules while keeping
     scripts/ci/check_repo_hygiene.py banned_tracked == 0 inside the repo checkout.
     """
-    base = Path(tempfile.gettempdir())
+    base = _non_shm_tempdir()
     shm = Path("/dev/shm")
-    if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+    if _shm_is_executable(shm):
         try:
             if shutil.disk_usage(shm).free >= min_free_bytes:
                 base = shm
@@ -31,7 +58,8 @@ def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -
     uid_tag = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
     tmp_root = base / f"ce-pytest-{uid_tag}"
     pyc_root = base / f"ce-pyc-{uid_tag}"
-    tmp_root.mkdir(parents=True, exist_ok=True)
+    if create:
+        tmp_root.mkdir(parents=True, exist_ok=True)
     pyc_root.mkdir(parents=True, exist_ok=True)
     return {
         "TMPDIR": str(tmp_root),
@@ -212,3 +240,129 @@ def shared_overlay_root(origin: Path, session_id: str) -> Path:
     digest = hashlib.sha256(str(origin.resolve()).encode("utf-8")).hexdigest()[:10]
     safe_id = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in session_id)[:48]
     return Path(tempfile.gettempdir()) / f"ce-shared-overlay-{safe_id}-{digest}"
+
+
+AMBIENT_ISOLATION_EXACT = frozenset({
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "CHAOS_ENGINE_CACHE_DIR",
+    "CHAOS_ENGINE_CONFIG_HOME",
+    "CHAOS_ENGINE_GRAPHIFY_OUT",
+    "CHAOS_ENGINE_HOOK_EVENT",
+    "CHAOS_ENGINE_HOOK_LAYER",
+    "CHAOS_ENGINE_HOOK_PAYLOAD",
+    "CHAOS_ENGINE_HOOK_SOURCE",
+    "CHAOS_ENGINE_HOST",
+    "CHAOS_ENGINE_MEMPALACE",
+    "CHAOS_ENGINE_MEMPALACE_BACKEND",
+    "CHAOS_ENGINE_MEMORY",
+    "CHAOS_ENGINE_PLAN_AUTO_PANE",
+    "CHAOS_ENGINE_PLAN_MUX",
+    "CHAOS_ENGINE_PLAN_PANE_MODE",
+    "CHAOS_ENGINE_PLAN_TASK",
+    "CHAOS_ENGINE_PLAN_TERMINAL_KEY",
+    "CHAOS_ENGINE_PROJECT_DIR",
+    "CHAOS_ENGINE_RUN_RECEIPT",
+    "CHAOS_ENGINE_SCOPE",
+    "CHAOS_ENGINE_SESSION_ID",
+    "CHAOS_ENGINE_SESSION_WORKTREE",
+    "CHAOS_ENGINE_STATE_DIR",
+    "CHAOS_ENGINE_STICKY_CHECKLIST",
+    "CHAOS_ENGINE_STORE_REGISTRY",
+    "CHAOS_ENGINE_TASKS_DIR",
+    "CHAOS_ENGINE_TOOL_PY",
+    "CHAOS_ENGINE_USER_DIR",
+    "CHAOS_ENGINE_USER_HOME",
+    "CHAOS_ENGINE_USER_OVERLAY",
+    "CHAOS_ENGINE_USER_PAYLOAD",
+    "CHAOS_SESSION_WORKTREE",
+    "SHAFT_GRAPHIFY_OUT",
+    "SHAFT_MEMPALACE",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "CODEX_THREAD_ID",
+    "CODEX_HOME",
+    "OPENCODE_SESSION_ID",
+    "OPENCODE_PID",
+    "GROK_SESSION_ID",
+    "GROK_HOOK_EVENT",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_PLUGIN_ROOT",
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_SESSION_ID",
+    "COPILOT_HOME",
+    "CURSOR_AGENT",
+    "CURSOR_CONVERSATION_ID",
+    "CURSOR_REQUEST_ID",
+    "GEMINI_HOME",
+    "GEMINI_PROJECT_DIR",
+    "TMUX",
+    "TMUX_PANE",
+    "ZELLIJ",
+    "ZELLIJ_PANE_ID",
+    "ZELLIJ_SESSION_NAME",
+    "KITTY_WINDOW_ID",
+    "WEZTERM_PANE",
+    "WT_SESSION",
+    "ITERM_SESSION_ID",
+    "TERM_SESSION_ID",
+    "KONSOLE_DBUS_SESSION",
+    "KONSOLE_DBUS_SERVICE",
+    "TILIX_ID",
+})
+AMBIENT_ISOLATION_PREFIXES = ("ANTIGRAVITY_",)
+
+
+def is_ambient_isolated_env_key(name: str) -> bool:
+    """True for ambient host/session/mux/store overrides stripped for CI parity (#794)."""
+    return name in AMBIENT_ISOLATION_EXACT or name.startswith(AMBIENT_ISOLATION_PREFIXES)
+
+
+def strip_ambient_harness_env(environ: MutableMapping[str, str]) -> list[str]:
+    """Remove ambient host/session/mux/store env vars from *environ* in place."""
+    removed = sorted(key for key in list(environ) if is_ambient_isolated_env_key(key))
+    for key in removed:
+        environ.pop(key, None)
+    return removed
+
+
+def fast_temp_base(*, create: bool = True) -> str:
+    """Return a fast executable base temp dir (``/dev/shm/ce-pytest-<uid>`` when viable)."""
+    fast_env = select_fast_temp_and_pycache(create=create)
+    base_tmp = fast_env["TMPDIR"]
+    if (
+        os.name != "nt"
+        and base_tmp.startswith("/dev/shm/")
+        and not _shm_is_executable(Path("/dev/shm"))
+    ):
+        return str(_non_shm_tempdir())
+    return base_tmp
+
+
+def isolated_worker_env(
+    environ: Mapping[str, str],
+    *,
+    temp_root: Path,
+    grok_home: Path | None = None,
+) -> dict[str, str]:
+    """Build a CI-parity worker env with ambient overrides stripped and temp isolated (#794)."""
+    worker_env = dict(environ)
+    strip_ambient_harness_env(worker_env)
+    fast_env = select_fast_temp_and_pycache(create=False)
+    worker_env["CHAOS_ENGINE_STORE_REFRESH"] = "0"
+    worker_env["PYTHONPYCACHEPREFIX"] = fast_env["PYTHONPYCACHEPREFIX"]
+    worker_env.pop("PYTHONDONTWRITEBYTECODE", None)
+    temp_dir = str(temp_root)
+    worker_env["TMPDIR"] = temp_dir
+    worker_env["TEMP"] = temp_dir
+    worker_env["TMP"] = temp_dir
+    if grok_home is not None:
+        grok_home.mkdir(parents=True, exist_ok=True)
+        worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME"] = str(grok_home)
+        worker_env["GROK_HOME"] = str(grok_home)
+        worker_env["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"] = str(
+            temp_root / "grok-home.tripwire.log"
+        )
+    return worker_env

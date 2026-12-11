@@ -125,13 +125,33 @@ def _snapshot_has_confirmed_reclaim(snapshot: Mapping) -> bool:
     )
 
 
-def _gh_json(args: list[str]) -> tuple[object | None, str]:
+def _accepts_kwarg(fn: object, name: str) -> bool:
+    import inspect
+
+    try:
+        sig = inspect.signature(fn)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD or p.name == name
+        for p in sig.parameters.values()
+    )
+
+
+def _call_gh_json(args: list[str], cwd: Path | None = None) -> tuple[object | None, str]:
+    if cwd is not None and _accepts_kwarg(_gh_json, "cwd"):
+        return _gh_json(args, cwd=cwd)
+    return _gh_json(args)
+
+
+def _gh_json(args: list[str], cwd: Path | None = None) -> tuple[object | None, str]:
     gh = _which("gh")
     if not gh:
         return None, "gh is missing."
     try:
         completed = subprocess.run(  # nosec B603 - absolute gh from which, fixed argv.
             [gh, *args],
+            cwd=str(cwd) if cwd is not None else None,
             capture_output=True,
             text=True,
             timeout=_OPEN_PR_GH_TIMEOUT_SECONDS,
@@ -222,7 +242,9 @@ def _file_paths(value: object) -> list[str]:
     return paths
 
 
-def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> tuple[list | None, str]:
+def _marked_required_checks(
+    owner: str, name: str, number: str, pr_id: str, *, cwd: Path | None = None
+) -> tuple[list | None, str]:
     """Return checks with ``isRequired`` set, or ``(None, "")`` when the query cannot be read.
 
     A rollup that does not fit in one page is an error. A failed query falls
@@ -240,7 +262,7 @@ def _marked_required_checks(owner: str, name: str, number: str, pr_id: str) -> t
         "} } } } } } } } }"
         % (owner, name, int(number), pr_id, pr_id)
     )
-    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
     if graph_error or not isinstance(graph, dict) or graph.get("errors"):
         return None, ""
     try:
@@ -263,6 +285,8 @@ def _paginate_pr_files(
     number: str,
     initial_files: list[str],
     end_cursor: object,
+    *,
+    cwd: Path | None = None,
 ) -> tuple[list[str], bool]:
     """Fetch remaining PR file pages until ``hasNextPage`` is false (fail-closed on gap)."""
     collected = list(initial_files)
@@ -275,7 +299,7 @@ def _paginate_pr_files(
             "{ files(first: 100, after: \"%s\") { pageInfo { hasNextPage endCursor } nodes { path } } } } }"
             % (owner, name, int(number), cursor)
         )
-        graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+        graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
         if graph_error or not isinstance(graph, dict) or graph.get("errors"):
             return collected, False
         try:
@@ -298,7 +322,11 @@ def _paginate_pr_files(
 
 
 def live_merge_probe(
-    target: str, *, repo: str | None = None, has_strategy_flag: bool | None = None
+    target: str,
+    *,
+    repo: str | None = None,
+    has_strategy_flag: bool | None = None,
+    cwd: Path | None = None,
 ) -> dict:
     """Read check rollup, complete PR files, and unresolved review threads. Fail closed on any gap."""
     view = [
@@ -309,8 +337,10 @@ def live_merge_probe(
         view.extend(["--repo", repo])
     if target:
         view.insert(2, target)
-    payload, error = _gh_json(view)
+    payload, error = _call_gh_json(view, cwd=cwd)
     if error:
+        if error == "gh could not read the pull request." and not repo:
+            return {"error": "gh could not read the pull request (pass -R owner/repo or cd into the target repo)."}
         return {"error": error}
     if not isinstance(payload, dict):
         return {"error": "gh could not read the pull request."}
@@ -329,7 +359,7 @@ def live_merge_probe(
 
         encoded_base = urllib.parse.quote(base_ref, safe="")
         rules_path = "repos/%s/%s/rules/branches/%s" % (owner, name, encoded_base)
-        rules, rules_error = _gh_json(["api", rules_path])
+        rules, rules_error = _call_gh_json(["api", rules_path], cwd=cwd)
         if not rules_error and isinstance(rules, list):
             base_has_merge_queue = any(
                 isinstance(rule, Mapping) and rule.get("type") == "merge_queue"
@@ -341,7 +371,7 @@ def live_merge_probe(
         "reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } } } } }"
         % (owner, name, int(number))
     )
-    graph, graph_error = _gh_json(["api", "graphql", "-f", "query=" + query])
+    graph, graph_error = _call_gh_json(["api", "graphql", "-f", "query=" + query], cwd=cwd)
     if graph_error:
         return {"error": graph_error}
     if not isinstance(graph, dict) or graph.get("errors"):
@@ -362,7 +392,7 @@ def live_merge_probe(
             file_page = connection.get("pageInfo")
             if isinstance(file_page, dict) and file_page.get("hasNextPage") is True:
                 graphql_files, files_complete = _paginate_pr_files(
-                    owner, name, number, graphql_files, file_page.get("endCursor")
+                    owner, name, number, graphql_files, file_page.get("endCursor"), cwd=cwd
                 )
             elif isinstance(file_page, dict) and file_page.get("hasNextPage") is False:
                 files_complete = True
@@ -377,7 +407,7 @@ def live_merge_probe(
     checks = payload.get("statusCheckRollup")
     if not isinstance(checks, list):
         checks = []
-    marked, mark_error = _marked_required_checks(owner, name, number, str(payload.get("id") or ""))
+    marked, mark_error = _marked_required_checks(owner, name, number, str(payload.get("id") or ""), cwd=cwd)
     if mark_error:
         return {"error": mark_error}
     if marked is not None:
@@ -395,7 +425,7 @@ def live_merge_probe(
                 m = re.search(r"/job/(\d+)\b", str(check.get("detailsUrl") or ""))
                 job_id = int(m.group(1)) if m else 0
             if isinstance(job_id, int) and not isinstance(job_id, bool) and job_id > 0:
-                job_payload, job_err = _gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"])
+                job_payload, job_err = _call_gh_json(["api", f"repos/{owner}/{name}/actions/jobs/{job_id}"], cwd=cwd)
                 if not job_err and isinstance(job_payload, Mapping):
                     if isinstance(job_payload.get("steps"), list):
                         check["steps"] = list(job_payload["steps"])
@@ -409,7 +439,7 @@ def live_merge_probe(
         combined_files = view_files
         if view_files:
             files_complete = len(view_files) < 100
-    return {
+    snapshot = {
         "number": int(number),
         "url": str(payload.get("url") or "").strip(),
         "checks": checks,
@@ -423,62 +453,591 @@ def live_merge_probe(
         "files": combined_files,
         "filesComplete": files_complete,
     }
+    if cwd is not None:
+        snapshot["stateDir"] = str(Path(cwd) / ".chaos-engine-state")
+    return snapshot
 
 
-def _merge_command_statements(command: str) -> list[str]:
-    """Split on ``&&``, ``||``, ``;``, and newlines that are outside quotes.
+def _trailing_backslashes(chars: list[str]) -> int:
+    count = 0
+    while count < len(chars) and chars[-1 - count] == "\\":
+        count += 1
+    return count
 
-    A separator inside ``--body`` must stay one merge statement. A quote-blind
-    split turns that statement into fragments ``shell_tokens`` cannot read, and
-    the gate then allows the merge.
 
-    An odd run of unquoted backslashes before a newline is a continuation:
-    drop that one backslash and do not split. An even run is a real separator.
-    A newline inside quotes stays in that statement.
-    """
-    parts: list[str] = []
+def _merge_command_segments(command: str) -> list[tuple[str, str]]:
+    """Split on ``&&``, ``||``, ``;``, ``|``, ``&``, and newlines outside quotes."""
+    parts: list[tuple[str, str]] = []
     buf: list[str] = []
+    sep_before = ""
     quote = ""
     index = 0
     while index < len(command):
         char = command[index]
         if quote:
+            slashes = _trailing_backslashes(buf) if quote == '"' else 0
             buf.append(char)
-            if char == quote and command[index - 1] != "\\":
+            if char == quote and (quote == "'" or slashes % 2 == 0):
                 quote = ""
             index += 1
             continue
-        if char in {"'", '"'}:
+        if char in {"'", '"'} and _trailing_backslashes(buf) % 2 == 0:
             quote = char
             buf.append(char)
             index += 1
             continue
+        if char == "#" and (not buf or buf[-1].isspace() or buf[-1] in {";", "&", "|", "(", "{"}):
+            while index < len(command) and command[index] != "\n":
+                index += 1
+            continue
         if command.startswith("&&", index) or command.startswith("||", index):
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = command[index : index + 2]
+            index += 2
+            continue
+        if command.startswith("|&", index):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "|"
+            index += 2
+            continue
+        if char == "|" and (not buf or buf[-1] != ">"):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "|"
+            index += 1
+            continue
+        if (
+            char == "&"
+            and (not buf or buf[-1] not in {">", "<"})
+            and (index + 1 >= len(command) or command[index + 1] != ">")
+        ):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "&"
+            index += 1
+            continue
+        if char == "\r" and index + 1 < len(command) and command[index + 1] == "\n":
+            if _trailing_backslashes(buf) % 2 == 1:
+                buf.pop()
+                index += 2
+                continue
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "\n"
             index += 2
             continue
         if char == "\n":
-            slashes = 0
-            while slashes < len(buf) and buf[-1 - slashes] == "\\":
-                slashes += 1
-            if slashes % 2 == 1:
+            if _trailing_backslashes(buf) % 2 == 1:
                 buf.pop()
                 index += 1
                 continue
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = "\n"
             index += 1
             continue
         if char == ";":
-            parts.append("".join(buf))
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
             buf = []
+            sep_before = ";"
             index += 1
             continue
         buf.append(char)
         index += 1
-    parts.append("".join(buf))
-    return [part.strip() for part in parts if part.strip()]
+    text = "".join(buf).strip()
+    if text:
+        parts.append((sep_before, text))
+    return parts
+
+
+def _merge_command_statements(command: str) -> list[str]:
+    """Split on ``&&``, ``||``, ``;``, ``|``, ``&``, and newlines outside quotes.
+
+    A separator inside ``--body`` must stay one merge statement. A quote-blind
+    split turns that statement into fragments ``shell_tokens`` cannot read, and
+    the gate then allows the merge.
+
+    An odd run of unquoted backslashes before a newline (or CRLF) is a continuation:
+    drop that one backslash and do not split. An even run is a real separator.
+    A newline inside quotes stays in that statement.
+    """
+    return [part for _sep, part in _merge_command_segments(command)]
+
+
+_REDIR_OPS = ("&>>", "&>", "<<<", "<<", ">>", "<>", ">&", "<&", ">|", ">", "<")
+
+
+def _strip_shell_redirections(segment: str) -> str:
+    """Remove unquoted I/O redirections (e.g. ``>/dev/null``, ``2>/dev/null``)."""
+    out: list[str] = []
+    n = len(segment)
+    index = 0
+    quote = ""
+    backslashes = 0
+    while index < n:
+        ch = segment[index]
+        if quote:
+            out.append(ch)
+            if quote == '"' and ch == '"' and backslashes % 2 == 0:
+                quote = ""
+            elif quote == "'" and ch == "'":
+                quote = ""
+            backslashes = (backslashes + 1) if ch == "\\" else 0
+            index += 1
+            continue
+        if ch in {"'", '"'} and backslashes % 2 == 0:
+            quote = ch
+            backslashes = 0
+            out.append(ch)
+            index += 1
+            continue
+        if ch == "\\" and backslashes % 2 == 0:
+            backslashes = 1
+            out.append(ch)
+            index += 1
+            continue
+        backslashes = 0
+        op_index = -1
+        if (
+            ch in "012"
+            and (not out or out[-1].isspace() or out[-1] in "(){};&|")
+            and any(segment.startswith(op, index + 1) for op in _REDIR_OPS)
+        ):
+            op_index = index + 1
+        elif any(segment.startswith(op, index) for op in _REDIR_OPS):
+            op_index = index
+        if op_index >= 0:
+            op = next(item for item in _REDIR_OPS if segment.startswith(item, op_index))
+            cursor = op_index + len(op)
+            while cursor < n and segment[cursor] in " \t":
+                cursor += 1
+            t_quote = ""
+            t_slashes = 0
+            while cursor < n:
+                tch = segment[cursor]
+                if t_quote:
+                    if t_quote == '"' and tch == '"' and t_slashes % 2 == 0:
+                        t_quote = ""
+                    elif t_quote == "'" and tch == "'":
+                        t_quote = ""
+                    t_slashes = (t_slashes + 1) if tch == "\\" else 0
+                    cursor += 1
+                    continue
+                if tch in {"'", '"'} and t_slashes % 2 == 0:
+                    t_quote = tch
+                    t_slashes = 0
+                    cursor += 1
+                    continue
+                if tch == "\\" and t_slashes % 2 == 0:
+                    t_slashes = 1
+                    cursor += 1
+                    continue
+                t_slashes = 0
+                if tch.isspace() or tch in "(){};&|><":
+                    break
+                cursor += 1
+            if out and not out[-1].isspace() and cursor < n and not segment[cursor].isspace():
+                out.append(" ")
+            index = cursor
+            continue
+        out.append(ch)
+        index += 1
+    return " ".join("".join(out).split())
+
+
+def _strip_group_tokens(segment: str) -> tuple[str, int, int]:
+    """Strip outer subshell ``( ... )`` and brace-group ``{ ... }`` wrappers."""
+    text = segment.strip()
+    opens = 0
+    while text:
+        if text.startswith("(") and not text.startswith("(("):
+            opens += 1
+            text = text[1:].lstrip()
+            continue
+        if text == "{":
+            text = ""
+            break
+        if text.startswith("{") and len(text) > 1 and text[1].isspace():
+            text = text[1:].lstrip()
+            continue
+        break
+    closes = 0
+    while text:
+        paren_depth = 0
+        brace_depth = 0
+        quote = ""
+        idx = 0
+        backslashes = 0
+        unmatched_kind = ""
+        while idx < len(text):
+            ch = text[idx]
+            if quote:
+                if quote == '"' and ch == '"' and backslashes % 2 == 0:
+                    quote = ""
+                elif quote == "'" and ch == "'":
+                    quote = ""
+                backslashes = (backslashes + 1) if ch == "\\" else 0
+                idx += 1
+                continue
+            if ch in {"'", '"'} and backslashes % 2 == 0:
+                quote = ch
+                backslashes = 0
+                idx += 1
+                continue
+            if ch == "\\" and backslashes % 2 == 0:
+                backslashes = 1
+                idx += 1
+                continue
+            backslashes = 0
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")":
+                paren_depth -= 1
+                if paren_depth < 0 and idx == len(text) - 1:
+                    unmatched_kind = ")"
+            elif ch == "{":
+                brace_depth += 1
+            elif ch == "}":
+                brace_depth -= 1
+                if brace_depth < 0 and idx == len(text) - 1:
+                    unmatched_kind = "}"
+            idx += 1
+        if not unmatched_kind:
+            break
+        if unmatched_kind == ")":
+            closes += 1
+        text = text[:-1].rstrip()
+    return text, opens, closes
+
+
+_SHELL_CONTROL_LEAD = ("if", "elif", "then", "else", "while", "until", "do")
+_SHELL_CONTROL_END = ("fi", "done", "esac")
+
+
+def _unwrap_shell_statement(segment: str) -> tuple[str, int, int]:
+    """Strip outer redirections, group parens/braces, and shell control keywords."""
+    text = _strip_shell_redirections(segment)
+    total_opens = 0
+    total_closes = 0
+    while text:
+        prev = text
+        for kw in _SHELL_CONTROL_LEAD:
+            if text == kw:
+                text = ""
+                break
+            if text.startswith(kw) and len(text) > len(kw) and text[len(kw)].isspace():
+                text = text[len(kw) :].lstrip()
+                break
+        if text in _SHELL_CONTROL_END:
+            text = ""
+            break
+        for kw in _SHELL_CONTROL_END:
+            if len(text) > len(kw) and text.endswith(kw) and text[-len(kw) - 1].isspace():
+                text = text[: -len(kw)].rstrip()
+                break
+        text, opens, closes = _strip_group_tokens(text)
+        total_opens += opens
+        total_closes += closes
+        if text == prev:
+            break
+    return text, total_opens, total_closes
+
+
+def _split_windows_preserving_backslashes(segment: str) -> list[str]:
+    """Split on whitespace outside quotes while keeping literal backslashes and mid-token quotes."""
+    tokens_out: list[str] = []
+    cur: list[str] = []
+    in_token = False
+    quote = ""
+    for ch in segment:
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                cur.append(ch)
+            in_token = True
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+            in_token = True
+            continue
+        if ch.isspace():
+            if in_token:
+                tokens_out.append("".join(cur))
+                cur = []
+                in_token = False
+            continue
+        cur.append(ch)
+        in_token = True
+    if in_token:
+        tokens_out.append("".join(cur))
+    return tokens_out
+
+
+def _cd_tokens(segment: str) -> list[str]:
+    """Tokenize a shell directory/env command without mangling Windows backslashes."""
+    if os.name == "nt" or re.search(r"[A-Za-z]:\\", segment):
+        return _split_windows_preserving_backslashes(segment)
+    return shell_tokens(segment)
+
+
+def _cd_command_tokens(segment: list[str]) -> tuple[str, list[str]]:
+    index = 0
+    while index < len(segment):
+        tok = segment[index].strip("\"'")
+        if ENV_ASSIGNMENT.match(tok):
+            index += 1
+            continue
+        low = tok.casefold()
+        if low in {"builtin", "command"}:
+            index += 1
+            while index < len(segment):
+                flag = segment[index]
+                if flag == "--":
+                    index += 1
+                    break
+                if low == "command" and flag in {"-p", "-v", "-V"}:
+                    index += 1
+                    continue
+                break
+            continue
+        return low, segment[index + 1 :]
+    return "", []
+
+
+def _extract_env_chdir(segment: list[str]) -> str | None:
+    """Return chdir directory from wrapped ``env -C`` / ``env --chdir=`` / ``sudo -D`` invocations."""
+    index = 0
+    while index < len(segment):
+        tok = segment[index].strip("\"'")
+        if ENV_ASSIGNMENT.match(tok):
+            index += 1
+            continue
+        head = re.split(r"[/\\]", tok)[-1].casefold()
+        if head.endswith(".exe"):
+            head = head[:-4]
+        if head in {"command", "builtin", "exec", "nohup", "nice", "time", "timeout"}:
+            index += 1
+            vflags = {"-a"} if head == "exec" else ({"-n", "--adjustment"} if head == "nice" else ({"-k", "--kill-after", "-s", "--signal"} if head == "timeout" else set()))
+            while index < len(segment) and (segment[index].startswith("-") or ENV_ASSIGNMENT.match(segment[index])):
+                ftok = segment[index]
+                index += 1
+                if ftok == "--":
+                    break
+                if ftok in vflags and index < len(segment):
+                    index += 1
+            if head == "timeout" and index < len(segment) and re.fullmatch(r"\d+[smhd]?", segment[index]):
+                index += 1
+            continue
+        if head not in {"env", "sudo"}:
+            return None
+        args = segment[index + 1 :]
+        target: str | None = None
+        arg_idx = 0
+        value_flags = (
+            {"-u", "--unset", "-S", "--split-string"}
+            if head == "env"
+            else {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt"}
+        )
+        chdir_flags = {"-C", "--chdir"} if head == "env" else {"-D", "--chdir"}
+        chdir_short = "C" if head == "env" else "D"
+        short_value_chars = {"C", "u", "S"} if head == "env" else {"u", "g", "h", "C", "D", "p"}
+        while arg_idx < len(args):
+            arg = args[arg_idx]
+            if arg == "--":
+                break
+            if arg.startswith("--chdir="):
+                target = arg.partition("=")[2]
+                arg_idx += 1
+                continue
+            if arg in chdir_flags:
+                if arg_idx + 1 >= len(args):
+                    return None
+                target = args[arg_idx + 1]
+                arg_idx += 2
+                continue
+            if arg in value_flags:
+                if arg_idx + 1 >= len(args):
+                    return None
+                arg_idx += 2
+                continue
+            if arg.startswith("--"):
+                arg_idx += 1
+                continue
+            if arg.startswith("-") and len(arg) > 1:
+                consumed_next = False
+                for pos in range(1, len(arg)):
+                    ch = arg[pos]
+                    if ch in short_value_chars:
+                        inline_val = arg[pos + 1 :]
+                        if ch == chdir_short:
+                            if inline_val:
+                                target = inline_val
+                            elif arg_idx + 1 < len(args):
+                                target = args[arg_idx + 1]
+                                consumed_next = True
+                            else:
+                                return None
+                        elif not inline_val:
+                            if arg_idx + 1 >= len(args):
+                                return None
+                            consumed_next = True
+                        break
+                arg_idx += 2 if consumed_next else 1
+                continue
+            if ENV_ASSIGNMENT.match(arg):
+                arg_idx += 1
+                continue
+            break
+        if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+            return None
+        return target
+    return None
+
+
+def _resolve_cd_path(base: Path, raw_target: str) -> Path:
+    raw = raw_target.strip("\"'")
+    win_drive = bool(re.match(r"^[A-Za-z]:[/\\]", raw))
+    if os.name != "nt":
+        raw = raw.replace("\\", "/")
+    expanded = Path(os.path.expanduser(raw))
+    return expanded if (expanded.is_absolute() or win_drive) else (base / expanded)
+
+
+def _inline_shell_script(part: str) -> str | None:
+    """Extract inline shell payload from ``bash -c '...'``, ``cmd /c '...'``, etc."""
+    parsed = shell_tokens(part)
+    if not parsed:
+        return None
+    head, args = command_head(parsed)
+    if head in {"bash", "sh", "dash", "zsh", "ksh", "ash"}:
+        idx = 0
+        while idx < len(args):
+            tok = args[idx]
+            if tok == "--":
+                break
+            if tok in {"-c", "--command"} or re.fullmatch(r"-[A-Za-z]*c", tok):
+                return args[idx + 1] if idx + 1 < len(args) else None
+            idx += 1
+        return None
+    if head == "eval":
+        return " ".join(args) if args else None
+    if head == "cmd":
+        for idx, tok in enumerate(args):
+            if tok.casefold() in {"/c", "/k"} and idx + 1 < len(args):
+                rest = args[idx + 1 :]
+                return rest[0] if len(rest) == 1 else " ".join(rest)
+        return None
+    if head in {"powershell", "pwsh"}:
+        for idx, tok in enumerate(args):
+            if tok.casefold() in {"-c", "-command"} and idx + 1 < len(args):
+                rest = args[idx + 1 :]
+                return rest[0] if len(rest) == 1 else " ".join(rest)
+        return None
+    return None
+
+
+def _merge_statement_contexts(
+    command: str,
+    cwd: Path | None = None,
+    *,
+    _depth: int = 0,
+) -> list[tuple[str, Path, bool]]:
+    """Track effective cwd across leading ``cd`` / ``chdir`` / ``pushd`` / ``popd`` / ``Set-Location`` / ``env -C`` statements."""
+    base_cwd = Path(cwd) if cwd is not None else Path.cwd()
+    effective_cwd = base_cwd
+    has_explicit_cwd = cwd is not None
+    dir_stack: list[Path] = []
+    subshell_stack: list[tuple[Path, bool, list[Path]]] = []
+    prev_cd_restore: tuple[Path, bool, list[Path]] | None = None
+    contexts: list[tuple[str, Path, bool]] = []
+    segments = _merge_command_segments(command)
+    for idx, (sep, raw_part) in enumerate(segments):
+        next_sep = segments[idx + 1][0] if idx + 1 < len(segments) else ""
+        if sep in {"|", "&"}:
+            effective_cwd = base_cwd
+            prev_cd_restore = None
+        elif sep == "||":
+            if prev_cd_restore is not None:
+                effective_cwd, has_explicit_cwd, dir_stack = prev_cd_restore
+            prev_cd_restore = None
+        else:
+            prev_cd_restore = None
+        part, opens, closes = _unwrap_shell_statement(raw_part)
+        for _ in range(opens):
+            subshell_stack.append((effective_cwd, has_explicit_cwd, list(dir_stack)))
+        if not part:
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        parsed_dir = _cd_tokens(part)
+        head_raw, _dir_args = _cd_command_tokens(parsed_dir)
+        cd_target = _safe_cd_target(parsed_dir)
+        if cd_target is not None:
+            prev_cd_restore = (effective_cwd, has_explicit_cwd, list(dir_stack))
+            if head_raw == "pushd":
+                dir_stack.append(effective_cwd)
+            effective_cwd = _resolve_cd_path(effective_cwd, cd_target)
+            has_explicit_cwd = True
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        if head_raw == "popd":
+            prev_cd_restore = (effective_cwd, has_explicit_cwd, list(dir_stack))
+            if dir_stack:
+                effective_cwd = dir_stack.pop()
+                has_explicit_cwd = has_explicit_cwd or effective_cwd != base_cwd
+            else:
+                effective_cwd = base_cwd
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        if head_raw in {"cd", "chdir", "pushd", "set-location"}:
+            prev_cd_restore = None
+            effective_cwd = base_cwd
+            for _ in range(closes):
+                if subshell_stack:
+                    effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+            continue
+        env_dir = _extract_env_chdir(parsed_dir)
+        stmt_cwd = _resolve_cd_path(effective_cwd, env_dir) if env_dir is not None else effective_cwd
+        stmt_has_cwd = has_explicit_cwd or stmt_cwd != base_cwd
+        if sep == "|" or next_sep in {"|", "&"}:
+            pipe_marker = f"{sep} {part}" if sep == "|" else f"{part} {next_sep}"
+            contexts.append((pipe_marker, stmt_cwd, stmt_has_cwd))
+        else:
+            inline_script = _inline_shell_script(part) if _depth < 4 else None
+            if inline_script:
+                inner_contexts = _merge_statement_contexts(inline_script, stmt_cwd, _depth=_depth + 1)
+                if inner_contexts:
+                    contexts.extend(inner_contexts)
+                else:
+                    contexts.append((part, stmt_cwd, stmt_has_cwd))
+            else:
+                contexts.append((part, stmt_cwd, stmt_has_cwd))
+        for _ in range(closes):
+            if subshell_stack:
+                effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
+    return contexts
 
 
 _RUNNER_RECLAIM_WAIVER_FILENAME = "runner-reclaim-waiver.json"
@@ -548,7 +1107,7 @@ def _consume_runner_reclaim_waiver(snapshot: Mapping) -> None:
         pass
 
 
-def merge_before_ready_reason(command: str, probe=None) -> str:
+def merge_before_ready_reason(command: str, probe=None, *, cwd: Path | None = None) -> str:
     """Refuse ``gh pr merge`` until the required checks are ready and review threads are resolved.
 
     A skipped or neutral check outside the required set does not block. A failed,
@@ -558,33 +1117,42 @@ def merge_before_ready_reason(command: str, probe=None) -> str:
     that flag merges immediately, so a pending check must still deny it.
     """
     reader = live_merge_probe if probe is None else probe
-    parts = _merge_command_statements(command) or [command]
+    contexts = _merge_statement_contexts(command, cwd) or [(command, Path(cwd) if cwd is not None else Path.cwd(), cwd is not None)]
     saw = False
-    for part in parts:
-        target = pull_request_merge_target(part)
-        if target is None:
-            continue
-        saw = True
-        if target is _UNREADABLE_MERGE:
-            return "ChaosEngine refused gh pr merge: the command could not be read."
+    for part, part_cwd, use_cwd in contexts:
         parsed = shell_tokens(part)
-        _head, arguments = command_head(parsed) if parsed else ("", [])
-        tail = _gh_pr_merge_tail(arguments) if parsed else None
+        if not parsed:
+            if re.search(r"\bgh\s+pr\s+merge\b", part):
+                return "ChaosEngine refused gh pr merge: the command could not be read."
+            continue
+        if any(item in {";", "&&", "||", "|", "&"} for item in parsed):
+            if _invokes_pr_merge(parsed):
+                return "ChaosEngine refused gh pr merge: the command could not be read."
+            continue
+        _head, arguments = command_head(parsed)
+        if _head != "gh":
+            continue
+        tail = _gh_pr_merge_tail(arguments)
         if tail is None:
             continue
         normalized, pre_repo = tail
         if pre_repo is _UNREADABLE_MERGE:
             return "ChaosEngine refused gh pr merge: the command could not be read."
+        saw = True
         target, repo, has_strategy, has_delete_branch = _parse_gh_pr_merge(
             normalized, initial_repo=pre_repo if isinstance(pre_repo, str) else None
         )
         if target is _UNREADABLE_MERGE:
             return "ChaosEngine refused gh pr merge: the command could not be read."
         try:
-            try:
-                snapshot = reader(target, repo=repo, has_strategy_flag=has_strategy)
-            except TypeError:
-                snapshot = reader(target)
+            kwargs: dict[str, object] = {}
+            if _accepts_kwarg(reader, "repo"):
+                kwargs["repo"] = repo
+            if _accepts_kwarg(reader, "has_strategy_flag"):
+                kwargs["has_strategy_flag"] = has_strategy
+            if use_cwd and _accepts_kwarg(reader, "cwd"):
+                kwargs["cwd"] = part_cwd
+            snapshot = reader(target, **kwargs)
         except Exception:
             # Any probe failure denies the merge. Allowing it would merge on unread checks.
             return "ChaosEngine refused gh pr merge: the pull request checks could not be read."
@@ -867,23 +1435,35 @@ def _safe_cd_target(segment: list[str]) -> str | None:
     """Return the directory argument if *segment* is a single safe cd/Set-Location, else None."""
     if not segment:
         return None
-    cmd = segment[0].strip("\"'").casefold()
+    cmd, args = _cd_command_tokens(segment)
     target = ""
     if cmd in {"cd", "chdir", "pushd"}:
-        if len(segment) == 2 and segment[1] != "-":
-            target = segment[1]
-        elif len(segment) == 3 and (
-            (segment[1].casefold() == "/d" and cmd in {"cd", "chdir"})
-            or (segment[1] in {"--", "-P", "-L"} and cmd == "cd" and segment[2] != "-")
-        ):
-            target = segment[2]
-        else:
+        index = 0
+        allowed_flags = {"-P", "-L", "-e", "-@"} if cmd == "cd" else ({"-n"} if cmd == "pushd" else set())
+        while index < len(args):
+            tok = args[index]
+            if tok == "--":
+                index += 1
+                break
+            if cmd in {"cd", "chdir"} and tok.casefold() == "/d":
+                index += 1
+                continue
+            if tok in allowed_flags:
+                index += 1
+                continue
+            if tok.startswith("-"):
+                return None
+            break
+        if index + 1 != len(args):
+            return None
+        target = args[index]
+        if target == "-":
             return None
     elif cmd == "set-location":
-        if len(segment) == 2:
-            target = segment[1]
-        elif len(segment) == 3 and segment[1].casefold() == "-path":
-            target = segment[2]
+        if len(args) == 1 and not args[0].startswith("-"):
+            target = args[0]
+        elif len(args) == 2 and args[0].casefold() in {"-path", "-literalpath"}:
+            target = args[1]
         else:
             return None
     else:
@@ -986,30 +1566,91 @@ def tokens(command: str) -> list[str]:
         return []
 
 
+_EXE_STEMS = {"gh", "git", "python", "python3", "env", "sudo", "timeout", "exec", "nohup", "nice", "time", "command"}
+
+
 def command_head(arguments: list[str]) -> tuple[str, list[str]]:
+    tokens_list = list(arguments)
     index = 0
-    while index < len(arguments):
-        item = arguments[index]
+    while index < len(tokens_list):
+        item = tokens_list[index]
         if ENV_ASSIGNMENT.match(item):
             index += 1
             continue
         head = re.split(r"[/\\]", item.strip("\"'"))[-1].casefold()
         if head.endswith(".exe"):
             stem = head[:-4]
-            if stem in SHELLS or stem in DOWNLOADERS:
+            if stem in SHELLS or stem in DOWNLOADERS or stem in _EXE_STEMS:
                 head = stem
-        if head in {"command", "env", "sudo", "timeout"}:
+        if head in {"command", "builtin", "exec", "nohup", "nice", "time", "env", "sudo", "timeout"}:
             index += 1
-            while index < len(arguments) and (
-                arguments[index].startswith("-") or ENV_ASSIGNMENT.match(arguments[index])
+            if head == "env":
+                value_flags = {"-C", "--chdir", "-u", "--unset"}
+                short_values = {"C", "u"}
+            elif head == "sudo":
+                value_flags = {"-u", "--user", "-g", "--group", "-h", "--host", "-C", "--close-from", "-D", "--chdir", "-p", "--prompt"}
+                short_values = {"u", "g", "h", "C", "D", "p"}
+            elif head == "timeout":
+                value_flags = {"-k", "--kill-after", "-s", "--signal"}
+                short_values = {"k", "s"}
+            elif head == "exec":
+                value_flags = {"-a"}
+                short_values = {"a"}
+            elif head == "nice":
+                value_flags = {"-n", "--adjustment"}
+                short_values = {"n"}
+            else:
+                value_flags = set()
+                short_values = set()
+            while index < len(tokens_list) and (
+                tokens_list[index].startswith("-") or ENV_ASSIGNMENT.match(tokens_list[index])
             ):
+                tok = tokens_list[index]
+                if tok == "--":
+                    index += 1
+                    break
+                if head == "env":
+                    split_body: str | None = None
+                    if tok == "--split-string" or tok == "-S":
+                        if index + 1 < len(tokens_list):
+                            split_body = tokens_list[index + 1]
+                            index += 2
+                        else:
+                            index += 1
+                    elif tok.startswith("--split-string="):
+                        split_body = tok.partition("=")[2]
+                        index += 1
+                    elif tok.startswith("-") and not tok.startswith("--") and "S" in tok[1:]:
+                        pos_s = tok.index("S", 1)
+                        if pos_s + 1 < len(tok):
+                            split_body = tok[pos_s + 1 :]
+                            index += 1
+                        elif index + 1 < len(tokens_list):
+                            split_body = tokens_list[index + 1]
+                            index += 2
+                        else:
+                            index += 1
+                    if split_body is not None:
+                        tokens_list = [*shell_tokens(split_body), *tokens_list[index:]]
+                        index = 0
+                        break
                 index += 1
-            if head == "timeout" and index < len(arguments) and re.fullmatch(
-                r"\d+[smhd]?", arguments[index]
+                if tok in value_flags:
+                    if index < len(tokens_list):
+                        index += 1
+                    continue
+                if short_values and tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
+                    for pos in range(1, len(tok)):
+                        if tok[pos] in short_values:
+                            if pos + 1 >= len(tok) and index < len(tokens_list):
+                                index += 1
+                            break
+            if head == "timeout" and index < len(tokens_list) and re.fullmatch(
+                r"\d+[smhd]?", tokens_list[index]
             ):
                 index += 1
             continue
-        return head, arguments[index + 1 :]
+        return head, tokens_list[index + 1 :]
     return "", []
 
 

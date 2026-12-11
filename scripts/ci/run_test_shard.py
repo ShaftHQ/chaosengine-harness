@@ -28,19 +28,34 @@ _TIMINGS_CACHE: dict[Path, dict[str, float]] = {}
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 try:
-    from tests.support.fast_harness import parse_junit_durations, select_fast_temp_and_pycache
+    from tests.support.fast_harness import (
+        parse_junit_durations,
+        select_fast_temp_and_pycache,
+        strip_ambient_harness_env,
+    )
 except ImportError:
     parse_junit_durations = None  # type: ignore[assignment]
+    strip_ambient_harness_env = None  # type: ignore[assignment]
 
     def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
         base = Path(tempfile.gettempdir())
         shm = Path("/dev/shm")
-        if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+        noexec = getattr(os, "ST_NOEXEC", 0)
+        shm_ok = os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)
+        if shm_ok and noexec and hasattr(os, "statvfs"):
+            try:
+                if os.statvfs(shm).f_flag & noexec:
+                    shm_ok = False
+            except OSError:
+                shm_ok = False
+        if shm_ok:
             try:
                 if shutil.disk_usage(shm).free >= min_free_bytes:
                     base = shm
             except OSError:
                 pass
+        elif os.name != "nt" and (base == shm or str(base).startswith("/dev/shm/")) and Path("/tmp").is_dir():
+            base = Path("/tmp")
         uid_tag = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
         tmp_root = base / f"ce-pytest-{uid_tag}"
         pyc_root = base / f"ce-pyc-{uid_tag}"
@@ -180,8 +195,10 @@ def verify_no_stranded_tests(root: Path, total: int) -> list[str]:
 
 
 def _child_pytest_env() -> dict[str, str]:
-    """Configure out-of-tree tmpfs TMPDIR + PYTHONPYCACHEPREFIX for fast bytecode caching."""
+    """Configure out-of-tree tmpfs TMPDIR + PYTHONPYCACHEPREFIX and strip ambient overrides."""
     env = os.environ.copy()
+    if strip_ambient_harness_env is not None:
+        strip_ambient_harness_env(env)
     env.update(select_fast_temp_and_pycache())
     env.pop("PYTHONDONTWRITEBYTECODE", None)
     return env

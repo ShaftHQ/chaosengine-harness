@@ -1647,6 +1647,26 @@ def _uninspectable_functions_call(
     return wrapped_exec_call_count(functions_source) != len(commands)
 
 
+def _collect_merge_residual_roots(roots: list[Path], start: Path) -> None:
+    """Append *start* plus ancestors up to its nearest ``.git`` root."""
+    chain = [start]
+    if start.is_dir():
+        cur = start
+        repo_chain = [cur]
+        found_git = (cur / ".git").exists()
+        while not found_git and cur != cur.parent:
+            cur = cur.parent
+            repo_chain.append(cur)
+            if (cur / ".git").exists():
+                found_git = True
+                break
+        if found_git:
+            chain = repo_chain
+    for item in chain:
+        if item not in roots and item.is_dir():
+            roots.append(item)
+
+
 def _command_guard_state(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, tool_input: object,
     functions_source: str, functions_direct: str, session_id: str,
@@ -1693,17 +1713,39 @@ def _command_guard_state(
             return receipt_command, mutation, permission_block
         cwd = Path(str(event.get("cwd") or Path.cwd()))
         packet = None
-        for candidate in commands:
-            if pull_request_merge_target(candidate) is not None:
+        for candidate in original:
+            contexts = _merge_statement_contexts(candidate, cwd) or [(candidate, cwd, False)]
+            merge_entries: list[tuple[str, Path, bool]] = []
+            nested_entries: list[tuple[str, Path]] = []
+            for part, part_cwd, use_cwd in contexts:
+                if pull_request_merge_target(part) is not None:
+                    merge_entries.append((part, part_cwd, use_cwd))
+                nested, _hidden = _nested_commands(part, part_cwd, 0)
+                for item in nested:
+                    if pull_request_merge_target(item) is not None:
+                        merge_entries.append((item, part_cwd, use_cwd or part_cwd != cwd))
+                        nested_entries.append((item, part_cwd))
+            if merge_entries or pull_request_merge_target(candidate) is not None:
                 if packet is None:
                     packet = _review_packet()
                 if packet is not None:
-                    residual = packet.residual_merge_reason(cwd)
-                    if residual:
-                        return receipt_command, mutation, residual
-            merge_block = merge_before_ready_reason(candidate)
+                    roots_to_check: list[Path] = []
+                    _add_dir = _collect_merge_residual_roots
+                    for _part, part_cwd, _use_cwd in merge_entries:
+                        _add_dir(roots_to_check, part_cwd)
+                    if not merge_entries:
+                        _add_dir(roots_to_check, cwd)
+                    for root_dir in roots_to_check:
+                        residual = packet.residual_merge_reason(root_dir)
+                        if residual:
+                            return receipt_command, mutation, residual
+            merge_block = merge_before_ready_reason(candidate, cwd=cwd)
             if merge_block:
                 return receipt_command, mutation, merge_block
+            for item, part_cwd in nested_entries:
+                nested_block = merge_before_ready_reason(item, cwd=part_cwd)
+                if nested_block:
+                    return receipt_command, mutation, nested_block
         cwd = Path(str(event.get("cwd") or Path.cwd()))
         scope_block = until_merged_out_of_scope_reason(cwd, commands)
         if scope_block:

@@ -8,6 +8,7 @@ not empty or the real ``config.toml`` bytes change.
 
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import sys
@@ -35,7 +36,12 @@ if sys.pycache_prefix is None and not sys.dont_write_bytecode:
             pass
     sys.pycache_prefix = str(_tmp_pyc / f"ce-pyc-{os.getuid() if hasattr(os, 'getuid') else 'user'}")
 
-from tests.support.fast_harness import select_fast_temp_and_pycache
+from tests.support.fast_harness import (
+    fast_temp_base,
+    is_ambient_isolated_env_key,
+    select_fast_temp_and_pycache,
+    strip_ambient_harness_env,
+)
 
 _STATE: dict[str, object] = {}
 
@@ -85,6 +91,9 @@ _HARNESS_ENV_EXACT = frozenset({
     "CHAOS_ENGINE_COPY_PROMPT",
     "NO_COLOR",
     "CI",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
 })
 
 
@@ -92,7 +101,11 @@ def _harness_env_key(name: str) -> bool:
     """Harness toggles a test may set. Never the Grok-home sandbox keys."""
     if name == "GROK_HOME" or name.startswith("CHAOS_ENGINE_PROTECTED_GROK_HOME"):
         return False
-    if name in _HARNESS_ENV_EXACT or name.startswith("CHAOS_ENGINE_TEST_"):
+    if (
+        name in _HARNESS_ENV_EXACT
+        or name.startswith("CHAOS_ENGINE_TEST_")
+        or is_ambient_isolated_env_key(name)
+    ):
         return True
     return False
 
@@ -199,17 +212,31 @@ PYTHON_314_UV_HINT = (
 )
 
 def pytest_configure(config):
-    fast_env = select_fast_temp_and_pycache()
+    strip_ambient_harness_env(os.environ)
+    fast_env = select_fast_temp_and_pycache(create=False)
     if sys.pycache_prefix is None and not sys.dont_write_bytecode:
         sys.pycache_prefix = fast_env["PYTHONPYCACHEPREFIX"]
-    if os.name != "nt" and fast_env.get("TMPDIR", "").startswith("/dev/shm/") and not (os.statvfs("/dev/shm").f_flag & getattr(os, "ST_NOEXEC", 0)):
-        for key in ("TMPDIR", "TEMP", "TMP"):
-            os.environ.setdefault(key, fast_env[key])
-        tempfile.tempdir = None
     worker = getattr(config, "workerinput", None)
     worker_id = None
     if isinstance(worker, dict):
         worker_id = str(worker.get("workerid") or "worker")
+    base_tmp = fast_temp_base(create=False)
+    run_tmp: str | None = None
+    if worker is None:
+        base_parent = os.path.dirname(base_tmp)
+        tmp_parent = (
+            base_parent
+            if os.path.basename(base_tmp).startswith("ce-pytest-")
+            and base_parent
+            and os.access(base_parent, os.W_OK | os.X_OK)
+            else base_tmp
+        )
+        os.makedirs(tmp_parent, exist_ok=True)
+        run_tmp = tempfile.mkdtemp(prefix="ce-r-", dir=tmp_parent)
+        for key in ("TMPDIR", "TEMP", "TMP"):
+            os.environ[key] = run_tmp
+        atexit.register(shutil.rmtree, run_tmp, ignore_errors=True)
+    tempfile.tempdir = None
     real = _real_grok_home()
     updated = grok_sandbox_env(dict(os.environ), worker_id=worker_id, real_home=real)
     os.environ.update(updated)
@@ -232,6 +259,7 @@ def pytest_configure(config):
                 log=Path(updated["CHAOS_ENGINE_PROTECTED_GROK_HOME_LOG"]),
                 before=_read(real / "config.toml"),
                 overlay_session_id=os.environ.get("CE_OVERLAY_SESSION_ID", ""),
+                run_tmp=run_tmp,
             )
 
 
@@ -258,3 +286,11 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         terminalreporter.section("grok home sandbox (#8070)", red=True)
         for item in problems:
             terminalreporter.line(f"  {item}", red=True)
+
+
+def pytest_unconfigure(config):
+    if hasattr(config, "workerinput"):
+        return
+    run_tmp = _STATE.pop("run_tmp", None)
+    if isinstance(run_tmp, str) and run_tmp:
+        shutil.rmtree(run_tmp, ignore_errors=True)

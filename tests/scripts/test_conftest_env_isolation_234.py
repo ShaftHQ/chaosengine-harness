@@ -21,6 +21,50 @@ def test_02_secret_guard_does_not_leak():
     assert os.environ.get("CHAOS_ENGINE_SECRET_GUARD") != "0"
 
 
+def test_03_ambient_session_store_env_stripped_and_isolated():
+    from tests.support.fast_harness import AMBIENT_ISOLATION_EXACT, strip_ambient_harness_env
+
+    for key in ("ANTIGRAVITY_CONVERSATION_ID", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE", "TMUX", "TMUX_PANE"):
+        assert key not in os.environ
+    sample = {
+        "PATH": "/usr/bin",
+        "ANTIGRAVITY_CONVERSATION_ID": "conv-1",
+        "ANTIGRAVITY_AGENT": "1",
+        "CHAOS_ENGINE_GRAPHIFY_OUT": "/tmp/g",
+        "CHAOS_ENGINE_MEMPALACE": "/tmp/m",
+        "CHAOS_ENGINE_SESSION_ID": "s1",
+        "CODEX_THREAD_ID": "t1",
+        "OPENCODE_SESSION_ID": "o1",
+        "TMUX": "/tmp/tmux-1000/default,1,0",
+        "TMUX_PANE": "%1",
+        "ZELLIJ": "0",
+    }
+    removed = strip_ambient_harness_env(sample)
+    assert set(removed) >= {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENT", "CHAOS_ENGINE_GRAPHIFY_OUT", "CHAOS_ENGINE_MEMPALACE", "TMUX", "TMUX_PANE", "ZELLIJ"}
+    assert sample == {"PATH": "/usr/bin"}
+    assert "CHAOS_ENGINE_GRAPHIFY_OUT" in AMBIENT_ISOLATION_EXACT
+    os.environ["CHAOS_ENGINE_GRAPHIFY_OUT"] = "/tmp/test-leak"
+    os.environ["TMUX_PANE"] = "%99"
+
+
+def test_04_ambient_override_does_not_leak_across_tests():
+    assert "CHAOS_ENGINE_GRAPHIFY_OUT" not in os.environ
+    assert "TMUX_PANE" not in os.environ
+
+
+def test_05_harness_env_key_tracks_xdg_state_and_tmpdir():
+    import tests.conftest as ce_conftest
+
+    for key in ("XDG_STATE_HOME", "CHAOS_ENGINE_STATE_DIR", "CHAOS_ENGINE_GRAPHIFY_OUT", "TMUX_PANE", "TMPDIR"):
+        assert ce_conftest._harness_env_key(key)
+    before = os.environ.get("XDG_STATE_HOME")
+    gen = ce_conftest._isolate_harness_env.__wrapped__()
+    next(gen)
+    os.environ["XDG_STATE_HOME"] = "/tmp/leak-xdg"
+    assert next(gen, "done") == "done"
+    assert os.environ.get("XDG_STATE_HOME") == before
+
+
 class CeUiSyncSpeedTest(unittest.TestCase):
     def test_fast_validator_detects_inline_drift(self):
         import importlib.util
