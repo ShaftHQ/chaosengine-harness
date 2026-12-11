@@ -620,6 +620,7 @@ class HookEvent:
     target_phase: str = ""
     cancelled: bool = False
     timed_out: bool = False
+    cwd: str = ""
 
 
 _HOST_ALIASES = {"agy": "antigravity"}
@@ -914,12 +915,9 @@ def normalize_event(raw: Mapping[str, object], host: str | None = None) -> HookE
         tool_call_id=str(normalized.get("tool_use_id") or "").strip(),
         phase=str(normalized.get("phase") or "ReadOnly"),
         target_phase=str(normalized.get("target_phase") or ""),
-        cancelled=(
-            normalized.get("cancelled") is True or normalized.get("canceled") is True
-        ),
-        timed_out=(
-            normalized.get("timed_out") is True or normalized.get("timeout") is True
-        ),
+        cancelled=(normalized.get("cancelled") is True or normalized.get("canceled") is True),
+        timed_out=(normalized.get("timed_out") is True or normalized.get("timeout") is True),
+        cwd=str(normalized.get("cwd") or "").strip(),
     )
 
 

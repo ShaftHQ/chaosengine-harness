@@ -256,3 +256,135 @@ def test_universal_host_todo_payloads_and_low_overlap_replace(tmp_path, monkeypa
         loaded = plan_model.load("uni-job")
         assert [s["title"] for s in loaded["steps"]] == [f"{tool_name} step one", f"{tool_name} step two"]
         assert [s["status"] for s in loaded["steps"]] == ["done", "in_progress"]
+
+
+def test_rc01_rc02_rc03_rc04_prompt_autoseed_consult_subagent_unwrapping_and_checkpoint_bridge(tmp_path, monkeypatch):
+    import importlib.util
+    import sys
+    from pathlib import Path
+    from harness.runtime import plan_cli, task_ledger
+
+    tasks_dir = _iso_env(tmp_path, monkeypatch)
+    proj = tmp_path / "ws"
+    (proj / ".chaos-engine").mkdir(parents=True)
+    monkeypatch.chdir(proj)
+    monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", "tmux:%42")
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+
+    repo = Path(__file__).resolve().parents[2]
+    dg_spec = importlib.util.spec_from_file_location("dg_rc_test", repo / "harness" / "hooks" / "delegation_gate.py")
+    dg = importlib.util.module_from_spec(dg_spec)
+    sys.modules["dg_rc_test"] = dg
+    dg_spec.loader.exec_module(dg)
+
+    guard_spec = importlib.util.spec_from_file_location("guard_rc_test", repo / "harness" / "hooks" / "guard.py")
+    guard = importlib.util.module_from_spec(guard_spec)
+    sys.modules["guard_rc_test"] = guard
+    guard_spec.loader.exec_module(guard)
+
+    kernel_spec = importlib.util.spec_from_file_location("kernel_rc_test", repo / "harness" / "hooks" / "kernel.py")
+    kernel = importlib.util.module_from_spec(kernel_spec)
+    sys.modules["kernel_rc_test"] = kernel
+    kernel_spec.loader.exec_module(kernel)
+
+    # 1) SessionStart leaves Ready state (None), then UserPromptSubmit immediately autoseeds session-b361f645-286!
+    sid = "b361f645-286a-4f11-9a00-112233445566"
+    guard._clear_stale_session_plan(proj, sid)
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42") is None
+
+    guard._prompt_entry(
+        {"hook_event_name": "UserPromptSubmit", "cwd": str(proj), "session_id": sid, "prompt": "Analyze terminal plan root cause and ship fix"},
+        "UserPromptSubmit",
+        sid,
+        "gemini",
+    )
+    active_task = plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42")
+    assert active_task == "session-b361f645-286"
+    seeded = plan_model.load(active_task)
+    assert seeded is not None
+    assert seeded["steps"][0]["title"] == "Analyze terminal plan root cause and ship fix"
+    assert seeded["steps"][0]["status"] == "in_progress"
+    assert seeded["steps"][0]["intent"] == "autoseeded"
+    # Stop on an autoseed-only prompt emits zero noisy Plan sync nags.
+    _, stop_reminder = plan_autoseed.reconcile_plan_milestones(active_task, cwd=proj)
+    assert stop_reminder == ""
+
+    # 2) Research / consult subagent dispatch (Agent(research: Consulting Neon High Architect)) opens a live dlg-* step!
+    pillars = dg.ESSENTIAL_SUBAGENT_PILLARS
+    consult_input = {
+        "subagent_type": "research",
+        "description": "Consulting Neon High Architect",
+        "prompt": f"Audit plan lifecycle root causes.\n\n{pillars}",
+    }
+    assert dg.writer_block("Agent", consult_input, (), proj, commit_review=False, session_id=sid, call_id="call-res-1") is None
+    with_res = plan_model.load(active_task)
+    assert len(with_res["steps"]) == 2
+    dlg_res = [s for s in with_res["steps"] if s["id"].startswith("dlg-")][0]
+    assert dlg_res["status"] == "in_progress"
+    assert "research/Consulting Neon High Architect" in dlg_res["activeText"]
+
+    # 3) Nested child CLI SessionStart inside the same TMUX_PANE while delegation is in flight MUST NOT clobber parent plan!
+    assert plan_autoseed.has_inflight_delegation(proj) is True
+    guard._clear_stale_session_plan(proj, "nested-child-cli-sid")
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42") == active_task
+
+    # 4) Parallel second consult subagent with distinct call_id tracks independently without overwriting call-res-1!
+    consult2_input = {
+        "subagent_type": "explore",
+        "description": "Inspect tmux multi-client width",
+        "prompt": f"Check tmux client flags.\n\n{pillars}",
+    }
+    assert dg.writer_block("Agent", consult2_input, (), proj, commit_review=False, session_id=sid, call_id="call-exp-2") is None
+    assert len([s for s in plan_model.load(active_task)["steps"] if s["id"].startswith("dlg-") and s["status"] == "in_progress"]) == 2
+
+    # Close call-res-1 via PostToolUse; call-exp-2 remains in_progress until closed.
+    guard._sync_plan_post_tool(
+        {"cwd": str(proj), "session_id": sid, "tool_name": "Agent", "tool_use_id": "call-res-1", "tool_response": {"stdout": "ok"}},
+        "Agent",
+        consult_input,
+        (),
+    )
+    mid_steps = {s["id"]: s["status"] for s in plan_model.load(active_task)["steps"] if s["id"].startswith("dlg-")}
+    assert sorted(mid_steps.values()) == ["done", "in_progress"]
+
+    guard._sync_plan_post_tool(
+        {"cwd": str(proj), "session_id": sid, "tool_name": "Agent", "tool_use_id": "call-exp-2", "tool_response": {"stdout": "ok"}},
+        "Agent",
+        consult2_input,
+        (),
+    )
+    end_steps = [s for s in plan_model.load(active_task)["steps"] if s["id"].startswith("dlg-")]
+    assert len(end_steps) == 2 and all(s["status"] == "done" for s in end_steps)
+
+    # 5) Subagent-scoped TodoWrite (<root_sid>__agent__sub9) unwraps to parent session, replaces autoseeded s1, and preserves dlg-*!
+    scoped_sid = f"{sid}__agent__sub9"
+    assert kernel.mirror_todo_tool(
+        "TodoWrite",
+        {"todos": [{"content": "Patch plan_autoseed", "status": "completed"}, {"content": "Verify TUI borders", "status": "in_progress"}]},
+        session_id=scoped_sid,
+        root=proj,
+    ) is True
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42") == active_task
+    folded_plan = plan_model.load(active_task)
+    titles = [s["title"] for s in folded_plan["steps"]]
+    assert "Analyze terminal plan root cause and ship fix" not in titles
+    assert titles[:2] == ["Patch plan_autoseed", "Verify TUI borders"]
+    assert len([s for s in folded_plan["steps"] if s["id"].startswith("dlg-") and s["status"] == "done"]) == 2
+
+    # 6) RC-04: tool.py checkpoint (--item and positional STEP) bridges directly into ce-plan and binds active_task!
+    spec_dir = tasks_dir / "specs"
+    spec_dir.mkdir(parents=True, exist_ok=True)
+    spec_file = spec_dir / "spec-ckpt-bridge.md"
+    spec_file.write_text("# Spec\n- Goal: bridge checkpoint\n", encoding="utf-8")
+    assert task_ledger.main(["ckpt-bridge", "--item", "I1", "--files", "a.py", "--goal", "Wire checkpoint item I1", "--status", "in-progress", "--workdir", str(proj), "--session-id", sid]) == 0
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42") == "ckpt-bridge"
+    cp_plan = plan_model.load("ckpt-bridge")
+    assert cp_plan is not None and cp_plan["steps"][0]["id"] == "I1" and cp_plan["steps"][0]["status"] == "in_progress"
+
+    assert task_ledger.main(["ckpt-bridge", "--item", "I1", "--check", "true", "--run-check", "--status", "done", "--workdir", str(proj), "--session-id", sid]) == 0
+    assert plan_model.load("ckpt-bridge")["steps"][0]["status"] == "done"
+
+    assert task_ledger.main(["ckpt-step-only", "slice-1", "--spec", str(spec_file), "--next", "Run tests", "--workdir", str(proj), "--allow-volatile", "--session-id", sid]) == 0
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%42") == "ckpt-step-only"
+    st_plan = plan_model.load("ckpt-step-only")
+    assert st_plan is not None and st_plan["steps"][0]["status"] == "in_progress" and st_plan["steps"][0]["activeText"] == "Run tests"

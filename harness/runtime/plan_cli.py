@@ -80,12 +80,15 @@ def _write(text: str, out: str | None) -> int:
 def _create(task: str, source: str, markdown: str, goal: str, triage: str, *, replace: bool = False) -> int:
     if plan_model.plan_path(task).is_file():
         existing = plan_model.load(task)
+        steps_ex = list((existing or {}).get("steps") or [])
         existing_terminal = bool(
-            existing
-            and existing.get("steps")
-            and all(s.get("status") in plan_model.TERMINAL_STATUSES for s in existing["steps"])
+            steps_ex and all(s.get("status") in plan_model.TERMINAL_STATUSES for s in steps_ex)
         )
-        if replace or existing_terminal:
+        only_autoseed = bool(
+            steps_ex and all(str(s.get("intent") or "") == "autoseeded" for s in steps_ex if not str(s.get("id") or "").startswith("dlg-"))
+            and any(str(s.get("intent") or "") == "autoseeded" for s in steps_ex)
+        )
+        if replace or existing_terminal or only_autoseed:
             plan_model.reset_plan(task)
         else:
             raise plan_model.PlanError(["plan exists"])
@@ -185,9 +188,10 @@ def materialize_after_scope(
 
 
 def _own_session_task_name(sid: str) -> str:
-    if not sid:
+    clean_sid = plan_model.unwrap_session_id(sid)
+    if not clean_sid:
         return ""
-    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", f"session-{sid[:12]}")[:96].strip(".-")
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "-", f"session-{clean_sid[:12]}")[:96].strip(".-")
     return cleaned if plan_model.task_ledger.NAME_RE.match(cleaned) else ""
 
 
@@ -198,7 +202,8 @@ def latest_active_task(
     terminal_key: str = "",
 ) -> str | None:
     """Bound session/terminal task when active registry exists, else newest non-foreign open plan."""
-    active = plan_model.read_active_session(root=root, session_id=session_id, terminal_key=terminal_key)
+    clean_sid = plan_model.unwrap_session_id(session_id)
+    active = plan_model.read_active_session(root=root, session_id=clean_sid, terminal_key=terminal_key)
     if active is not None:
         bound = str(active.get("task") or "").strip()
         if not bound:
@@ -211,21 +216,29 @@ def latest_active_task(
                 if local.is_file():
                     return bound
         return None
-    tasks_dir = plan_model.task_ledger.tasks_root()
-    if not tasks_dir.is_dir():
+    scan_dirs = [plan_model.task_ledger.tasks_root()]
+    if root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+        local_dir = plan_model._state_dir_for(Path(root)) / "tasks"
+        if local_dir not in scan_dirs:
+            scan_dirs.append(local_dir)
+    paths: list[Path] = []
+    for tdir in scan_dirs:
+        if tdir.is_dir():
+            paths.extend(path for path in tdir.glob("*.plan.json") if path.is_file())
+    if not paths:
         return None
-    foreign = plan_model.foreign_bound_tasks(root=root, session_id=session_id, terminal_key=terminal_key)
-    explicit_sid = str(session_id or "").strip()
+    foreign = plan_model.foreign_bound_tasks(root=root, session_id=clean_sid, terminal_key=terminal_key)
     explicit_tkey = str(terminal_key or "").strip()
-    sid = explicit_sid or ("" if explicit_tkey else plan_model.user_paths.resolve_env_session_id())
+    sid = clean_sid or ("" if explicit_tkey else plan_model.unwrap_session_id(plan_model.user_paths.resolve_env_session_id()))
     own_sess = _own_session_task_name(sid)
-    paths = [path for path in tasks_dir.glob("*.plan.json") if path.is_file()]
     paths.sort(key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
     fallback = None
+    seen_tasks: set[str] = set()
     for path in paths:
         task = path.name[: -len(".plan.json")]
-        if not plan_model.task_ledger.NAME_RE.match(task):
+        if task in seen_tasks or not plan_model.task_ledger.NAME_RE.match(task):
             continue
+        seen_tasks.add(task)
         if task in foreign:
             continue
         if sid and task.startswith("session-") and task != own_sess:
@@ -233,7 +246,7 @@ def latest_active_task(
         if fallback is None:
             fallback = task
         try:
-            plan = plan_model.load(task)
+            plan = plan_model._load_from_dir(task, path.parent)
         except (OSError, plan_model.PlanError):
             continue
         if plan and any(step.get("status") not in plan_model.TERMINAL_STATUSES for step in plan.get("steps") or []):
@@ -246,16 +259,35 @@ def _watch_mtimes(current: str, *, latest: bool, root: Path | None = None, termi
     plan_ns = 0
     root_ns = 0
     session_ns = 0
+    local_tasks = (
+        plan_model._state_dir_for(Path(root)) / "tasks"
+        if (root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip())
+        else None
+    )
     if current:
-        try:
-            plan_ns = plan_model.plan_path(current).stat().st_mtime_ns
-        except (OSError, ValueError):
-            plan_ns = 0
+        for candidate in (
+            plan_model.plan_path(current),
+            *(
+                [local_tasks / f"{current}.plan.json", local_tasks / f"{current}.jsonl"]
+                if local_tasks is not None
+                else []
+            ),
+            plan_model.task_ledger.ledger(current),
+        ):
+            try:
+                ns = candidate.stat().st_mtime_ns
+                if ns > plan_ns:
+                    plan_ns = ns
+            except (OSError, ValueError):
+                continue
     if latest:
-        try:
-            root_ns = plan_model.task_ledger.tasks_root().stat().st_mtime_ns
-        except OSError:
-            root_ns = 0
+        for tdir in (plan_model.task_ledger.tasks_root(), *([local_tasks] if local_tasks is not None else [])):
+            try:
+                ns = tdir.stat().st_mtime_ns
+                if ns > root_ns:
+                    root_ns = ns
+            except OSError:
+                continue
         session_ns = plan_model.active_state_mtime_ns(root=root, terminal_key=terminal_key)
     return (plan_ns, root_ns, session_ns)
 
@@ -350,11 +382,11 @@ def _format_tty_frame(
         lines = lines[:max_lines]
     prefix = "\033[?2026h\033[2J\033[H\033[?7l" if full_clear else "\033[?2026h\033[H\033[?7l"
     if not lines:
-        return f"{prefix}\033[2K\033[J\033[?7h\033[?2026l"
+        return f"{prefix}\033[2K\033[J\033[1;1H\033[?7h\033[?2026l"
     parts = [_anchor_tty_line(ln, idx) for idx, ln in enumerate(lines, start=1)]
     if term_rows is None or len(lines) < term_rows:
         parts.append(f"\033[{len(lines) + 1};1H\033[J")
-    return f"{prefix}{''.join(parts)}\033[?7h\033[?2026l"
+    return f"{prefix}{''.join(parts)}\033[1;1H\033[?7h\033[?2026l"
 
 
 def watch_task(
@@ -405,6 +437,8 @@ def watch_task(
 
     def _on_winch(_signum=None, _frame=None) -> None:
         winch_fired[0] = True
+        if hasattr(plan_pane, "invalidate_tmux_width_cache"):
+            plan_pane.invalidate_tmux_width_cache()
 
     if is_tty and alt_screen:
         try:
@@ -458,11 +492,21 @@ def watch_task(
                     plan = plan_model.load(current)
                 except (OSError, plan_model.PlanError):
                     plan = None
-                if plan is None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
-                    try:
-                        plan = plan_model._load_from_dir(current, plan_model._state_dir_for(root) / "tasks")
-                    except (OSError, plan_model.PlanError):
-                        plan = None
+                if not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+                    local_tasks = plan_model._state_dir_for(root) / "tasks"
+                    local_file = local_tasks / f"{current}.plan.json"
+                    global_file = plan_model.plan_path(current)
+                    use_local = plan is None and local_file.is_file()
+                    if not use_local and local_file.is_file() and global_file.is_file():
+                        try:
+                            use_local = local_file.stat().st_mtime_ns > global_file.stat().st_mtime_ns
+                        except OSError:
+                            use_local = False
+                    if use_local:
+                        try:
+                            plan = plan_model._load_from_dir(current, local_tasks)
+                        except (OSError, plan_model.PlanError):
+                            pass
             now = time.monotonic()
             if owned and now - last_heartbeat >= 5.0:
                 try:

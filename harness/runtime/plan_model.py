@@ -413,6 +413,10 @@ def fresh_plan(
 
 def read_raw(task: str) -> dict | None:
     path = plan_path(task)
+    if not path.is_file() and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+        rdir = _repo_tasks_dir_from_cwd()
+        if rdir is not None and (rdir / f"{task}.plan.json").is_file():
+            path = rdir / f"{task}.plan.json"
     if not path.is_file():
         return None
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -659,10 +663,15 @@ def _prune_stale_registries(tdir: Path, *, root: Path | None = None, now: float 
                         pass
 
 
+def unwrap_session_id(session_id: object) -> str:
+    clean = str(session_id or "").strip()
+    return clean.split("__agent__", 1)[0].strip() if "__agent__" in clean else clean
+
+
 def _scope_ids(session_id: str, terminal_key: str, root: Path | None) -> tuple[str, str, str, str]:
-    explicit_sid = str(session_id or "").strip()
+    explicit_sid = unwrap_session_id(session_id)
     explicit_tkey = str(terminal_key or "").strip()
-    sid = explicit_sid or ("" if explicit_tkey else user_paths.resolve_env_session_id())
+    sid = explicit_sid or ("" if explicit_tkey else unwrap_session_id(user_paths.resolve_env_session_id()))
     tkey = explicit_tkey or current_terminal_key(root)
     return explicit_sid, explicit_tkey, sid, tkey
 
@@ -804,15 +813,12 @@ def read_active_session(*, root: Path | None = None, session_id: str = "", termi
     return None
 
 
-def begin_session(
-    session_id: str,
-    *,
-    root: Path | None = None,
-    terminal_key: str = "",
-    now: float | None = None,
-) -> dict:
+def begin_session(session_id: str, *, root: Path | None = None, terminal_key: str = "", now: float | None = None) -> dict:
     """Start a fresh top-level session scoped to its terminal tab without clobbering other active tabs."""
-    sid = str(session_id or "").strip()
+    raw_sid = str(session_id or "").strip()
+    if "__agent__" in raw_sid:
+        return read_active_session(root=root, session_id=unwrap_session_id(raw_sid), terminal_key=terminal_key) or {}
+    sid = unwrap_session_id(raw_sid)
     tkey = str(terminal_key or "").strip() or current_terminal_key(root)
     ts = round(time.time() if now is None else float(now), 3)
     _prune_stale_registries(_active_tasks_dir(root=root), root=root, now=ts)
@@ -845,14 +851,7 @@ def begin_session(
     return payload
 
 
-def bind_active_task(
-    task: str,
-    *,
-    session_id: str = "",
-    terminal_key: str = "",
-    root: Path | None = None,
-    now: float | None = None,
-) -> dict:
+def bind_active_task(task: str, *, session_id: str = "", terminal_key: str = "", root: Path | None = None, now: float | None = None) -> dict:
     """Bind the current session/terminal pointer to *task* (or '' to clear)."""
     clean_task = str(task or "").strip()
     if clean_task and not task_ledger.NAME_RE.match(clean_task):
@@ -1055,7 +1054,18 @@ def project_status(task: str, plan: dict | None = None) -> dict:
     """Overlay the latest plan-step ledger row onto a copy of the plan."""
     if plan is None and (plan := read_raw(task)) is None:
         raise PlanError(["no plan"])
-    return _overlay_rows(plan, task_ledger.entries(task))
+    rows = list(task_ledger.entries(task))
+    if not rows and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+        rdir = _repo_tasks_dir_from_cwd()
+        if rdir is not None and (lfile := rdir / f"{task}.jsonl").is_file():
+            for ln in lfile.read_text(encoding="utf-8", errors="replace").splitlines():
+                if ln.strip():
+                    try:
+                        if isinstance(r := json.loads(ln), dict):
+                            rows.append(r)
+                    except json.JSONDecodeError:
+                        pass
+    return _overlay_rows(plan, rows)
 
 
 def load(task: str) -> dict | None:
@@ -1644,9 +1654,14 @@ def apply_fold(task: str, tool: str, payload: dict, *, session_id: str = "") -> 
     all_existing_terminal = bool(existing) and all(
         isinstance(step, dict) and step.get("status") in TERMINAL_STATUSES for step in existing
     )
+    has_autoseed = any(isinstance(s, dict) and s.get("intent") == "autoseeded" for s in existing)
     if tool.strip().casefold() in _FULL_LIST_TODO_TOOLS_FOLDED and folded:
-        if all_existing_terminal or (not is_merge and _title_overlap(existing, folded) < 0.40):
-            reset_plan(task, session_id=session_id)
+        if has_autoseed and not all_existing_terminal:
+            plan["steps"] = [s for s in existing if not (isinstance(s, dict) and s.get("intent") == "autoseeded")]
+            if goal_override:
+                plan["goal"] = goal_override
+        elif all_existing_terminal or (not is_merge and _title_overlap(existing, folded) < 0.40):
+            reset_plan(task, session_id=unwrap_session_id(session_id))
             goal = goal_override or plan.get("goal") or "Active session checklist"
             new_plan = fresh_plan(task, folded, goal=goal)
             save(new_plan)

@@ -602,6 +602,13 @@ def _popen(argv: list[str], *, cwd: str | None = None, **kwargs: object) -> str:
     return "launched"
 
 
+_TMUX_WIDTH_CACHE: dict[str, tuple[float, str, int | None]] = {}
+
+
+def invalidate_tmux_width_cache() -> None:
+    _TMUX_WIDTH_CACHE.clear()
+
+
 def _tmux_prefix(env: Mapping[str, str]) -> tuple[list[str], bool]:
     raw = str(env.get("TMUX") or "").strip()
     sock = raw.split(",", 1)[0].strip() if raw else ""
@@ -609,6 +616,68 @@ def _tmux_prefix(env: Mapping[str, str]) -> tuple[list[str], bool]:
     if real and Path(sock).name not in {"", "default"}:
         return ["tmux", "-S", sock], True
     return ["tmux"], real
+
+
+def _query_tmux_pane_min_width(env: Mapping[str, str] | None = None) -> tuple[str, int | None]:
+    eff = os.environ if env is None else env
+    if not eff.get("TMUX") or not shutil.which("tmux"):
+        return "", None
+    tpfx, real_sock = _tmux_prefix(eff)
+    if not real_sock:
+        return "", None
+    tp = str(eff.get("TMUX_PANE") or "").strip()
+    ck = f"{eff.get('TMUX')}|{tp}"
+    now = time.monotonic()
+    hit = _TMUX_WIDTH_CACHE.get(ck)
+    if hit is not None and (now - hit[0]) < 0.5:
+        return hit[1], hit[2]
+    tgt = ["-t", tp] if tp.startswith("%") else []
+    try:
+        info = subprocess.run([*tpfx, "display-message", *tgt, "-p", "#{session_name}	#{pane_tty}	#{window_width}	#{pane_width}"], capture_output=True, text=True, timeout=0.4, check=False)
+        if info.returncode != 0 or not info.stdout.strip():
+            _TMUX_WIDTH_CACHE[ck] = (now, "", None)
+            return "", None
+        parts = info.stdout.strip().split("	")
+        sess_name, pane_tty = parts[0], (parts[1] if len(parts) > 1 else "")
+        win_w = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+        pane_w = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
+        cl = subprocess.run([*tpfx, "list-clients", *(["-t", sess_name] if sess_name else []), "-F", "#{client_width}	#{client_flags}"], capture_output=True, text=True, timeout=0.4, check=False)
+        active_w: list[int] = []
+        all_w: list[int] = []
+        if cl.returncode == 0:
+            for ln in cl.stdout.splitlines():
+                cols_s, _, flags_s = ln.partition("	")
+                if cols_s.strip().isdigit() and (cw := int(cols_s.strip())) > 0:
+                    all_w.append(cw)
+                    if "ignore-size" not in {f.strip() for f in flags_s.split(",") if f.strip()}:
+                        active_w.append(cw)
+        pool = active_w or all_w
+        if not pool:
+            _TMUX_WIDTH_CACHE[ck] = (now, pane_tty, None)
+            return pane_tty, None
+        min_cw = min(pool)
+        eff_w = max(MIN_PANE_COLS, int(pane_w * min_cw / win_w)) if (win_w > 0 and 0 < pane_w < win_w) else min_cw
+        _TMUX_WIDTH_CACHE[ck] = (now, pane_tty, eff_w)
+        return pane_tty, eff_w
+    except Exception:
+        return "", None
+
+
+def tmux_client_min_width(env: Mapping[str, str] | None = None) -> int | None:
+    return _query_tmux_pane_min_width(env)[1]
+
+
+def clamp_tmux_tty_width(fd: int, cols: int, env: Mapping[str, str] | None = None) -> int:
+    pane_tty, eff_w = _query_tmux_pane_min_width(env)
+    if eff_w is None or eff_w <= 0:
+        return cols
+    if pane_tty:
+        try:
+            if os.ttyname(fd) != pane_tty:
+                return cols
+        except OSError:
+            return cols
+    return max(20, min(cols, eff_w))
 
 
 def _apple_escape(text: str) -> str:
@@ -628,7 +697,6 @@ def _spawn_native(cmd: list[str], env: Mapping[str, str], *, position: str = "bo
         r = _run([*tpfx, "split-window", "-v" if hz else "-h", *(["-b"] if bef else []), "-l", str(dim), *tgt, *cwd_args, "-d", q], cwd=cwd)
         if real_sock:
             _q(subprocess.run, [*tpfx, "set-option", "-gq", "mouse", "on"], timeout=1, check=False)
-            _q(subprocess.run, [*tpfx, "set-option", "-gq", "window-size", "latest"], timeout=1, check=False)
         return r
     kw = str(env.get("KITTY_WINDOW_ID") or "").strip()
     kto = str(env.get("KITTY_LISTEN_ON") or "").strip()
