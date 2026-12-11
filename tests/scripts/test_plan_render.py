@@ -270,3 +270,29 @@ def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
             assert cx == 60
         finally:
             subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)
+
+
+def test_rc06_inner_horizontal_padding_and_bright_cyan_border_contrast():
+    plan = {
+        "task": "pad-check",
+        "steps": [
+            {"id": "s1", "title": "Verify inner horizontal margin next to vertical borders", "status": "in_progress", "activeText": "Checking padding"},
+            {"id": "s2", "title": "Confirm scrollbar and empty Ready frame keep exact width", "status": "pending"},
+        ],
+    }
+    caps_color = plan_render.fixed_caps(unicode=True, width=72, tty=True, color="truecolor")
+    tui_color = plan_render.render_tui(plan, caps_color, elapsed_seconds=12)
+    empty_color = plan_render.render_empty_tui(caps_color, session_id="b361f645-286", elapsed_seconds=4)
+
+    # High-contrast bright cyan (\x1b[96m) active borders on both active and Ready boxes.
+    assert "\x1b[96m╭─\x1b[0m" in tui_color
+    assert "\x1b[96m│\x1b[0m " in tui_color
+    assert "\x1b[96m╭─\x1b[0m" in empty_color
+    assert "\x1b[96m│\x1b[0m " in empty_color
+
+    for frame in (tui_color, empty_color):
+        plain_lines = [plan_render._strip_ansi(ln) for ln in frame.splitlines()]
+        assert all(plan_render.display_width(ln) == 72 for ln in plain_lines)
+        for body_ln in plain_lines[1:-1]:
+            # Every interior row at width >= 44 has 1-cell left and right breathing padding inside │ ... │.
+            assert body_ln.startswith("│ ") and body_ln.endswith(" │"), f"missing inner padding: {body_ln!r}"

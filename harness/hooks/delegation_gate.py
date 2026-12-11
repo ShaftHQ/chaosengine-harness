@@ -1944,14 +1944,12 @@ def _plan_model():
     return _load_runtime("runtime/plan_model.py")
 
 
-def _plan_task(root: Path | None = None) -> str:
+def _plan_task(root: Path | None = None, session_id: str = "") -> str:
     try:
-        return _autoseed().resolve_active_plan(root)
+        return _autoseed().resolve_active_plan(root, session_id=session_id)
     except Exception:
         task = os.environ.get("CHAOS_ENGINE_PLAN_TASK", "").strip()
-        if task and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", task):
-            return task
-        return "session"
+        return task if (task and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", task)) else "session"
 
 
 def _step_id(role: str, target: str) -> str:
@@ -1974,115 +1972,131 @@ def _role_target(tool_input: object, receipt: dict | None, kind: str) -> tuple[s
     return role[:40] or "writer", (target or "task")[:80]
 
 
-def _plan_step_path(root: Path) -> Path:
-    return root / _PLAN_STEP_NAME
-
-
-def _remember_step(root: Path, step_id: str, task: str) -> None:
-    path = _plan_step_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"step": step_id, "task": task, "tasks": os.environ.get("CHAOS_ENGINE_TASKS_DIR", "")}) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _close_delegation(cwd: Path, status: str) -> None:
-    root = project_root(cwd)
-    path = _plan_step_path(root)
+def _state_dir_dg(root: Path) -> Path:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        return _plan_model()._state_dir_for(root)
+    except Exception:
+        return root / ".chaos-engine-state"
+
+
+def _plan_step_path(root: Path) -> Path:
+    return _state_dir_dg(root) / "delegation-plan-step.json"
+
+
+def _call_step_path(root: Path, call_id: str) -> Path | None:
+    clean = re.sub(r"[^A-Za-z0-9_.:-]", "", str(call_id or "").strip())[:80]
+    return (_state_dir_dg(root) / "delegation-steps" / f"{clean}.json") if clean else None
+
+
+def has_open_delegation_step(root: Path, *, call_id: str = "") -> bool:
+    cpath = _call_step_path(root, call_id)
+    if cpath is not None and cpath.is_file():
+        return True
+    if _plan_step_path(root).is_file() or (root / _PLAN_STEP_NAME).is_file():
+        return True
+    sdir = _state_dir_dg(root) / "delegation-steps"
+    return bool(sdir.is_dir() and any(sdir.glob("*.json")))
+
+
+def _remember_step(root: Path, step_id: str, task: str, *, call_id: str = "") -> None:
+    body = json.dumps({"step": step_id, "task": task, "tasks": os.environ.get("CHAOS_ENGINE_TASKS_DIR", ""), "call_id": call_id}) + "\n"
+    for path in (_plan_step_path(root), _call_step_path(root, call_id)):
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body, encoding="utf-8")
+
+
+def _close_delegation(cwd: Path, status: str, *, call_id: str = "") -> None:
+    root = project_root(cwd)
+    cpath = _call_step_path(root, call_id)
+    primary = _plan_step_path(root)
+    legacy = root / _PLAN_STEP_NAME
+    chosen = cpath if (cpath is not None and cpath.is_file()) else (primary if primary.is_file() else (legacy if legacy.is_file() else None))
+    if chosen is None:
+        sdir = _state_dir_dg(root) / "delegation-steps"
+        cand = sorted(sdir.glob("*.json"), key=lambda p: p.stat().st_mtime) if sdir.is_dir() else []
+        chosen = cand[0] if cand else None
+    if chosen is None:
+        return
+    try:
+        raw = json.loads(chosen.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return
-    step_id = str(raw.get("step") or "")
-    task = str(raw.get("task") or "")
+    step_id, task = str(raw.get("step") or ""), str(raw.get("task") or "")
     if not step_id or not task:
         return
-    end = "failed" if status == "failed" else "done"
-    tasks = str(raw.get("tasks") or "")
-    previous = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+    end, tasks, previous = ("failed" if status == "failed" else "done"), str(raw.get("tasks") or ""), os.environ.get("CHAOS_ENGINE_TASKS_DIR")
     if tasks:
         os.environ["CHAOS_ENGINE_TASKS_DIR"] = tasks
     try:
-        _autoseed().record_delegation_end(task, step_id, status=end, note=end)
+        _autoseed().record_delegation_end(task, step_id, status=end, note=end, root=root)
     finally:
         if tasks:
             if previous is None:
                 os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
             else:
                 os.environ["CHAOS_ENGINE_TASKS_DIR"] = previous
+    for p in (chosen, primary if primary == chosen or not call_id or _read_step_id(primary) == step_id else None, legacy if legacy != primary and _read_step_id(legacy) == step_id else None):
+        if p is not None:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _read_step_id(path: Path) -> str:
     try:
-        path.unlink()
-    except OSError:
-        pass
+        return str(json.loads(path.read_text(encoding="utf-8")).get("step") or "") if path.is_file() else ""
+    except (OSError, json.JSONDecodeError):
+        return ""
 
 
-def note_subagent_stop(cwd: Path, *, failed: bool = False) -> None:
+def note_subagent_stop(cwd: Path, *, failed: bool = False, call_id: str = "") -> None:
     """SubagentStop: mark the open delegation step done or failed."""
-    _close_delegation(cwd, "failed" if failed else "done")
+    _close_delegation(cwd, "failed" if failed else "done", call_id=call_id)
 
 
-
-def _open_named(root: Path, step_id: str, role: str, target: str) -> None:
-    autoseed = _autoseed()
-    model = _plan_model()
-    task = _plan_task(root)
-    active = f"{role}/{target}"
-    previous = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
-    scoped = False
-    if not previous and model.load(task) is None:
-        os.environ["CHAOS_ENGINE_TASKS_DIR"] = (root / ".chaos-engine-state" / "tasks").as_posix()
+def _open_named(root: Path, step_id: str, role: str, target: str, *, session_id: str = "", call_id: str = "") -> None:
+    autoseed, model = _autoseed(), _plan_model()
+    task, active = _plan_task(root, session_id=session_id), f"{role}/{target}"
+    previous, scoped = os.environ.get("CHAOS_ENGINE_TASKS_DIR"), False
+    local_tasks = _state_dir_dg(root) / "tasks"
+    if not previous and ((local_tasks / f"{task}.plan.json").is_file() or (not session_id and model.load(task) is None)):
+        os.environ["CHAOS_ENGINE_TASKS_DIR"] = local_tasks.as_posix()
         scoped = True
     try:
         existing = model.load(task)
-        has_step = bool(
-            existing is not None
-            and any(isinstance(s, dict) and s.get("id") == step_id for s in existing.get("steps") or [])
-        )
-        real_open = (
-            [
-                s
-                for s in existing.get("steps") or []
-                if isinstance(s, dict)
-                and not autoseed._is_delegation(s)
-                and str(s.get("title") or "") != "Session started"
-                and s.get("status") in {"pending", "in_progress"}
-            ]
-            if existing is not None and not has_step
-            else []
-        )
-        matched = (
-            autoseed.match_step(
-                {"steps": real_open},
-                f"{role} {target}",
-                statuses=frozenset({"pending", "in_progress"}),
-                allow_sequential=True,
-            )
-            if real_open
-            else None
-        )
+        has_step = bool(existing is not None and any(isinstance(s, dict) and s.get("id") == step_id for s in existing.get("steps") or []))
+        real_open = [s for s in (existing.get("steps") or []) if isinstance(s, dict) and not autoseed._is_delegation(s) and not autoseed.is_autoseeded_step(s) and s.get("status") in {"pending", "in_progress"}] if (existing is not None and not has_step) else []
+        matched = autoseed.match_step({"steps": real_open}, f"{role} {target}", statuses=frozenset({"pending", "in_progress"}), allow_sequential=True) if real_open else None
         if matched is not None:
             matched_id = str(matched.get("id") or step_id)
-            autoseed.advance_matching_step(
-                task,
-                matched_id,
-                to_status="in_progress",
-                active_text=active,
-                note=active,
-            )
-            _remember_step(root, matched_id, task)
+            autoseed.advance_matching_step(task, matched_id, to_status="in_progress", active_text=active, note=active, root=root)
+            _remember_step(root, matched_id, task, call_id=call_id)
             return
-        plan = autoseed.record_delegation_start(task, step_id, active, note=active)
+        plan = autoseed.record_delegation_start(task, step_id, active, note=active, root=root, session_id=session_id)
         for step in plan.get("steps") or []:
             if step.get("id") == step_id:
                 step["activeText"] = model.collapse(active)
                 model._status_row(task, step)
                 break
-        model.save(plan)
-        _remember_step(root, step_id, task)
+        autoseed._save_atomic(plan, root=root)
+        _remember_step(root, step_id, task, call_id=call_id)
     finally:
         if scoped:
             os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+
+
+def _maybe_open_subagent_step(tool_input: object, cwd: Path, default_kind: str, *, session_id: str = "", call_id: str = "") -> None:
+    root = project_root(cwd)
+    st = _state_dir_dg(root)
+    if not (session_id or os.environ.get("CHAOS_ENGINE_TASKS_DIR") or os.environ.get("CHAOS_ENGINE_PLAN_TASK") or (st / "tasks").is_dir() or (st / "plan-watch.json").is_file()):
+        return
+    try:
+        role, target = _role_target(tool_input, None, default_kind)
+        _open_named(root, _step_id(role, target), role, target, session_id=session_id, call_id=call_id)
+    except Exception:
+        pass
 
 
 def _is_brief_candidate_path(path: Path, raw: str, receipts: list[dict]) -> bool:
@@ -2170,26 +2184,18 @@ def _subagent_pillars_denial(
     return companion_flags_denied(corpus)
 
 
-def _writer_allow(
-    kind: str,
-    tool_input: object,
-    commands: tuple[str, ...],
-    cwd: Path,
-    receipts: list[dict],
-) -> str | None:
+def _writer_allow(kind: str, tool_input: object, commands: tuple[str, ...], cwd: Path, receipts: list[dict], *, session_id: str = "", call_id: str = "") -> str | None:
     if kind not in {"host-writer", "free-writer"}:
         return None
-    denied = _subagent_pillars_denial(tool_input, commands, cwd, receipts)
-    if denied:
+    if denied := _subagent_pillars_denial(tool_input, commands, cwd, receipts):
         return denied
     for receipt in receipts:
-        denied = audit_writer_tier(receipt, tool_input)
-        if denied:
+        if denied := audit_writer_tier(receipt, tool_input):
             return denied
     receipt = receipts[0] if receipts else None
     role, target = _role_target(tool_input, receipt, kind)
     step_id = str((receipt or {}).get("plan_step") or "") or _step_id(role, target)
-    _open_named(project_root(cwd), step_id, role, target)
+    _open_named(project_root(cwd), step_id, role, target, session_id=session_id, call_id=call_id)
     return None
 
 
@@ -2231,70 +2237,53 @@ def writer_block(
     commit_review: bool = True,
     is_subagent: bool = False,
     session_id: str = "",
+    call_id: str = "",
 ) -> str | None:
-    script_denial = _orchestrate_script_denial(
-        tool_name, tool_input, commands, cwd, session_id=session_id
-    )
-    if script_denial:
+    if script_denial := _orchestrate_script_denial(tool_name, tool_input, commands, cwd, session_id=session_id):
         return script_denial
     kind = classify(tool_name, tool_input, commands)
     subagent_spawn = _WRITER_TOOL.search(tool_name or "") is not None or kind == "free-writer"
     if kind is None:
         if subagent_spawn:
-            return _subagent_pillars_denial(tool_input, commands, cwd, [])
+            if denied := _subagent_pillars_denial(tool_input, commands, cwd, []):
+                return denied
+            _maybe_open_subagent_step(tool_input, cwd, "research", session_id=session_id, call_id=call_id)
         return None
-    if kind in {"host-writer", "free-writer"}:
-        missing_entry = _micro_worker_entry_denial(tool_input, commands, cwd=cwd)
-        if missing_entry:
-            return missing_entry
-    if kind == "review" or (
-        kind == "host-writer"
-        and _recorded_tier(cwd) == "small"
-        and _readonly_same_host_reviewer(tool_input)
-    ):
-        denied = _subagent_pillars_denial(tool_input, commands, cwd, [])
-        if denied:
+    if kind in {"host-writer", "free-writer"} and (missing_entry := _micro_worker_entry_denial(tool_input, commands, cwd=cwd)):
+        return missing_entry
+    if kind == "review" or (kind == "host-writer" and _recorded_tier(cwd) == "small" and _readonly_same_host_reviewer(tool_input)):
+        if denied := _subagent_pillars_denial(tool_input, commands, cwd, []):
             return denied
-        return _review_chain_block(tool_input, cwd, commit=commit_review, now=now)
+        if rev_block := _review_chain_block(tool_input, cwd, commit=commit_review, now=now):
+            return rev_block
+        _maybe_open_subagent_step(tool_input, cwd, "review", session_id=session_id, call_id=call_id)
+        return None
     root = project_root(cwd)
     receipts = live_receipts(root, now)
-    # Briefs are written before a free receipt exists, and again while it is active.
-    # A product path in the same call still needs rung=direct on its own root.
     if kind == "direct-edit" and _briefs_only(tool_input, receipts):
         return None
     if kind == "direct-edit":
         return _direct_edit_block(tool_input, cwd, root, now, session_id=session_id)
     if len(receipts) > 1:
-        denied = _matched_writer_block(kind, tool_input, commands, cwd, receipts)
-        if denied:
+        if denied := _matched_writer_block(kind, tool_input, commands, cwd, receipts):
             return denied
-        return _writer_allow(kind, tool_input, commands, cwd, receipts)
+        return _writer_allow(kind, tool_input, commands, cwd, receipts, session_id=session_id, call_id=call_id)
     receipt = receipts[0] if receipts else None
     if receipt is None:
-        denied = _small_product_reviewer_denial(tool_input, cwd)
-        if denied:
+        if denied := _small_product_reviewer_denial(tool_input, cwd):
             return denied
-        return (
-            "delegation ladder: record a receipt before this writer "
-            "(python3 .chaos-engine/hooks/delegation_gate.py record)."
-        )
-    problem = validate(receipt)
-    if problem:
+        return "delegation ladder: record a receipt before this writer (python3 .chaos-engine/hooks/delegation_gate.py record)."
+    if problem := validate(receipt):
         return f"delegation ladder: receipt is not valid ({problem})."
     if kind == "host-writer" and receipt.get("rung") != "paid":
-        denied = _small_product_reviewer_denial(tool_input, cwd)
-        if denied:
+        if denied := _small_product_reviewer_denial(tool_input, cwd):
             return denied
         return "delegation ladder: a host writer is the paid fallback. The receipt rung is not paid."
     if kind == "free-writer" and receipt.get("rung") != "free":
         return "delegation ladder: a free writer needs rung=free."
-    if kind == "free-writer":
-        command_text = "\n".join(commands) or _blob(tool_input)
-        problem = _free_problem(receipt, command_text)
-        if problem:
-            return problem
-        return _writer_allow(kind, tool_input, commands, cwd, [receipt])
-    return _writer_allow(kind, tool_input, commands, cwd, [receipt])
+    if kind == "free-writer" and (problem := _free_problem(receipt, "\n".join(commands) or _blob(tool_input))):
+        return problem
+    return _writer_allow(kind, tool_input, commands, cwd, [receipt], session_id=session_id, call_id=call_id)
 
 
 def _load_runtime(relative: str):

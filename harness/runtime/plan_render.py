@@ -219,6 +219,19 @@ def _paint(text: str, *codes: str, enabled: bool) -> str:
     return f"{prefix}{text}\x1b[0m"
 
 
+def _clamp_tmux_cols(fd: int, cols: int) -> int:
+    if not os.environ.get("TMUX") or not os.environ.get("TMUX_PANE"):
+        return cols
+    try:
+        import plan_pane
+
+        if hasattr(plan_pane, "clamp_tmux_tty_width"):
+            return plan_pane.clamp_tmux_tty_width(fd, cols)
+    except Exception:
+        pass
+    return cols
+
+
 def live_terminal_size(stream=None, fallback: tuple[int, int] = (80, 24)) -> tuple[int, int]:
     """Query live (cols, rows) from stream's OS TTY fd when available, else shutil fallback."""
     targets = [stream] if stream is not None else [sys.stdout, sys.stderr]
@@ -243,13 +256,13 @@ def live_terminal_size(stream=None, fallback: tuple[int, int] = (80, 24)) -> tup
                 raw = _fcntl.ioctl(fd, _termios.TIOCGWINSZ, b"\x00" * 8)
                 rows, cols, _, _ = struct.unpack("HHHH", raw)
                 if cols > 0 and rows > 0:
-                    return int(cols), int(rows)
+                    return _clamp_tmux_cols(fd, int(cols)), int(rows)
             except OSError:
                 pass
         try:
             sz = os.get_terminal_size(fd)
             if sz.columns > 0 and sz.lines > 0:
-                return int(sz.columns), int(sz.lines)
+                return _clamp_tmux_cols(fd, int(sz.columns)), int(sz.lines)
         except OSError:
             pass
     sz = ce_ui.shutil.get_terminal_size(fallback)
@@ -468,7 +481,7 @@ def _render_step_rows(
             for sub_i, sub_seg in enumerate(sub_wrapped):
                 tail = step_clock if sub_i == len(sub_wrapped) - 1 else ""
                 lead = indent if sub_i == 0 else " " * indent_w
-                rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}{tail}", inner), "36", enabled=use_color)))
+                rows.append(frame_row(_paint(clip(f"{lead}{sub_seg}{tail}", inner), "96", enabled=use_color)))
         elif status in {"failed", "blocked"} and note_text:
             indent = "  " + arrow + " "
             indent_w = _visible_len(indent)
@@ -516,6 +529,9 @@ def render_tui(
     n_active = sum(1 for s in steps if s.get("status") == "in_progress")
     n_fail = sum(1 for s in steps if s.get("status") == "failed")
     inner = width - 2
+    pad_x = 1 if width >= 44 else 0
+    content_w = inner - (2 * pad_x)
+    pad_str = " " * pad_x
     task_name = _sanitize_inline(plan.get("task") or "", ascii_only=not uni).strip()
     disp_title = display_title(plan, ascii_only=not uni)
     label = task_name or disp_title
@@ -527,13 +543,14 @@ def render_tui(
     empty_ch = "░" if uni else "-"
     arrow = "↳" if uni else "->"
     sep = " · " if uni else " - "
+    border_code = "96"
 
     def clip(text: str, budget: int) -> str:
         return _clip_visible(text, budget, unicode=uni)
 
     def frame_row(payload: str) -> str:
-        padded = _pad_visible(payload, inner, unicode=uni)
-        border_v = _paint(v, "36", enabled=use_color)
+        padded = pad_str + _pad_visible(payload, content_w, unicode=uni) + pad_str
+        border_v = _paint(v, border_code, enabled=use_color)
         return f"{border_v}{padded}{border_v}"
 
     if use_color:
@@ -543,16 +560,16 @@ def render_tui(
         fill_dash = max(0, inner - 1 - _visible_len(header_tag))
         top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
         top_line = (
-            _paint(f"{tl}{h}", "36", enabled=True)
+            _paint(f"{tl}{h}", border_code, enabled=True)
             + _paint(header_tag, "1", "96", enabled=True)
-            + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
+            + _paint(f"{h * fill_dash}{tr}", border_code, enabled=True)
         )
         if _visible_len(top_raw) > width:
-            top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
-        bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
+            top_line = _paint(tl + (h * inner) + tr, border_code, enabled=True)
+        bot_line = _paint(bl + (h * inner) + br, border_code, enabled=True)
 
         pct_text = f" {pct:3d}%"
-        bar_w = max(6, inner - len(pct_text))
+        bar_w = max(6, content_w - len(pct_text))
         filled_w = 0 if total == 0 else min(bar_w, int(round((done / total) * bar_w)))
         bar_row = (
             _paint(fill_ch * filled_w, "32", enabled=True)
@@ -560,20 +577,20 @@ def render_tui(
             + _paint(pct_text, "1", "97", enabled=True)
         )
         summary = f"{done}/{total} done{sep}{pct}%{sep}Active: {n_active}{sep}Failed: {n_fail}{sep}{clock_str}"
-        summary_row = _paint(clip(summary, inner), "1", enabled=True)
+        summary_row = _paint(clip(summary, content_w), "1", enabled=True)
         head_lines = [top_line, frame_row(bar_row), frame_row(summary_row)]
         if disp_title != "Plan" and task_name and disp_title != task_name:
-            head_lines.append(frame_row(_paint(clip(disp_title, inner), "2", enabled=True)))
+            head_lines.append(frame_row(_paint(clip(disp_title, content_w), "2", enabled=True)))
     else:
         tl, tr, bl, br = ("┌", "┐", "└", "┘") if uni else ("+", "+", "+", "+")
         top_line = tl + (h * inner) + tr
         bot_line = bl + (h * inner) + br
         stats = f" {done}/{total} ({pct}%) {clock_str}" if width >= 44 else f" {done}/{total} {clock_str}"
-        title_budget = max(4, inner - _visible_len(stats))
+        title_budget = max(4, content_w - _visible_len(stats))
         header_title = clip(disp_title if disp_title != "Plan" else label, title_budget)
-        header = clip(f"{header_title}{stats}", inner)
-        filled_w = 0 if total == 0 else min(inner, int(round((done / total) * inner)))
-        bar = (fill_ch * filled_w + empty_ch * (inner - filled_w))[:inner]
+        header = clip(f"{header_title}{stats}", content_w)
+        filled_w = 0 if total == 0 else min(content_w, int(round((done / total) * content_w)))
+        bar = (fill_ch * filled_w + empty_ch * (content_w - filled_w))[:content_w]
         head_lines = [top_line, frame_row(header), frame_row(bar)]
 
     now_ts = time.time()
@@ -585,15 +602,16 @@ def render_tui(
             footer_raw = f"Updated {stamp}{sep}watching {watch_label}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
         else:
             footer_raw = f"Updated {stamp}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
-        footer = clip(footer_raw, inner)
+        footer = clip(footer_raw, content_w)
         footer_lines.append(frame_row(_paint(footer, "2", enabled=use_color)))
 
     if scroll_offset is not None:
         cap, sp = max(1, (max_rows - len(head_lines) - len(footer_lines) - 1) if (max_rows and max_rows > 0) else 9999), []
         kw = dict(width=width, use_color=use_color, uni=uni, marks=marks, arrow=arrow, elapsed_seconds=elapsed_seconds, now_ts=now_ts, frame_row=lambda s: s, clip=clip, active_span=sp)
-        raw, hn, ts = _render_step_rows(steps, inner=inner, **kw), ("↑↓/Wheel scroll · +/- resize" if uni else "Up/Dn scroll - +/- resize"), time.strftime("%H:%M:%S", time.localtime(now_ts))
-        if len(raw) > cap and inner > 10:
-            raw = _render_step_rows(steps, inner=inner - 1, **kw)
+        raw, hn, ts = _render_step_rows(steps, inner=content_w, **kw), ("↑↓/Wheel scroll · +/- resize" if uni else "Up/Dn scroll - +/- resize"), time.strftime("%H:%M:%S", time.localtime(now_ts))
+        if len(raw) > cap and content_w > 10:
+            sb_body_w = inner - 1 - pad_x
+            raw = _render_step_rows(steps, inner=sb_body_w, **kw)
             s0, s1 = (sp[0] if sp else None), (sp[1] if len(sp) > 1 else (sp[0] if sp else None))
             si, ei = compute_scroll_window(len(raw), cap, scroll_offset, s1 if (auto_follow and s0 is not None and s1 is not None and s1 - s0 < cap) else s0, auto_follow)
             if auto_follow and s0 is not None and s0 < si:
@@ -602,11 +620,11 @@ def render_tui(
             vn = max(1, len(vis))
             th = max(1, min(vn, round(vn * vn / tn)))
             tt = round((si / max(1, tn - vn)) * (vn - th))
-            tg, kg, bv = _paint("█" if uni else "#", "1", "96", enabled=use_color), _paint("░" if uni else "|", "2", enabled=use_color), _paint(v, "36", enabled=use_color)
-            sr, fr = [f"{bv}{_pad_visible(r, inner - 1, unicode=uni)}{tg if tt <= i < tt + th else kg}{bv}" for i, r in enumerate(vis)], f"rows {si + 1}{'–' if uni else '-'}{ei}/{tn}{sep}{hn}{sep}Updated {ts}{sep}Reopen: ce-plan"
+            tg, kg, bv = _paint("█" if uni else "#", "1", "96", enabled=use_color), _paint("░" if uni else "|", "2", enabled=use_color), _paint(v, border_code, enabled=use_color)
+            sr, fr = [f"{bv}{pad_str}{_pad_visible(r, sb_body_w, unicode=uni)}{tg if tt <= i < tt + th else kg}{bv}" for i, r in enumerate(vis)], f"rows {si + 1}{'–' if uni else '-'}{ei}/{tn}{sep}{hn}{sep}Updated {ts}{sep}Reopen: ce-plan"
         else:
             sr, fr = [frame_row(r) for r in raw], f"Updated {ts}{sep}{hn}{sep}Ctrl+C to close{sep}Reopen: ce-plan"
-        out = [*head_lines, *sr, *([frame_row(_paint(clip(fr, inner), "2", enabled=use_color))] if width >= 48 else []), bot_line]
+        out = [*head_lines, *sr, *([frame_row(_paint(clip(fr, content_w), "2", enabled=use_color))] if width >= 48 else []), bot_line]
         return "\n".join(out if use_color else _clamp_plain_lines(out, width, unicode=uni)) + "\n"
 
     leading_done = 0
@@ -618,7 +636,7 @@ def render_tui(
 
     step_rows = _render_step_rows(
         steps,
-        inner=inner,
+        inner=content_w,
         width=width,
         use_color=use_color,
         uni=uni,
@@ -637,7 +655,7 @@ def render_tui(
             for fold_n in range(1, leading_done + 1):
                 candidate = _render_step_rows(
                     steps,
-                    inner=inner,
+                    inner=content_w,
                     width=width,
                     use_color=use_color,
                     uni=uni,
@@ -654,7 +672,7 @@ def render_tui(
                     break
         if len(step_rows) > budget:
             step_rows = step_rows[: max(1, budget - 1)]
-            more = clip(f"{marks['pending']} ... more steps below (widen window or ce-plan)", inner)
+            more = clip(f"{marks['pending']} ... more steps below (widen window or ce-plan)", content_w)
             step_rows.append(frame_row(_paint(more, "2", enabled=use_color)))
 
     lines = [*head_lines, *step_rows, *footer_lines, bot_line]
@@ -685,19 +703,23 @@ def render_empty_tui(
     use_color = bool(chosen.color and chosen.color != "none")
     uni = bool(chosen.unicode)
     inner = width - 2
+    pad_x = 1 if width >= 44 else 0
+    content_w = inner - (2 * pad_x)
+    pad_str = " " * pad_x
     h = "─" if uni else "-"
     v = "│" if uni else "|"
     empty_ch = "░" if uni else "-"
     sep = " · " if uni else " - "
     clock_str = _clock(elapsed_seconds)
     clean_sid = _sanitize_inline(session_id, ascii_only=not uni).strip()
+    border_code = "96"
 
     def clip(text: str, budget: int) -> str:
         return _clip_visible(text, budget, unicode=uni)
 
     def frame_row(payload: str) -> str:
-        padded = _pad_visible(payload, inner, unicode=uni)
-        border_v = _paint(v, "36", enabled=use_color)
+        padded = pad_str + _pad_visible(payload, content_w, unicode=uni) + pad_str
+        border_v = _paint(v, border_code, enabled=use_color)
         return f"{border_v}{padded}{border_v}"
 
     if use_color:
@@ -707,21 +729,21 @@ def render_empty_tui(
         fill_dash = max(0, inner - 1 - _visible_len(header_tag))
         top_raw = f"{tl}{h}{header_tag}{h * fill_dash}{tr}"
         top_line = (
-            _paint(f"{tl}{h}", "36", enabled=True)
+            _paint(f"{tl}{h}", border_code, enabled=True)
             + _paint(header_tag, "1", "96", enabled=True)
-            + _paint(f"{h * fill_dash}{tr}", "36", enabled=True)
+            + _paint(f"{h * fill_dash}{tr}", border_code, enabled=True)
         )
         if _visible_len(top_raw) > width:
-            top_line = _paint(tl + (h * inner) + tr, "36", enabled=True)
-        bot_line = _paint(bl + (h * inner) + br, "36", enabled=True)
+            top_line = _paint(tl + (h * inner) + tr, border_code, enabled=True)
+        bot_line = _paint(bl + (h * inner) + br, border_code, enabled=True)
         pct_text = "   0%"
-        bar_w = max(6, inner - len(pct_text))
+        bar_w = max(6, content_w - len(pct_text))
         bar_row = _paint(empty_ch * bar_w, "2", "37", enabled=True) + _paint(pct_text, "2", "37", enabled=True)
-        body_row = _paint(clip(f"0/0 done{sep}Waiting for active task plan...", inner), "2", enabled=True)
+        body_row = _paint(clip(f"0/0 done{sep}Waiting for active task plan...", content_w), "2", enabled=True)
         footer_text = f"Listening for active session{sep}{clock_str}{sep}Ctrl+C to close"
         if clean_sid and width >= 64:
             footer_text = f"Listening for active session ({clean_sid[:12]}){sep}Ctrl+C to close"
-        footer_row = _paint(clip(footer_text, inner), "2", enabled=True)
+        footer_row = _paint(clip(footer_text, content_w), "2", enabled=True)
         lines = [top_line, frame_row(bar_row), frame_row(body_row)]
         if width >= 36:
             lines.append(frame_row(footer_row))
@@ -737,10 +759,10 @@ def render_empty_tui(
         top_line = tl + (h * inner) + tr
     bot_line = bl + (h * inner) + br
     pct_text = "   0%"
-    bar_w = max(6, inner - len(pct_text))
+    bar_w = max(6, content_w - len(pct_text))
     bar_row = (empty_ch * bar_w)[:bar_w] + pct_text
-    body_row = clip(f"0/0 done{sep}Waiting for active task plan...", inner)
-    footer_row = clip(f"Listening for active session{sep}Ctrl+C to close", inner)
+    body_row = clip(f"0/0 done{sep}Waiting for active task plan...", content_w)
+    footer_row = clip(f"Listening for active session{sep}Ctrl+C to close", content_w)
     lines = [top_line, frame_row(bar_row), frame_row(body_row)]
     if width >= 36:
         lines.append(frame_row(footer_row))

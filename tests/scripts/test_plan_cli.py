@@ -815,3 +815,49 @@ def test_adversarial_2d_vt_physics_transitions_conpty_autowrap_cp1252_and_tmux_p
             assert not (fake_home / ".chaos-engine-state").exists()
         finally:
             subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)
+
+
+def test_rc05_no_global_window_size_home_cursor_parking_and_multiclient_tmux_clamp(tmp_path, monkeypatch):
+    from runtime import plan_pane
+
+    # 1) _format_tty_frame parks hidden cursor at (1, 1) even when len(lines) >= term_rows so tmux never pans right.
+    box = plan_render.render_empty_tui(plan_render.fixed_caps(unicode=True, width=84, tty=True, color="truecolor"), session_id="b361f645-286")
+    raw_lines = box.rstrip("\n").splitlines()
+    framed = plan_cli._format_tty_frame(box, full_clear=False, max_lines=len(raw_lines), term_rows=len(raw_lines))
+    assert framed.endswith("\033[1;1H\033[?7h\033[?2026l")
+    vt = plan_pane._VtScreen(len(raw_lines), 84)
+    vt.feed(framed)
+    assert (vt.cy, vt.cx) == (0, 0)
+    for r in vt.render_viewport():
+        plain_r = plan_render._strip_ansi(r).rstrip()
+        if plain_r:
+            assert len(plain_r) == 84
+
+    # 2) _spawn_native with real socket file sets mouse on WITHOUT mutating global window-size latest.
+    fake_sock = tmp_path / "tmux.sock"
+    fake_sock.write_text("", encoding="utf-8")
+    ran_cmds: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda name: "/usr/bin/tmux" if name == "tmux" else None)
+    monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_kw: ran_cmds.append(list(argv)) or type("R", (), {"returncode": 0, "stdout": ""})())
+    assert plan_pane._spawn_native(["ce-plan"], {"TMUX": f"{fake_sock},123,0", "TMUX_PANE": "%3"}, position="bottom", size=10) == "launched"
+    assert not any("window-size" in cmd for cmd in ran_cmds)
+    assert any("mouse" in cmd for cmd in ran_cmds)
+
+    # 3) Multi-client tmux width clamp picks narrowest non-ignore-size client (e.g. 76-col ROG Pocket Term vs 160-col desktop),
+    #    ignores passive ignore-size viewers, and never clamps unrelated pty fds whose ttyname != pane_tty.
+    plan_pane.invalidate_tmux_width_cache()
+
+    def fake_tmux_run(argv, **_kw):
+        if "display-message" in argv:
+            return type("R", (), {"returncode": 0, "stdout": "headed-ro0\t/dev/pts/fake99\t160\t160\n"})()
+        if "list-clients" in argv:
+            return type("R", (), {"returncode": 0, "stdout": "160\tfocused\n76\tattached\n52\tignore-size,ro\n"})()
+        return type("R", (), {"returncode": 0, "stdout": ""})()
+
+    monkeypatch.setattr(plan_pane.subprocess, "run", fake_tmux_run)
+    env_tmux = {"TMUX": f"{fake_sock},123,0", "TMUX_PANE": "%3"}
+    assert plan_pane.tmux_client_min_width(env_tmux) == 76
+    monkeypatch.setattr(plan_pane.os, "ttyname", lambda _fd: "/dev/pts/other")
+    assert plan_pane.clamp_tmux_tty_width(1, 160, env_tmux) == 160
+    monkeypatch.setattr(plan_pane.os, "ttyname", lambda _fd: "/dev/pts/fake99")
+    assert plan_pane.clamp_tmux_tty_width(1, 160, env_tmux) == 76
