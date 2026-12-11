@@ -128,7 +128,7 @@ Learning Session after every final delivery (approval, publish, final merge), un
    (gitignored).
 
 Promotion, orchestrated-runtime membership, nightly recovery, ROG machineId, and `repair-or-revert` stay in
-[work-github-playbook-promotion.md](installer-program.md#playbook-promotion-and-orchestrated-runtime).
+[installer-program.md](installer-program.md#playbook-promotion-and-orchestrated-runtime).
 
 ## 7. Push, PR, green, merge, compact
 
@@ -184,7 +184,7 @@ and `python3 .chaos-engine/install.py doctor --project . --agent-summary`. If us
 `<configured-upstream>` with the adopter repository from installer identity.
 
 Owner-authorized history correction and non-protected gate waivers:
-[work-github-playbook-promotion.md](installer-program.md#playbook-promotion-and-orchestrated-runtime).
+[installer-program.md](installer-program.md#playbook-promotion-and-orchestrated-runtime).
 
 1. **Clear every GitHub comment before acceptance.** Read and address every open
    review thread, inline review comment, conversation comment (`gh api repos/<owner>/<repo>/issues/<n>/comments`, including review-bot auto-pause/commit-limit notices such as `@coderabbitai resume`), check annotation,

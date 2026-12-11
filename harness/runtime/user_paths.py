@@ -252,32 +252,47 @@ def active_user_payload_dir() -> Path | None:
         if (candidate / "tool.py").is_file():
             return candidate
     payload_dir = data / "payload"
-    if payload_dir.is_dir():
-        candidates = sorted(
-            (p for p in payload_dir.iterdir() if p.is_dir() and (p / "tool.py").is_file()),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        if candidates:
-            return candidates[0]
-    current = data / "current"
-    return current if (current / "tool.py").is_file() else None
+    try:
+        if payload_dir.is_dir():
+            ranked: list[tuple[float, Path]] = []
+            for p in payload_dir.iterdir():
+                try:
+                    if p.is_dir() and (p / "tool.py").is_file():
+                        ranked.append((p.stat().st_mtime, p))
+                except OSError:
+                    continue
+            if ranked:
+                ranked.sort(key=lambda item: item[0], reverse=True)
+                return ranked[0][1]
+        current = data / "current"
+        return current if (current / "tool.py").is_file() else None
+    except OSError:
+        return None
 
 
 def invocation_project_root(installed_root: Path) -> Path:
     """Resolve consumer workspace root even when *installed_root* is a user payload dir."""
-    resolved = Path(installed_root).resolve()
+    resolved = _safe_resolve(installed_root)
     if resolved.name == ".chaos-engine" or (resolved.name == "harness" and (resolved / "tool.py").is_file()):
         return resolved.parent
     env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
     if env_project:
-        cand = Path(env_project).expanduser().resolve()
-        if cand.is_dir():
-            return cand
-    cwd = Path.cwd().resolve()
+        try:
+            cand = Path(env_project).expanduser().resolve()
+            if cand.is_dir():
+                return cand
+        except OSError:
+            pass
+    try:
+        cwd = Path.cwd().resolve()
+    except OSError:
+        return Path(".")
     for candidate in (cwd, *cwd.parents):
-        if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
-            return candidate
+        try:
+            if (candidate / ".chaos-engine").is_dir() or (candidate / ".git").exists():
+                return candidate
+        except OSError:
+            continue
     return cwd
 
 

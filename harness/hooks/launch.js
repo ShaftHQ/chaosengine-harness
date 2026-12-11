@@ -20,22 +20,44 @@ const INSTALL_MARKERS = [
   ".chaos-engine.backup.next",
 ];
 const HOST_ALIASES = { agy: "antigravity" };
+const STOP_EVENT_NAMES = new Set(["stop", "subagentstop", "agentstop", "afteragent"]);
+
+function payloadEventName() {
+  try {
+    const parsed = JSON.parse(decodeInput(typeof input !== "undefined" ? input : Buffer.alloc(0)) || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const k of ["hook_event_name", "hookEventName", "event_name", "event"]) {
+        if (typeof parsed[k] === "string" && parsed[k].trim()) return parsed[k].trim();
+      }
+    }
+  } catch (_) {}
+  return "";
+}
 
 function antigravityDenyPayload(message, event) {
+  const ev = String(event || "").trim().toLowerCase();
   if (event === "PreInvocation") {
     return {
       injectSteps: [{ errorMessage: { userMessage: message } }],
       terminationBehavior: "terminate",
     };
   }
-  if (event === "Stop") return { decision: "continue", reason: message };
+  if (STOP_EVENT_NAMES.has(ev)) {
+    if (message === CWD_UNAVAILABLE) return {};
+    return ev === "stop" ? { decision: "continue", reason: message } : { decision: "deny", reason: message };
+  }
   if (["PostToolUse", "SessionStart", "PostInvocation"].includes(event)) return {};
   return { decision: "deny", reason: message };
 }
 
 function deny(message, code = 2) {
   const host = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
-  const event = process.env.CHAOS_ENGINE_HOOK_EVENT || null;
+  const event = process.env.CHAOS_ENGINE_HOOK_EVENT || payloadEventName() || null;
+  if (message === CWD_UNAVAILABLE && STOP_EVENT_NAMES.has(String(event || "").trim().toLowerCase())) {
+    process.stderr.write(message + "\n");
+    process.stdout.write(JSON.stringify({}) + "\n");
+    process.exit(0);
+  }
   if (host === "antigravity") {
     process.stdout.write(JSON.stringify(antigravityDenyPayload(message, event)) + "\n");
     process.exit(0);
@@ -149,6 +171,12 @@ function guardPath() {
       if (Array.isArray(event.workspacePaths)) {
         for (const ws of event.workspacePaths) {
           if (typeof ws === "string" && ws.trim()) extraHints.push(ws);
+        }
+      }
+      const ti = event.tool_input || event.toolInput;
+      if (ti && typeof ti === "object" && !Array.isArray(ti)) {
+        for (const k of ["file_path", "path", "TargetFile", "AbsolutePath", "target_directory"]) {
+          if (typeof ti[k] === "string" && ti[k].trim()) extraHints.push(ti[k].trim());
         }
       }
     }

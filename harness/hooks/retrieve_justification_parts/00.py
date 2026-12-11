@@ -124,7 +124,7 @@ _GRAPH_CLEAR_COMMANDS = frozenset({"query", "explain", "affected", "path", "god-
 _PY = frozenset({"py", "python", "python3"})
 _SHELL_PATH = _LazyPattern(r"(?<![\w@])(/?\.?[\w.-]+(?:/[\w.-]+)+\.[\w.]+)")
 _JOB_LOG_DOWNLOAD = _LazyPattern(
-    r"actions/jobs/\d+/logs\b|gh(?:\.exe)?\s+run\s+view\b[^\n;&|]*--log(?:-failed)?\b",
+    r"actions/jobs/\d+/logs\b|gh(?:\.exe)?\s+run\s+(?:view\b[^\n;&|]*--log(?:-failed)?\b|download\b)",
     re.IGNORECASE,
 )
 _STDIN_FILTERS = frozenset({"sed", "head", "tail", "cat", "tr", "cut", "awk"})
@@ -229,20 +229,106 @@ def project_root(start: Path | None = None) -> Path:
     except OSError:
         return Path(start or ".")
     for candidate in (here, *here.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
-            return candidate
+        try:
+            if (candidate / ".chaos-engine" / "install.py").is_file() or (
+                candidate / "chaos-engine" / "install.py"
+            ).is_file():
+                return candidate
+        except OSError:
+            continue
     if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user":
         env_project = os.environ.get("CHAOS_ENGINE_PROJECT_DIR", "").strip()
         if env_project:
-            cand = Path(env_project).expanduser().resolve()
-            if cand.is_dir():
-                return cand
+            try:
+                cand = Path(env_project).expanduser().resolve()
+                if cand.is_dir():
+                    return cand
+            except OSError:
+                pass
         for candidate in (here, *here.parents):
-            if (candidate / ".git").exists():
-                return candidate
+            try:
+                if (candidate / ".git").exists():
+                    return candidate
+            except OSError:
+                continue
     return here
+
+
+def _repo_root_for_target(path: Path) -> Path | None:
+    """Return enclosing ChaosEngine or git repo root if *path* lies inside one."""
+    try:
+        cur = path.resolve()
+    except OSError:
+        cur = path
+    try:
+        if cur.is_file():
+            cur = cur.parent
+    except OSError:
+        cur = cur.parent
+    for candidate in (cur, *cur.parents):
+        try:
+            if (
+                (candidate / ".chaos-engine" / "install.py").is_file()
+                or (candidate / "chaos-engine" / "install.py").is_file()
+                or (candidate / ".chaos-engine-state").is_dir()
+                or (candidate / ".git").exists()
+            ):
+                return project_root(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def _command_target_paths(commands: tuple[str, ...]) -> list[str]:
+    import shlex
+
+    found: list[str] = []
+    for cmd in commands:
+        try:
+            tokens = shlex.split(str(cmd or ""), posix=(os.name != "nt"))
+        except ValueError:
+            tokens = str(cmd or "").split()
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if tok in {"-C", "--project"} and idx + 1 < len(tokens):
+                found.append(tokens[idx + 1])
+                idx += 2
+                continue
+            if tok.startswith("--project="):
+                found.append(tok.split("=", 1)[1])
+            elif not tok.startswith("-") and ("/" in tok or "\\" in tok):
+                found.append(tok)
+            idx += 1
+    return found
+
+
+def target_project_root(
+    cwd: Path | None,
+    tool_input: object = None,
+    commands: tuple[str, ...] = (),
+) -> Path:
+    """Resolve repo root from target file/command paths before falling back to *cwd* (#789)."""
+    base = Path(cwd) if cwd is not None and str(cwd).strip() else Path.cwd()
+    raw_paths: list[str] = []
+    if isinstance(tool_input, dict):
+        raw_paths.extend(_input_paths(tool_input))
+        for key in ("file_path", "path", "TargetFile", "AbsolutePath", "target_directory"):
+            val = tool_input.get(key)
+            if isinstance(val, str) and val.strip() and val.strip() not in raw_paths:
+                raw_paths.append(val.strip())
+    raw_paths.extend(_command_target_paths(commands))
+    for raw in raw_paths:
+        text = str(raw or "").strip().strip("\"'")
+        if not text or "://" in text:
+            continue
+        p = Path(text).expanduser()
+        if not p.is_absolute():
+            p = base / p
+        hit = _repo_root_for_target(p)
+        if hit is not None:
+            return hit
+    return project_root(base)
 
 
 def session_start_locators(text: str) -> list[str]:
@@ -1586,10 +1672,6 @@ _HEREDOC_DELIM = _LazyPattern(r"\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|([A-Za-z_]\w*))
 
 
 _GLOB_FLAGS = frozenset({"-g", "--glob", "--include", "-G"})
-_FIND_ARG_FLAGS = frozenset({
-    "-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-wholename", "-iwholename",
-    "-lname", "-ilname",
-})
 _FIND_OPEN = _LazyPattern(r"(?:^|\s)-(?:execdir|exec|okdir|ok)\b")
 
 

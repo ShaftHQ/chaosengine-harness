@@ -1469,6 +1469,7 @@ SCRIPT_TOOLS = {
     "backups-watch": "backups_watch.py",
     "pre-done": "pre_done_review.py",
     "plan": "plan_cli.py",
+    "retro": "retro_cli.py",
     "state": "state_bundle.py",
     "force-push-approve": "force_push_approve.py",
     "output-search": "tool_output_store.py",

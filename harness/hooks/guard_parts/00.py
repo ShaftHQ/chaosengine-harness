@@ -227,7 +227,7 @@ TERMINAL_LABELS = (
 # colon form the model writes.
 _SHORT_TERMINAL_HEADINGS = {
     "why it happened": _LazyPattern(r"(?im)^[ \t>*_-]*why\s*:"),
-    "continue doing": _LazyPattern(r"(?im)^[ \t>*_-]*continue\s*:"),
+    "continue doing": _LazyPattern(r"(?im)^[ \t>*_-]*(?:continue(?:\s+doing)?|keep(?:\s+doing)?)\s*:|\bkeep doing\b"),
     "stop doing": _LazyPattern(r"(?im)^[ \t>*_-]*stop\s*:"),
     "start doing": _LazyPattern(r"(?im)^[ \t>*_-]*start\s*:"),
 }
@@ -460,7 +460,12 @@ def learning_session_reason(session_id: str, event: dict) -> str | None:
     # recorded for the session, pays the Learning Session and the terminal
     # reflection. A host retry of the asked turn still owes the note.
     if _retrospective_note_pays(event):
-        _remember_retrospective_paid(session_id)
+        msg = event.get("last_assistant_message") or event.get("lastAssistantMessage") or ""
+        _remember_retrospective_paid(
+            session_id,
+            message=msg if isinstance(msg, str) else "",
+            project=Path(str(event.get("cwd") or Path.cwd())),
+        )
         return None
     if _retrospective_closed(session_id, event):
         return None
@@ -515,12 +520,39 @@ def _task_activities(session_id: str) -> set[str]:
     }
 
 
-def _remember_retrospective_paid(session_id: str) -> None:
-    """One session receipt pays both retrospective names."""
+def _remember_retrospective_paid(
+    session_id: str, *, message: str = "", project: Path | None = None
+) -> None:
+    """One session receipt pays both retrospective names and persists behavioral memory (#787)."""
+    disposition = "nothing-durable"
+    if message and message.strip():
+        try:
+            import importlib.util as _ilu
+
+            retro_path = _overlay_module("retro_ledger.py")
+            if retro_path.is_file():
+                spec = _ilu.spec_from_file_location("ce_retro_ledger_g00", retro_path)
+                if spec is not None and spec.loader is not None:
+                    mod = _ilu.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    failed_or_retried = bool(reflection.attempted_failure_count(session_id) > 0)
+                    res = mod.ingest_retrospective(
+                        project or Path.cwd(),
+                        message,
+                        session_id=session_id,
+                        failed_or_retried=failed_or_retried,
+                    )
+                    if res.get("memories") or res.get("pending"):
+                        disposition = "persisted"
+        except Exception:
+            pass
     if _RETROSPECTIVE_PAID not in _task_activities(session_id):
         reflection.record_activity(session_id, _RETROSPECTIVE_PAID)
     with contextlib.suppress(Exception):
-        reflection.accept_terminal_reflection(session_id)
+        try:
+            reflection.accept_terminal_reflection(session_id, durable_disposition=disposition)
+        except TypeError:
+            reflection.accept_terminal_reflection(session_id)
 
 
 def _remember_retrospective_demanded(session_id: str) -> None:
@@ -1449,7 +1481,11 @@ def _quality_gate_reason(event: dict, event_name: str, tool_name: str, tool_inpu
 def _red_head_ci_analyst_block(
     cwd: Path, tool_name: str, tool_input: object, commands: tuple[str, ...]
 ) -> str:
-    if not (cwd / ".chaos-engine-state" / "ci-head-status.json").is_file():
+    try:
+        has_status = (cwd / ".chaos-engine-state" / "ci-head-status.json").is_file()
+    except OSError:
+        return ""
+    if not has_status:
         return ""
     here = Path(__file__).resolve()
     candidates = (
@@ -1723,16 +1759,16 @@ _RAW_IMMUTABLE_DENIAL = (
 
 def _existing_raw_vault_target(candidate: str, raw_root: Path, root: Path) -> bool:
     text = str(candidate or "").strip().strip("\"'")
-    if not text or not raw_root.is_dir():
-        return False
-    raw_resolved = raw_root.resolve()
-    p = Path(text).expanduser()
-    resolved = (p if p.is_absolute() else (root / p)).resolve()
     try:
+        if not text or not raw_root.is_dir():
+            return False
+        raw_resolved = raw_root.resolve()
+        p = Path(text).expanduser()
+        resolved = (p if p.is_absolute() else (root / p)).resolve()
         resolved.relative_to(raw_resolved)
-    except ValueError:
+        return resolved != raw_resolved and resolved.exists()
+    except (OSError, ValueError):
         return False
-    return resolved != raw_resolved and resolved.exists()
 
 
 def raw_vault_immutable_reason(
@@ -2056,6 +2092,12 @@ def _overlay_one_push(
             bundle_check = getattr(module, "_generated_bundle_failures", None)
             if bundle and callable(bundle_check):
                 failures.extend(bundle_check(project, bundle))
+    except OSError as error:
+        import errno as _errno
+        if error.errno in {getattr(_errno, "ENOTCONN", 107), getattr(_errno, "ESTALE", 116)} or "transport endpoint is not connected" in str(error).casefold():
+            return "repository working directory unavailable; restore the original mount or checkout, then retry"
+        detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+        return "overlay pre-push contract failed: " + type(error).__name__ + ": " + detail
     except Exception as error:
         # A checker crash is a contract failure. Leaving it uncaught makes the
         # hook protocol report invalid JSON, and the same push is retried.

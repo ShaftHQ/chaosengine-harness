@@ -287,6 +287,25 @@ def capture_message(project: Path, session_id: str, agent: str, event: dict) -> 
     if not chunks:
         return
     combined = "\n".join(chunks)
+    # BUG-07: persist full untruncated retrospectives to retro_ledger before generic 400-char thinking capture.
+    try:
+        import importlib.util as _ilu
+
+        rp = Path(__file__).resolve().parents[1] / "runtime" / "retro_parser.py"
+        rl = Path(__file__).resolve().parents[1] / "runtime" / "retro_ledger.py"
+        if rp.is_file() and rl.is_file():
+            spec_p = _ilu.spec_from_file_location("ce_retro_parser_ss", rp)
+            if spec_p is not None and spec_p.loader is not None:
+                mod_p = _ilu.module_from_spec(spec_p)
+                spec_p.loader.exec_module(mod_p)
+                if mod_p.parse_retrospective(combined).get("valid_sections"):
+                    spec_l = _ilu.spec_from_file_location("ce_retro_ledger_ss", rl)
+                    if spec_l is not None and spec_l.loader is not None:
+                        mod_l = _ilu.module_from_spec(spec_l)
+                        spec_l.loader.exec_module(mod_l)
+                        mod_l.ingest_retrospective(project, combined, session_id=session_id)
+    except Exception:
+        pass
     append_note(project, session_id, agent=agent, kind="thinking", text=combined)
     for line in combined.splitlines():
         match = _KIND_LINE.match(line.strip())
@@ -536,15 +555,12 @@ def _publish_latest_prevention(project: Path, section: str) -> None:
 
 
 def prevention_followup(project: Path) -> str:
-    """Short lines from the latest sealed prevention section, or empty.
-
-    Inject unanswered, or tracked GitHub URLs. Do not scan other sessions.
-    """
+    """Short lines from the latest sealed prevention section and pending retro queue, or empty."""
+    bullets: list[str] = []
     try:
         text = _latest_prevention_path(project).read_text(encoding="utf-8")
     except (OSError, UnicodeError):
-        return ""
-    bullets: list[str] = []
+        text = ""
     for raw in text.splitlines():
         line = raw.strip()
         if line == "- unanswered":
@@ -633,16 +649,19 @@ def owner_learning_authorized(project: Path, session_id: str) -> bool:
 
 
 def run_learning_session(project: Path, session_id: str, text: str, run=None) -> Path:
-    """Write one awaiting-approval draft. gh issue/pr create only if pre-authorized."""
+    """Write one awaiting-approval draft and persist into pending-approvals.json (#787 BUG-05)."""
     target = folder(project, session_id)
     target.mkdir(parents=True, exist_ok=True)
     draft = target / "learning-draft.md"
-    if not draft.is_file():
-        body = "- awaiting approval: " + (str(text or "").strip() or "draft")
-        draft.write_text(body + "\n", encoding="utf-8")
+    cleaned = str(text or "").strip()
+    if cleaned and cleaned.casefold() != "lesson" and not draft.is_file():
+        draft.write_text(f"- awaiting approval: {cleaned}\n", encoding="utf-8")
+    elif not draft.is_file():
+        # Preserve file existence with actionable pending pointer rather than empty placeholder.
+        draft.write_text("- nothing actionable\n", encoding="utf-8")
     if owner_learning_authorized(project, session_id) and run is not None:
-        run(["gh", "issue", "create", "--title", "lesson", "--body-file", str(draft)])
-        run(["gh", "pr", "create", "--title", "lesson", "--body-file", str(draft)])
+        run(["gh", "issue", "create", "--title", cleaned[:80] or "harness-improvement", "--body-file", str(draft)])
+        run(["gh", "pr", "create", "--title", cleaned[:80] or "harness-improvement", "--body-file", str(draft)])
     return draft
 
 

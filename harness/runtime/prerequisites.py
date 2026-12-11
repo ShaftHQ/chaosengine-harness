@@ -29,6 +29,7 @@ Design decisions (settled in #7220's batch-3 PR):
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 import os
@@ -155,8 +156,69 @@ def parse_version(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
+_STALE_MOUNT_ERRNOS = frozenset(
+    code
+    for code in (getattr(errno, "ENOTCONN", 107), getattr(errno, "ESTALE", 116))
+    if isinstance(code, int)
+)
+
+
+def stale_fuse_path_entries(env: dict[str, str] | None = None) -> list[str]:
+    """Return PATH segments raising ENOTCONN/ESTALE on os.stat (#786)."""
+    raw_path = (os.environ if env is None else env).get("PATH", "")
+    stale: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_path.split(os.pathsep):
+        cleaned = entry.strip()
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        try:
+            os.stat(cleaned)
+        except OSError as exc:
+            if exc.errno in _STALE_MOUNT_ERRNOS:
+                stale.append(cleaned)
+    return stale
+
+
+def stale_fuse_path_fix_next(entries: list[str]) -> str:
+    """Actionable remediation naming the exact offending PATH entries (#786)."""
+    joined = ", ".join(entries)
+    return (
+        f"Stale FUSE/disconnected mount in PATH ({joined}): unmount or remount the endpoint "
+        "(for example `fusermount -uz <mount>` or `umount -l <mount>`), or guard/remove the "
+        "broken directory from shell PATH."
+    )
+
+
+def _safe_which(exe: str, env: dict[str, str] | None = None) -> str | None:
+    """Resolve executable on PATH without crashing on ENOTCONN/ESTALE entries."""
+    path_env = None if env is None else env.get("PATH")
+    try:
+        return shutil.which(exe, path=path_env)
+    except OSError as exc:
+        if exc.errno not in _STALE_MOUNT_ERRNOS:
+            return None
+        raw_path = (os.environ if env is None else env).get("PATH", "")
+        healthy = []
+        for entry in raw_path.split(os.pathsep):
+            if not entry:
+                continue
+            try:
+                os.stat(entry)
+            except OSError:
+                continue
+            healthy.append(entry)
+        if not healthy:
+            return None
+        try:
+            return shutil.which(exe, path=os.pathsep.join(healthy))
+        except OSError:
+            return None
+
+
 def installed_version(exe: str, runner=subprocess.run, *, trace=None) -> tuple[int, ...]:
-    path = shutil.which(exe)
+    path = _safe_which(exe)
     if not path:
         return ()
     flag = "-v" if exe == "choco" else "--version"
@@ -243,7 +305,7 @@ def plan(project: Path, *, windows: bool, current_mode: str, cache_file: Path,
     rows = _PlanRows()
     for tool in required(project, windows=windows):
         have = _probe_version(version_of, str(TOOLS[tool]["exe"]), rows.trace)
-        present = bool(have) or bool(shutil.which(str(TOOLS[tool]["exe"])))
+        present = bool(have) or bool(_safe_which(str(TOOLS[tool]["exe"])))
         latest = latest_of(tool, cache_file) if (present and current_mode == "install") else ()
         if present and (not latest or not have or have >= latest):
             action = "skip"  # Already present and current (or latest unknown): no download.
@@ -270,7 +332,7 @@ def provision(project: Path, *, env: dict[str, str] | None = None, runner=subpro
     rows = plan(project, windows=windows, current_mode=current, cache_file=cache,
                 version_of=version_of, latest_of=latest_of)
     have_winget = any(r["tool"] == "winget" and r["action"] == "skip" for r in rows)
-    have_brew = bool(shutil.which("brew"))
+    have_brew = bool(_safe_which("brew"))
     for row in rows:
         if row["action"] == "skip":
             continue
@@ -288,7 +350,7 @@ def provision(project: Path, *, env: dict[str, str] | None = None, runner=subpro
     if windows and not have_winget:
         # Chocolatey is the fallback package manager only when winget stayed unavailable.
         choco = {"tool": "choco", "installed": "", "latest": "", "action": "install"}
-        if shutil.which("choco"):
+        if _safe_which("choco"):
             choco.update(action="skip", installed="present")
         elif current == "install" and is_admin() and not offline:
             done = ce_ui.run_captured(  # nosec B603 - fixed argv, stdout and stderr captured.
