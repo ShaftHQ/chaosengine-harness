@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 _DIR = str(Path(__file__).resolve().parent)
@@ -29,18 +30,7 @@ MAX_STEPS = 100
 TEXT_CAP = 500
 STATUSES = ("pending", "in_progress", "done", "failed", "skipped", "blocked")
 TERMINAL_STATUSES = frozenset({"done", "failed", "skipped", "blocked"})
-EVIDENCE_KINDS = (
-    "test",
-    "command",
-    "diff",
-    "commit",
-    "pr",
-    "ci",
-    "screenshot",
-    "recording",
-    "url",
-    "review",
-)
+EVIDENCE_KINDS = ("test", "command", "diff", "commit", "pr", "ci", "screenshot", "recording", "url", "review")
 FILE_EVIDENCE = frozenset({"test", "command", "diff", "screenshot", "recording"})
 CHANGE_EVIDENCE = frozenset({"commit", "pr", "diff"})
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
@@ -93,6 +83,9 @@ _IN_STATUS = {
     "blocked": "blocked",
 }
 ACTIVE_SESSION_FILE = ".active-session.json"
+SESSIONS_DIR = ".sessions"
+TERMINALS_DIR = ".terminals"
+STALE_BINDING_SECONDS = 43200.0
 
 
 class PlanError(ValueError):
@@ -459,7 +452,11 @@ def _repo_tasks_dir_from_cwd() -> Path | None:
         return None
     for cand in (cur, *cur.parents):
         tasks_dir = _state_dir_for(cand) / "tasks"
-        if (tasks_dir / ACTIVE_SESSION_FILE).is_file():
+        if (
+            (tasks_dir / ACTIVE_SESSION_FILE).is_file()
+            or (tasks_dir / SESSIONS_DIR).is_dir()
+            or (tasks_dir / TERMINALS_DIR).is_dir()
+        ):
             return tasks_dir
         if (cand / ".chaos-engine").is_dir() or (cand / ".chaos-engine-state").is_dir() or (cand / ".git").exists():
             return tasks_dir
@@ -470,46 +467,381 @@ def _state_dir_for(base: Path) -> Path:
     return user_paths.workspace_state_dir(base)
 
 
-def active_session_path(*, root: Path | None = None) -> Path:
-    """Path to `.active-session.json` in CHAOS_ENGINE_TASKS_DIR or repo-local tasks."""
+def _active_tasks_dir(*, root: Path | None = None) -> Path:
     override = os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip()
     if override:
-        return Path(override) / ACTIVE_SESSION_FILE
+        return Path(override)
     if root is not None:
-        return _state_dir_for(Path(root)) / "tasks" / ACTIVE_SESSION_FILE
+        return _state_dir_for(Path(root)) / "tasks"
     repo_tasks = _repo_tasks_dir_from_cwd()
     if repo_tasks is not None:
-        return repo_tasks / ACTIVE_SESSION_FILE
-    return task_ledger.tasks_root() / ACTIVE_SESSION_FILE
+        return repo_tasks
+    return task_ledger.tasks_root()
 
 
-def read_active_session(*, root: Path | None = None) -> dict | None:
-    """Return the active-session pointer dict, or None when absent/invalid."""
-    candidates: list[Path] = [active_session_path(root=root)]
+def _candidate_tasks_dirs(*, root: Path | None = None) -> list[Path]:
+    dirs = [_active_tasks_dir(root=root)]
     if root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
-        fallback = task_ledger.tasks_root() / ACTIVE_SESSION_FILE
-        if fallback not in candidates:
-            candidates.append(fallback)
-    for path in candidates:
-        if not path.is_file():
-            continue
+        fb = task_ledger.tasks_root()
+        if fb not in dirs:
+            dirs.append(fb)
+    return dirs
+
+
+def _read_json_dict(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _safe_session_token(session_id: str) -> str:
+    clean = str(session_id or "").strip()
+    if not clean:
+        return ""
+    slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", clean)[:48].strip("._-") or "s"
+    digest = hashlib.sha1(clean.encode("utf-8")).hexdigest()[:12]
+    return f"{slug}-{digest}"
+
+
+def _terminal_key_hash(terminal_key: str) -> str:
+    clean = str(terminal_key or "").strip()
+    return hashlib.sha1(clean.encode("utf-8")).hexdigest()[:16] if clean else ""
+
+
+def current_terminal_key(root: Path | None = None, environ: Mapping[str, str] | None = None) -> str:
+    try:
+        import plan_pane
+
+        return plan_pane._window_key(os.environ if environ is None else environ, root)
+    except Exception:
+        return ""
+
+
+def active_session_path(*, root: Path | None = None) -> Path:
+    """Path to `.active-session.json` in CHAOS_ENGINE_TASKS_DIR or repo-local tasks."""
+    return _active_tasks_dir(root=root) / ACTIVE_SESSION_FILE
+
+
+def session_record_path(session_id: str, *, root: Path | None = None) -> Path:
+    return _active_tasks_dir(root=root) / SESSIONS_DIR / f"{_safe_session_token(session_id)}.json"
+
+
+def terminal_record_path(terminal_key: str, *, root: Path | None = None) -> Path:
+    return _active_tasks_dir(root=root) / TERMINALS_DIR / f"{_terminal_key_hash(terminal_key)}.json"
+
+
+def _resolve_projection_base(root: Path | None) -> Path:
+    if root is not None:
+        return Path(root)
+    cwd = Path.cwd()
+    override = os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip()
+    if override:
+        ov = Path(override)
+        if ov.parent.name == ".chaos-engine-state":
+            return ov.parent.parent
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            cwd_res, ov_res = cwd.resolve(), ov.resolve()
+            if (cwd_res / "harness" / "tool.py").is_file() and not ov_res.is_relative_to(cwd_res):
+                return ov.parent
+        except OSError:
+            pass
+    return cwd
+
+
+def _record_fresh(doc: dict, *, now: float | None = None, ttl: float = STALE_BINDING_SECONDS) -> bool:
+    if not doc:
+        return False
+    ts = doc.get("updatedAt") if doc.get("updatedAt") is not None else doc.get("startedAt")
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts <= 0:
+        return True
+    cur = time.time() if now is None else float(now)
+    if (cur >= 1_000_000_000) != (float(ts) >= 1_000_000_000):
+        return True
+    return (cur - float(ts)) <= ttl
+
+
+def _overlay_rows(plan: dict, rows) -> dict:
+    projected = copy.deepcopy(plan)
+    latest: dict[str, dict] = {}
+    for row in rows:
+        if row.get("kind") == "plan-reset":
+            latest.clear()
+        elif row.get("kind") == "plan-step" and row.get("step"):
+            latest[str(row["step"])] = row
+    for step in projected.get("steps") or []:
+        if isinstance(step, dict) and (row := latest.get(str(step.get("id")))):
+            if row.get("status") in STATUSES:
+                step["status"] = row["status"]
+            if isinstance(row.get("evidence"), list):
+                step["evidence"] = row["evidence"]
+            if "note" in row:
+                step["note"] = row["note"]
+            if row.get("activeText"):
+                step["activeText"] = row["activeText"]
+    return projected
+
+
+def _load_from_dir(task: str, tasks_dir: Path | None = None) -> dict | None:
+    clean = str(task or "").strip()
+    if not clean or not task_ledger.NAME_RE.match(clean):
+        return None
+    if tasks_dir is None:
+        return load(clean)
+    pfile, lfile = Path(tasks_dir) / f"{clean}.plan.json", Path(tasks_dir) / f"{clean}.jsonl"
+    if not pfile.is_file():
+        return None
+    payload = json.loads(pfile.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise PlanError(["plan must be an object"])
+    rows: list[dict] = []
+    if lfile.is_file():
+        for raw_ln in lfile.read_text(encoding="utf-8", errors="replace").splitlines():
+            if raw_ln.strip():
+                try:
+                    if isinstance(r := json.loads(raw_ln), dict):
+                        rows.append(r)
+                except json.JSONDecodeError:
+                    pass
+    return normalize(_overlay_rows(payload, rows))
+
+
+def _plan_has_open_steps(task: str, *, root: Path | None = None) -> bool:
+    clean = str(task or "").strip()
+    if not clean or not task_ledger.NAME_RE.match(clean):
+        return False
+    loaded = None
+    try:
+        loaded = _load_from_dir(clean)
+    except (OSError, PlanError):
+        loaded = None
+    if loaded is None and root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+        local_dir = _state_dir_for(Path(root)) / "tasks"
+        try:
+            loaded = _load_from_dir(clean, local_dir)
+        except (OSError, PlanError):
+            loaded = None
+    if not isinstance(loaded, dict):
+        return False
+    return any(isinstance(s, dict) and s.get("status") not in TERMINAL_STATUSES for s in (loaded.get("steps") or []))
+
+
+def _live_terminal_docs(tdir: Path, *, now: float | None = None) -> list[dict]:
+    term_dir = tdir / TERMINALS_DIR
+    if not term_dir.is_dir():
+        return []
+    out: list[dict] = []
+    for tf in term_dir.glob("*.json"):
+        doc = _read_json_dict(tf)
+        if doc and str(doc.get("terminalKey") or "").strip() and _record_fresh(doc, now=now):
+            out.append(doc)
+    return out
+
+
+def _prune_stale_registries(tdir: Path, *, root: Path | None = None, now: float | None = None) -> None:
+    for sub in (SESSIONS_DIR, TERMINALS_DIR):
+        d = tdir / sub
+        if not d.is_dir():
             continue
-        if isinstance(doc, dict) and "sessionId" in doc:
-            return doc
+        for fp in d.glob("*.json"):
+            doc = _read_json_dict(fp)
+            if not doc:
+                continue
+            if not _record_fresh(doc, now=now):
+                rtask = str(doc.get("task") or "").strip()
+                if not rtask or not _plan_has_open_steps(rtask, root=root) or not _record_fresh(doc, now=now, ttl=STALE_BINDING_SECONDS * 4):
+                    try:
+                        fp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+
+def _scope_ids(session_id: str, terminal_key: str, root: Path | None) -> tuple[str, str, str, str]:
+    explicit_sid = str(session_id or "").strip()
+    explicit_tkey = str(terminal_key or "").strip()
+    sid = explicit_sid or ("" if explicit_tkey else user_paths.resolve_env_session_id())
+    tkey = explicit_tkey or current_terminal_key(root)
+    return explicit_sid, explicit_tkey, sid, tkey
+
+
+def has_foreign_terminal_binding(
+    task: str = "",
+    *,
+    root: Path | None = None,
+    terminal_key: str = "",
+    session_id: str = "",
+) -> bool:
+    """True if another distinct live terminal currently binds an open non-terminal plan."""
+    _, _, sid, tkey = _scope_ids(session_id, terminal_key, root)
+    for tdir in _candidate_tasks_dirs(root=root):
+        for doc in _live_terminal_docs(tdir):
+            rtkey = str(doc.get("terminalKey") or "").strip()
+            rsid = str(doc.get("sessionId") or "").strip()
+            rtask = str(doc.get("task") or "").strip()
+            if not rtask or not rtkey or (tkey and rtkey == tkey):
+                continue
+            if sid and rsid and rsid == sid:
+                continue
+            if task and rtask != task:
+                continue
+            if _plan_has_open_steps(rtask, root=root):
+                return True
+    return False
+
+
+def foreign_bound_tasks(
+    *,
+    root: Path | None = None,
+    session_id: str = "",
+    terminal_key: str = "",
+) -> set[str]:
+    """Return plan task names bound exclusively to other sessions or other terminals."""
+    _, _, sid, tkey = _scope_ids(session_id, terminal_key, root)
+    foreign: set[str] = set()
+    own: set[str] = set()
+    for tdir in _candidate_tasks_dirs(root=root):
+        live_tdocs = _live_terminal_docs(tdir)
+        ambiguous_headless = not sid and not tkey and len({str(d.get("terminalKey")).strip() for d in live_tdocs}) >= 2
+        sdir = tdir / SESSIONS_DIR
+        if sdir.is_dir():
+            for sf in sdir.glob("*.json"):
+                doc = _read_json_dict(sf)
+                if not _record_fresh(doc):
+                    continue
+                rsid = str(doc.get("sessionId") or "").strip()
+                rtkey = str(doc.get("terminalKey") or "").strip()
+                rtask = str(doc.get("task") or "").strip()
+                if not rtask:
+                    continue
+                if sid and rsid == sid:
+                    own.add(rtask)
+                elif sid and rsid and rsid != sid:
+                    foreign.add(rtask)
+                elif not sid and tkey and rtkey:
+                    (own if rtkey == tkey else foreign).add(rtask)
+                elif ambiguous_headless and rtkey:
+                    foreign.add(rtask)
+        for doc in live_tdocs:
+            rsid = str(doc.get("sessionId") or "").strip()
+            rtkey = str(doc.get("terminalKey") or "").strip()
+            rtask = str(doc.get("task") or "").strip()
+            if not rtask:
+                continue
+            if ambiguous_headless:
+                foreign.add(rtask)
+            elif (sid and rsid == sid) or (not sid and tkey and rtkey == tkey):
+                own.add(rtask)
+            elif tkey and rtkey and rtkey != tkey and (not sid or rsid != sid):
+                foreign.add(rtask)
+            elif sid and rsid and rsid != sid:
+                foreign.add(rtask)
+    return foreign - own
+
+
+def active_state_mtime_ns(*, root: Path | None = None, session_id: str = "", terminal_key: str = "") -> int:
+    """Newest mtime_ns across .active-session.json and scoped session/terminal pointer files."""
+    tdir = _active_tasks_dir(root=root)
+    _, _, sid, tkey = _scope_ids(session_id, terminal_key, root)
+    paths = [tdir / ACTIVE_SESSION_FILE, tdir / SESSIONS_DIR, tdir / TERMINALS_DIR]
+    if sid:
+        paths.append(tdir / SESSIONS_DIR / f"{_safe_session_token(sid)}.json")
+    if tkey:
+        paths.append(tdir / TERMINALS_DIR / f"{_terminal_key_hash(tkey)}.json")
+    best = 0
+    for p in paths:
+        try:
+            ns = p.stat().st_mtime_ns
+            if ns > best:
+                best = ns
+        except OSError:
+            continue
+    return best
+
+
+def read_active_session(*, root: Path | None = None, session_id: str = "", terminal_key: str = "") -> dict | None:
+    """Return the active-session pointer dict scoped to *session_id* / *terminal_key*, or None."""
+    _, explicit_tkey, sid, tkey = _scope_ids(session_id, terminal_key, root)
+    for tdir in _candidate_tasks_dirs(root=root):
+        if sid:
+            sdoc = _read_json_dict(tdir / SESSIONS_DIR / f"{_safe_session_token(sid)}.json")
+            if sdoc and "sessionId" in sdoc and _record_fresh(sdoc):
+                if not sdoc.get("task"):
+                    stkey = str(sdoc.get("terminalKey") or explicit_tkey).strip()
+                    if stkey:
+                        tdoc = _read_json_dict(tdir / TERMINALS_DIR / f"{_terminal_key_hash(stkey)}.json")
+                        if _record_fresh(tdoc) and tdoc.get("sessionId") == sid and tdoc.get("task"):
+                            sdoc = {**sdoc, "task": tdoc["task"]}
+                return sdoc
+        if tkey:
+            tdoc = _read_json_dict(tdir / TERMINALS_DIR / f"{_terminal_key_hash(tkey)}.json")
+            if tdoc and ("sessionId" in tdoc or "terminalKey" in tdoc) and _record_fresh(tdoc):
+                tsid = str(tdoc.get("sessionId") or "").strip()
+                if not (sid and tsid and tsid != sid):
+                    if tsid:
+                        sdoc = _read_json_dict(tdir / SESSIONS_DIR / f"{_safe_session_token(tsid)}.json")
+                        if _record_fresh(sdoc) and sdoc.get("sessionId") == tsid and float(sdoc.get("updatedAt") or 0) >= float(tdoc.get("updatedAt") or 0):
+                            tdoc = {**tdoc, "task": sdoc.get("task", tdoc.get("task", ""))}
+                    if "sessionId" not in tdoc:
+                        tdoc = {**tdoc, "sessionId": tsid}
+                    return tdoc
+        adoc = _read_json_dict(tdir / ACTIVE_SESSION_FILE)
+        if adoc and "sessionId" in adoc and _record_fresh(adoc):
+            asid = str(adoc.get("sessionId") or "").strip()
+            atkey = str(adoc.get("terminalKey") or "").strip()
+            has_registries = (tdir / SESSIONS_DIR).is_dir() or (tdir / TERMINALS_DIR).is_dir()
+            if not sid and not tkey and len({str(d.get("terminalKey")).strip() for d in _live_terminal_docs(tdir)}) >= 2:
+                continue
+            if sid and asid and asid != sid and (has_registries or atkey):
+                continue
+            if not sid and tkey and atkey and atkey != tkey:
+                continue
+            if sid and explicit_tkey and atkey and atkey != explicit_tkey:
+                continue
+            return adoc
     return None
 
 
-def begin_session(session_id: str, *, root: Path | None = None, now: float | None = None) -> dict:
-    """Start a fresh top-level session with an unbound (empty) active task."""
-    payload = {
-        "sessionId": str(session_id or "").strip(),
+def begin_session(
+    session_id: str,
+    *,
+    root: Path | None = None,
+    terminal_key: str = "",
+    now: float | None = None,
+) -> dict:
+    """Start a fresh top-level session scoped to its terminal tab without clobbering other active tabs."""
+    sid = str(session_id or "").strip()
+    tkey = str(terminal_key or "").strip() or current_terminal_key(root)
+    ts = round(time.time() if now is None else float(now), 3)
+    _prune_stale_registries(_active_tasks_dir(root=root), root=root, now=ts)
+    payload: dict = {
+        "sessionId": sid,
         "task": "",
-        "startedAt": round(time.time() if now is None else float(now), 3),
+        "terminalKey": tkey,
+        "startedAt": ts,
+        "updatedAt": ts,
     }
-    atomic_io.atomic_write_json(active_session_path(root=root), payload, indent=2, sort_keys=True)
+    if sid:
+        atomic_io.atomic_write_json(session_record_path(sid, root=root), payload, indent=2, sort_keys=True)
+    if tkey:
+        atomic_io.atomic_write_json(terminal_record_path(tkey, root=root), payload, indent=2, sort_keys=True)
+    legacy_path = active_session_path(root=root)
+    existing = _read_json_dict(legacy_path)
+    prev_task = str(existing.get("task") or "").strip()
+    prev_sid = str(existing.get("sessionId") or "").strip()
+    prev_tkey = str(existing.get("terminalKey") or "").strip()
+    protect_foreign_tab = bool(
+        prev_task
+        and prev_tkey
+        and (not tkey or prev_tkey != tkey)
+        and (not sid or not prev_sid or prev_sid != sid)
+        and _record_fresh(existing, now=ts)
+        and _plan_has_open_steps(prev_task, root=root)
+    )
+    if not protect_foreign_tab:
+        atomic_io.atomic_write_json(legacy_path, payload, indent=2, sort_keys=True)
     return payload
 
 
@@ -517,40 +849,105 @@ def bind_active_task(
     task: str,
     *,
     session_id: str = "",
+    terminal_key: str = "",
     root: Path | None = None,
     now: float | None = None,
 ) -> dict:
-    """Bind the current active-session pointer to *task* (or '' to clear)."""
+    """Bind the current session/terminal pointer to *task* (or '' to clear)."""
     clean_task = str(task or "").strip()
     if clean_task and not task_ledger.NAME_RE.match(clean_task):
         raise PlanError([f"invalid task name: {clean_task!r}"])
-    existing = read_active_session(root=root) or {}
-    sid = str(session_id or "").strip() or str(existing.get("sessionId") or "").strip()
-    started = existing.get("startedAt")
-    if not isinstance(started, (int, float)) or isinstance(started, bool):
-        started = round(time.time() if now is None else float(now), 3)
-    payload = {
+    ts = round(time.time() if now is None else float(now), 3)
+    _, _, sid, tkey = _scope_ids(session_id, terminal_key, root)
+    prior_sdoc = _read_json_dict(session_record_path(sid, root=root)) if sid else {}
+    if prior_sdoc and (not tkey or tkey.startswith("desktop:")) and prior_sdoc.get("terminalKey"):
+        tkey = str(prior_sdoc["terminalKey"]).strip() or tkey
+    prior_tdoc = _read_json_dict(terminal_record_path(tkey, root=root)) if tkey else {}
+    legacy_path = active_session_path(root=root)
+    prior_adoc = _read_json_dict(legacy_path)
+    if not sid:
+        if prior_tdoc.get("sessionId"):
+            sid = str(prior_tdoc["sessionId"]).strip()
+            prior_sdoc = _read_json_dict(session_record_path(sid, root=root)) if sid else {}
+        elif not tkey or not prior_adoc.get("terminalKey") or prior_adoc.get("terminalKey") == tkey:
+            sid = str(prior_adoc.get("sessionId") or "").strip()
+            prior_sdoc = _read_json_dict(session_record_path(sid, root=root)) if sid else {}
+    started = next(
+        (
+            cand
+            for cand in (prior_sdoc.get("startedAt"), prior_tdoc.get("startedAt"), prior_adoc.get("startedAt"))
+            if isinstance(cand, (int, float)) and not isinstance(cand, bool)
+        ),
+        ts,
+    )
+    payload: dict = {
         "sessionId": sid,
         "task": clean_task,
+        "terminalKey": tkey,
         "startedAt": started,
+        "updatedAt": ts,
     }
-    atomic_io.atomic_write_json(active_session_path(root=root), payload, indent=2, sort_keys=True)
+    if sid:
+        atomic_io.atomic_write_json(session_record_path(sid, root=root), payload, indent=2, sort_keys=True)
+    if tkey:
+        atomic_io.atomic_write_json(terminal_record_path(tkey, root=root), payload, indent=2, sort_keys=True)
+    prev_task = str(prior_adoc.get("task") or "").strip()
+    prev_tkey = str(prior_adoc.get("terminalKey") or "").strip()
+    if clean_task:
+        headless_clobber = bool(
+            not tkey
+            and prev_task
+            and prev_tkey
+            and prev_task != clean_task
+            and _record_fresh(prior_adoc, now=ts)
+            and _plan_has_open_steps(prev_task, root=root)
+        )
+        if not headless_clobber:
+            atomic_io.atomic_write_json(legacy_path, payload, indent=2, sort_keys=True)
+        try:
+            bound_plan = _load_from_dir(clean_task)
+        except (OSError, PlanError):
+            bound_plan = None
+        if bound_plan is None and root is not None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+            try:
+                bound_plan = _load_from_dir(clean_task, _state_dir_for(Path(root)) / "tasks")
+            except (OSError, PlanError):
+                bound_plan = None
+        if isinstance(bound_plan, dict):
+            write_active_checklist_projection(bound_plan, root=root, terminal_key=tkey)
+    else:
+        if not (
+            prev_task
+            and prev_tkey
+            and (not tkey or prev_tkey != tkey)
+            and _record_fresh(prior_adoc, now=ts)
+            and _plan_has_open_steps(prev_task, root=root)
+        ):
+            atomic_io.atomic_write_json(legacy_path, payload, indent=2, sort_keys=True)
     return payload
 
 
-def write_empty_checklist_projection(*, root: Path | None = None) -> None:
-    """Write the empty-state sticky checklist files for a fresh unbound session."""
-    base = Path.cwd() if root is None else Path(root)
+def write_empty_checklist_projection(*, root: Path | None = None, terminal_key: str = "", session_id: str = "") -> None:
+    """Write empty-state sticky checklist files without wiping another active tab's live checklist."""
+    base = _resolve_projection_base(root)
     if not _sticky_checklist_enabled(base):
         return
+    tkey = str(terminal_key or "").strip() or current_terminal_key(base)
     state = _state_dir_for(base)
-    _atomic_text(state / "active-checklist.md", "# Plan: Waiting for task (0/0)\n")
-    _atomic_text(state / "active-checklist.txt", "[Plan: Ready | 0/0]\n")
+    empty_md = "# Plan: Waiting for task (0/0)\n"
+    empty_txt = "[Plan: Ready | 0/0]\n"
+    if tkey and (_active_tasks_dir(root=base) / TERMINALS_DIR).is_dir():
+        th = _terminal_key_hash(tkey)
+        _atomic_text(state / "checklists" / f"{th}.md", empty_md)
+        _atomic_text(state / "checklists" / f"{th}.txt", empty_txt)
+    if not has_foreign_terminal_binding(root=base, terminal_key=tkey, session_id=session_id):
+        _atomic_text(state / "active-checklist.md", empty_md)
+        _atomic_text(state / "active-checklist.txt", empty_txt)
 
 
-def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -> None:
+def write_active_checklist_projection(plan: dict, *, root: Path | None = None, terminal_key: str = "") -> None:
     """Write the live checklist for hosts without a native sticky widget."""
-    base = Path.cwd() if root is None else Path(root)
+    base = _resolve_projection_base(root)
     if not _sticky_checklist_enabled(base):
         return
     steps = [step for step in plan.get("steps") or [] if isinstance(step, dict)]
@@ -576,8 +973,16 @@ def write_active_checklist_projection(plan: dict, *, root: Path | None = None) -
     if len(compact) > 160:
         compact = compact[:159] + "]"
     state = _state_dir_for(base)
-    _atomic_text(state / "active-checklist.md", "\n".join(lines) + "\n")
-    _atomic_text(state / "active-checklist.txt", compact + "\n")
+    md_body = "\n".join(lines) + "\n"
+    txt_body = compact + "\n"
+    tkey = str(terminal_key or "").strip() or current_terminal_key(base)
+    if tkey and (_active_tasks_dir(root=base) / TERMINALS_DIR).is_dir():
+        th = _terminal_key_hash(tkey)
+        _atomic_text(state / "checklists" / f"{th}.md", md_body)
+        _atomic_text(state / "checklists" / f"{th}.txt", txt_body)
+    if not ((complete or not tkey) and has_foreign_terminal_binding(root=base, terminal_key=tkey)):
+        _atomic_text(state / "active-checklist.md", md_body)
+        _atomic_text(state / "active-checklist.txt", txt_body)
 
 
 def save(plan: dict) -> Path:
@@ -639,41 +1044,18 @@ def reset_plan(task: str, *, root: Path | None = None, now: float | None = None,
     path.with_suffix(".json.tmp").unlink(missing_ok=True)
     _append_row(task, {"t": round(time.time() if now is None else now), "kind": "plan-reset"})
     emit_reflection_plan_epoch(task, session_id=session_id, root=root)
-    base = Path.cwd() if root is None else Path(root)
-    state = _state_dir_for(base)
-    _atomic_text(state / "active-checklist.md", "")
-    _atomic_text(state / "active-checklist.txt", "")
+    base = _resolve_projection_base(root)
+    if not has_foreign_terminal_binding(root=base, session_id=session_id):
+        state = _state_dir_for(base)
+        _atomic_text(state / "active-checklist.md", "")
+        _atomic_text(state / "active-checklist.txt", "")
 
 
 def project_status(task: str, plan: dict | None = None) -> dict:
     """Overlay the latest plan-step ledger row onto a copy of the plan."""
-    if plan is None:
-        plan = read_raw(task)
-        if plan is None:
-            raise PlanError(["no plan"])
-    projected = copy.deepcopy(plan)
-    latest: dict[str, dict] = {}
-    for row in task_ledger.entries(task):
-        if row.get("kind") == "plan-reset":
-            latest.clear()
-            continue
-        if row.get("kind") == "plan-step" and row.get("step"):
-            latest[str(row["step"])] = row
-    for step in projected.get("steps") or []:
-        if not isinstance(step, dict):
-            continue
-        row = latest.get(str(step.get("id")))
-        if not row:
-            continue
-        if row.get("status") in STATUSES:
-            step["status"] = row["status"]
-        if isinstance(row.get("evidence"), list):
-            step["evidence"] = row["evidence"]
-        if "note" in row:
-            step["note"] = row["note"]
-        if row.get("activeText"):
-            step["activeText"] = row["activeText"]
-    return projected
+    if plan is None and (plan := read_raw(task)) is None:
+        raise PlanError(["no plan"])
+    return _overlay_rows(plan, task_ledger.entries(task))
 
 
 def load(task: str) -> dict | None:
@@ -1025,25 +1407,9 @@ def _fold_step(item: dict, index: int, used: set[str]) -> dict | None:
 
 
 _FULL_LIST_TODO_TOOLS_FOLDED = frozenset({
-    "todowrite",
-    "todo_write",
-    "write_todos",
-    "update_todos",
-    "update_todo_list",
-    "manage_todo_list",
-    "update_plan",
-    "create_plan",
-    "createplan",
-    "cursor/create_plan",
-    "cursor/update_todos",
-    "set_plan",
-    "set_steps",
-    "update_steps",
-    "plan_write",
-    "plan_steps",
-    "task_boundary",
-    "plan",
-    "session/update",
+    "todowrite", "todo_write", "write_todos", "update_todos", "update_todo_list", "manage_todo_list",
+    "update_plan", "create_plan", "createplan", "cursor/create_plan", "cursor/update_todos",
+    "set_plan", "set_steps", "update_steps", "plan_write", "plan_steps", "task_boundary", "plan", "session/update",
 })
 
 

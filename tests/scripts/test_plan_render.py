@@ -154,3 +154,112 @@ def test_scrollable_unfolded_tui_and_scrollbar():
     assert "[1]" in plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10, scroll_offset=0, auto_follow=False)
     assert "[14]" in plan_render.render_tui(plan, caps, elapsed_seconds=5, max_rows=10, scroll_offset=99, auto_follow=False)
     assert plan_render.compute_scroll_window(20, 6, 0, active_row=10, auto_follow=True) == (5, 11)
+
+
+def test_render_tui_empty_width_parity_and_wide_unicode_alignment(monkeypatch):
+    import fcntl
+    import os
+    import pty
+    import struct
+    import termios
+
+    steps = [
+        {"id": "s1", "title": "🚀 Launch cluster & verify 日本語テスト configuration", "status": "done"},
+        {
+            "id": "s2",
+            "title": "🔧 Reconcile ⚠️ multi-tab Café\u0301 terminal width alignment across Linux/macOS/Windows",
+            "status": "in_progress",
+            "activeText": "✅ Running テスト suite across 160-col & 220-col panes",
+        },
+        {"id": "s3", "title": "中文寬字元與 Emoji 邊界對齊測試 step item", "status": "blocked", "note": "⚠️ Waiting on 日本語 gate"},
+        {"id": "s4", "title": "Final verification", "status": "pending"},
+    ]
+    plan = {"task": "wide-🚀-task", "explanation": "Unicode 日本語 & Emoji box", "steps": steps}
+
+    for width in (68, 160, 220):
+        for color in ("truecolor", ""):
+            caps = plan_render.fixed_caps(unicode=True, width=width, tty=True, color=color)
+            full_box = plan_render.render_tui(plan, caps, elapsed_seconds=42)
+            empty_box = plan_render.render_empty_tui(caps, session_id="ccade3f3-ac1", elapsed_seconds=42)
+            full_plain = [plan_render._strip_ansi(ln) for ln in full_box.splitlines()]
+            empty_plain = [plan_render._strip_ansi(ln) for ln in empty_box.splitlines()]
+            assert all(plan_render.display_width(ln) == width for ln in full_plain)
+            assert all(plan_render.display_width(ln) == width for ln in empty_plain)
+            for ln in full_plain[1:-1]:
+                assert ln.startswith("│") and ln.endswith("│")
+            for ln in empty_plain[1:-1]:
+                assert ln.startswith("│") and ln.endswith("│")
+
+    master_fd, slave_fd = pty.openpty()
+    try:
+        monkeypatch.setenv("COLUMNS", "80")
+        monkeypatch.setenv("LINES", "24")
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 148, 0, 0))
+        with os.fdopen(slave_fd, "w", encoding="utf-8", closefd=False) as tty_out:
+            assert plan_render.live_terminal_size(tty_out) == (148, 30)
+            assert plan_render.caps_for(tty_out).width == 148
+            fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 22, 94, 0, 0))
+            assert plan_render.live_terminal_size(tty_out) == (94, 22)
+            assert plan_render.caps_for(tty_out).width == 94
+    finally:
+        os.close(master_fd)
+        os.close(slave_fd)
+
+
+def test_adversarial_osc_csi_control_escape_injection_and_zwj_grapheme_width():
+    import shutil
+    import subprocess
+    import time
+
+    evil_steps = [
+        {"id": "s1", "title": "OSC52 \x1b]52;c;YWJj\x07 and OSC8 \x1b]8;;https://evil\x1b\\click\x1b]8;;\x1b\\ ok", "status": "in_progress", "activeText": "Tab\there\rand\nline\x1b(0qqq"},
+        {"id": "s2", "title": "CSI \x1b[200~paste\x1b[201~ \x08bs \x7fdel", "status": "blocked", "note": "note\x1b]0;TITLE\x07\r\n2"},
+        {"id": "s3", "title": "ZWJ 👨‍💻 family 👨‍👩‍👧‍👦 VS16 ⚠️ ❤️ 🛠️ CJK 日本語 Cafe\u0301", "status": "done"},
+    ]
+    evil_plan = {"task": "evil\x1b]0;X\x07task", "explanation": "Head\t\r\n\x1b]52;c;Z\x07line", "steps": evil_steps}
+
+    for width in (45, 80, 120, 160):
+        for color in ("truecolor", ""):
+            for uni in (True, False):
+                caps = plan_render.fixed_caps(unicode=uni, width=width, tty=True, color=color)
+                rendered = plan_render.render_tui(evil_plan, caps, max_rows=14)
+                empty = plan_render.render_empty_tui(caps, session_id="sid\x1b]0;PWN\x07\r\n99")
+                for frame in (rendered, empty):
+                    if not uni:
+                        frame.encode("ascii")
+                    for ln in frame.splitlines():
+                        plain = plan_render._strip_ansi(ln)
+                        assert "\x1b" not in plain and "\x07" not in plain and "\r" not in plain and "\t" not in plain and "\x08" not in plain
+                        assert plan_render.display_width(ln) == width
+
+    import plan_cli
+
+    assert plan_render.display_width("👨‍💻") == 2
+    assert plan_render.display_width("👨‍👩‍👧‍👦") == 2
+    assert plan_render.display_width("⚠️") == 2
+    assert plan_render.display_width("❤️‍🔥") == 2
+    assert plan_render._slice_to_width("⚠️", 1) == ""
+    clipped = plan_render._clip_visible("👨‍👩‍👧‍👦👨‍👩‍👧‍👦👨‍👩‍👧‍👦", 5, unicode=True)
+    assert not clipped.rstrip("…").endswith("\u200d")
+
+    if shutil.which("tmux"):
+        srv = f"ce_zwj_verify_{__import__('os').getpid()}"
+        subprocess.run(["tmux", "-L", srv, "new-session", "-d", "-s", "z", "-x", "100", "-y", "10", "cat"], check=True, timeout=5)
+        try:
+            pts = subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{pane_tty}"], text=True).strip()
+            p = {"task": "zwj", "steps": [{"id": "s1", "title": "Coder 👨‍💻 Family 👨‍👩‍👧‍👦 日本語 ⚠️ ❤️‍🔥", "status": "pending"}]}
+            box = plan_render.render_tui(p, plan_render.fixed_caps(unicode=True, width=60, tty=True, color=""))
+            anchored_row = plan_cli._anchor_tty_line(box.splitlines()[3], 1)
+            with open(pts, "wb") as f:
+                f.write(b"\x1b[2J\x1b[H" + anchored_row.encode("utf-8"))
+                f.flush()
+            deadline = time.time() + 2.0
+            cx = 0
+            while time.time() < deadline:
+                cx = int(subprocess.check_output(["tmux", "-L", srv, "display-message", "-t", "z:0.0", "-p", "#{cursor_x}"], text=True).strip())
+                if cx == 60:
+                    break
+                time.sleep(0.02)
+            assert cx == 60
+        finally:
+            subprocess.run(["tmux", "-L", srv, "kill-server"], check=False, timeout=3)

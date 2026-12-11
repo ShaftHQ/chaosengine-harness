@@ -18,6 +18,7 @@ from pathlib import Path
 
 _STILL_ACTIVE = 259
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_MAX_PID = 0x7FFFFFFF
 
 
 def _coerce_pid(pid: object) -> int | None:
@@ -25,9 +26,28 @@ def _coerce_pid(pid: object) -> int | None:
         return None
     try:
         number = int(pid)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return number if number > 0 else None
+    return number if 0 < number <= _MAX_PID else None
+
+
+def pid_start_token(pid: object, *, proc_root: Path | None = None) -> str:
+    """Return kernel process start-time fingerprint when available (guards against PID recycling)."""
+    number = _coerce_pid(pid)
+    if number is None:
+        return ""
+    proot = Path("/proc") if proc_root is None else Path(proc_root)
+    try:
+        stat = (proot / str(number) / "stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    rparen = stat.rfind(")")
+    if rparen < 0:
+        return ""
+    fields = stat[rparen + 2 :].split()
+    if len(fields) >= 20 and fields[19].isdigit():
+        return f"proc:{fields[19]}"
+    return ""
 
 
 def _posix_zombie(pid: int) -> bool:
@@ -39,7 +59,7 @@ def _posix_zombie(pid: int) -> bool:
 
 
 def _windows_pid_alive(pid: int) -> bool:  # pragma: no cover - Windows only
-    if sys.platform != "win32":
+    if sys.platform != "win32" or not (0 < pid <= _MAX_PID):
         return False
     try:
         import ctypes
@@ -64,7 +84,10 @@ def _windows_pid_alive(pid: int) -> bool:  # pragma: no cover - Windows only
     kernel32.GetExitCodeProcess.restype = ctypes.wintypes.BOOL
     kernel32.CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
     kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
-    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    try:
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    except ( ctypes.ArgumentError, OverflowError, OSError, SystemError ):
+        return False
     if not handle:
         return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED => process exists
     code = ctypes.wintypes.DWORD(0)
@@ -84,7 +107,7 @@ def pid_alive(pid: object) -> bool:
         return _windows_pid_alive(number)
     try:
         os.kill(number, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
         return False
     except PermissionError:
         return True
@@ -95,13 +118,13 @@ def pid_alive(pid: object) -> bool:
 
 def _signal_posix(pid: int, sig: int, *, tree: bool, pgid: int | None) -> None:
     if pgid and pgid > 1:
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError, OverflowError):
             os.killpg(pgid, sig)
     elif tree:
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError, OverflowError):
             if os.getpgid(pid) == pid:
                 os.killpg(pid, sig)
-    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+    with contextlib.suppress(ProcessLookupError, PermissionError, OSError, OverflowError):
         os.kill(pid, sig)
 
 

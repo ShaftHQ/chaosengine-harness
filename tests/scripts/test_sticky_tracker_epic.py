@@ -283,3 +283,298 @@ def test_four_edge_splits_resize_move_and_shell_init(tmp_path, monkeypatch):
     assert plan_pane.move_watch_pane(tmp_path, "cycle", env=env) == "moved:right"
     for h in ("agy", "claude", "codex", "grok", "gemini", "opencode"):
         assert f"{h}()" in plan_pane.shell_init_script("zsh") and f"function {h}" in plan_pane.shell_init_script("pwsh")
+
+
+def test_multitab_session_isolation_across_terminals_and_todo_mirroring(tmp_path, monkeypatch):
+    import importlib.util
+    from runtime.repo_layout import hooks_root
+
+    def _load_hook(rel: str, mod_name: str):
+        p = hooks_root(ROOT) / rel
+        spec = importlib.util.spec_from_file_location(mod_name, p)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    guard = _load_hook("guard.py", "ce_multitab_guard")
+    kernel = _load_hook("kernel.py", "ce_multitab_kernel")
+    plan_model = plan_cli.plan_model
+    import plan_autoseed
+
+    for idx, (tab1_key, tab2_key) in enumerate(
+        (
+            ("tmux:%1", "tmux:%2"),
+            ("wt:guid-1", "wt:guid-2"),
+            ("mux:101", "mux:202"),
+            ("tty:/dev/pts/1", "tty:/dev/pts/2"),
+        )
+    ):
+        proj = tmp_path / f"ws-{idx}"
+        tasks = proj / ".chaos-engine-state" / "tasks"
+        tasks.mkdir(parents=True)
+        (proj / ".chaos-engine").mkdir(exist_ok=True)
+        monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks))
+        monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+
+        # Tab 1 starts session and binds a 4-step plan at 25% (1/4 done).
+        monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", tab1_key)
+        guard._clear_stale_session_plan(proj, f"tab1-sid-{idx}")
+        t1_steps = [
+            plan_model.blank_step("s1", "Create worktree", "done"),
+            plan_model.blank_step("s2", "Regenerate indexes", "in_progress"),
+            plan_model.blank_step("s3", "Push draft PR", "pending"),
+            plan_model.blank_step("s4", "Verify CI and merge", "pending"),
+        ]
+        t1_task = f"mega-tab1-{idx}"
+        plan_model.save(plan_model.fresh_plan(t1_task, t1_steps, goal="Tab 1 Mega PR", now=10.0))
+        plan_model.bind_active_task(t1_task, session_id=f"tab1-sid-{idx}", root=proj)
+        assert plan_cli.latest_active_task(root=proj, terminal_key=tab1_key) == t1_task
+
+        # Tab 2 opens in the same workspace and runs SessionStart (_clear_stale_session_plan).
+        monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", tab2_key)
+        guard._clear_stale_session_plan(proj, f"tab2-sid-{idx}")
+
+        # Tab 1 MUST keep its 25% active plan and top-level active-checklist.md must NOT be wiped!
+        assert plan_cli.latest_active_task(root=proj, terminal_key=tab1_key) == t1_task
+        assert plan_model.progress(plan_model.load(t1_task)) == (1, 4)
+        top_checklist = (proj / ".chaos-engine-state" / "active-checklist.md").read_text(encoding="utf-8")
+        assert "Tab 1 Mega PR (1/4)" in top_checklist
+
+        # Tab 2 sees Ready (None) scoped to tab2-sid.
+        assert plan_cli.latest_active_task(root=proj, terminal_key=tab2_key) is None
+        tab2_sess = plan_model.read_active_session(root=proj, terminal_key=tab2_key)
+        assert tab2_sess is not None and tab2_sess["sessionId"] == f"tab2-sid-{idx}" and tab2_sess["task"] == ""
+
+        # Concurrent TodoWrite / set_plan mirroring across Tab 1 and Tab 2 never overwrites each other.
+        monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", tab2_key)
+        assert kernel.mirror_todo_tool(
+            "set_plan",
+            {"steps": [{"title": "Tab2 step A", "status": "in_progress"}, {"title": "Tab2 step B", "status": "pending"}, {"title": "Tab2 step C", "status": "pending"}]},
+            session_id=f"tab2-sid-{idx}",
+        ) is True
+        t2_bound = plan_cli.latest_active_task(root=proj, terminal_key=tab2_key)
+        assert t2_bound == f"session-tab2-sid-{idx}"[:21]
+        assert plan_cli.latest_active_task(root=proj, terminal_key=tab1_key) == t1_task
+        assert [s["title"] for s in plan_model.load(t1_task)["steps"]][:2] == ["Create worktree", "Regenerate indexes"]
+        assert [s["title"] for s in plan_model.load(t2_bound)["steps"]] == ["Tab2 step A", "Tab2 step B", "Tab2 step C"]
+        assert plan_autoseed.resolve_active_plan(proj, session_id=f"tab1-sid-{idx}") == t1_task
+        assert plan_autoseed.resolve_active_plan(proj, session_id=f"tab2-sid-{idx}") == t2_bound
+
+
+def test_cross_os_terminal_keys_sentinels_and_spawning_matrix(tmp_path, monkeypatch):
+    import importlib.util
+    import types
+
+    # 1. Terminal key matrix across Linux, macOS, and Windows.
+    assert plan_pane.resolve_terminal_key({"CHAOS_ENGINE_PLAN_TERMINAL_KEY": "custom:99", "TMUX": "1"}) == "custom:99"
+    assert plan_pane.resolve_terminal_key({"CHAOS_ENGINE_PLAN_MUX": "m1", "TMUX": "1"}) == "mux:m1"
+    assert plan_pane.resolve_terminal_key({"TMUX": "1", "TMUX_PANE": "%1"}) == "tmux:%1"
+    assert plan_pane.resolve_terminal_key({"TMUX": "/tmp/tmux-1000/default,55,0", "TMUX_PANE": "%3"}) == "tmux:%3"
+    assert plan_pane.resolve_terminal_key({"TMUX": "/tmp/tmux-1000/work,55,0", "TMUX_PANE": "%0"}) == "tmux:work:%0"
+    assert plan_pane.resolve_terminal_key({"ZELLIJ": "1", "ZELLIJ_SESSION_NAME": "dev", "ZELLIJ_PANE_ID": "4"}) == "zellij:dev:4"
+    assert plan_pane.resolve_terminal_key({"KITTY_WINDOW_ID": "12"}) == "kitty:12"
+    assert plan_pane.resolve_terminal_key({"WEZTERM_PANE": "7"}) == "wezterm:7"
+    assert plan_pane.resolve_terminal_key({"WT_SESSION": "guid-win-1"}) == "wt:guid-win-1"
+    assert plan_pane.resolve_terminal_key({"TERM_SESSION_ID": "apple-123"}) == "apple-term:apple-123"
+    assert plan_pane.resolve_terminal_key({"KONSOLE_DBUS_SERVICE": "org.kde.konsole-9", "KONSOLE_DBUS_SESSION": "/Sessions/2"}) == "konsole:org.kde.konsole-9:/Sessions/2"
+    assert plan_pane.resolve_terminal_key({"TILIX_ID": "tlx-5"}) == "tilix:tlx-5"
+
+    # 2. Synthetic Linux /proc ancestry TTY walk when direct stdin/stdout are pipes.
+    fake_proc = tmp_path / "proc"
+    cur_pid = os.getpid()
+    parent_pid = 424242
+    (fake_proc / str(cur_pid) / "fd").mkdir(parents=True)
+    (fake_proc / str(parent_pid) / "fd").mkdir(parents=True)
+    os.symlink("pipe:[111]", fake_proc / str(cur_pid) / "fd" / "0")
+    (fake_proc / str(cur_pid) / "stat").write_text(f"{cur_pid} (python3.14) S {parent_pid} {parent_pid} {parent_pid} 0 -1\n", encoding="utf-8")
+    os.symlink("/dev/pts/42", fake_proc / str(parent_pid) / "fd" / "0")
+    (fake_proc / str(parent_pid) / "stat").write_text(f"{parent_pid} (bash) S 1 1 1 34858 -1\n", encoding="utf-8")
+    assert plan_pane._discover_live_tty_key(proc_root=fake_proc) == "tty:/dev/pts/42"
+
+    # 3. macOS iTerm2 multi-tab session UUID targeting in AppleScript.
+    ran_cmds: list[list[str]] = []
+    monkeypatch.setattr(plan_pane.sys, "platform", "darwin")
+    monkeypatch.setattr(plan_pane, "_windows", lambda: False)
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda n: "/usr/bin/osascript" if n == "osascript" else f"/usr/bin/{n}")
+    monkeypatch.setattr(plan_pane.subprocess, "run", lambda argv, **_k: ran_cmds.append(list(argv)))
+    iterm_env = _env(TERM_PROGRAM="iTerm.app", ITERM_SESSION_ID="w0t2p0:ABC-UUID-999")
+    assert plan_pane._window_key(iterm_env, tmp_path) == "iterm:w0t2p0:ABC-UUID-999"
+    assert plan_pane._spawn_native(["python3", "tool.py", "plan", "watch", "--latest"], iterm_env) == "launched"
+    assert ran_cmds[-1][0] == "osascript" and 'unique ID of s is "ABC-UUID-999"' in ran_cmds[-1][2]
+
+    # 4. WezTerm --pane-id and Kitty --match=id:<id> targeting.
+    ran_cmds.clear()
+    monkeypatch.setattr(plan_pane.sys, "platform", "linux")
+    assert plan_pane._spawn_native(["python3", "tool.py"], _env(WEZTERM_PANE="7")) == "launched"
+    assert ran_cmds[-1][:5] == ["wezterm", "cli", "split-pane", "--pane-id", "7"]
+    assert plan_pane._spawn_native(["python3", "tool.py"], _env(KITTY_WINDOW_ID="9", KITTY_LISTEN_ON="unix:/tmp/k")) == "launched"
+    assert "--to" in ran_cmds[-1] and "--match=id:9" in ran_cmds[-1]
+
+    # 5. Windows WT multi-tab independent sentinels + non-WT companion window fallback + Console HWND + doctor count.
+    popped: list[list[str]] = []
+    monkeypatch.setattr(plan_pane, "_windows", lambda: True)
+    monkeypatch.setattr(plan_pane, "_popen", lambda argv, **_k: popped.append(list(argv)) or "launched")
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda n: "C:/Windows/wt.exe" if n == "wt" else None)
+
+    ws_wt = tmp_path / "win-wt"
+    ws_wt.mkdir()
+    assert plan_pane.maybe_launch_watch_pane(ws_wt, env=_env(WT_SESSION="tab-guid-1")) == "launched"
+    assert plan_pane.maybe_launch_watch_pane(ws_wt, env=_env(WT_SESSION="tab-guid-1")) == "already-running"
+    assert plan_pane.maybe_launch_watch_pane(ws_wt, env=_env(WT_SESSION="tab-guid-2")) == "launched"
+    assert len(popped) == 2
+
+    # Simulate two live watcher PIDs across Tab 1 and Tab 2 and verify doctor + scoped close.
+    plan_pane.write_watch_sentinel(ws_wt, "wt:tab-guid-1")
+    s1 = plan_pane.scoped_sentinel_path(ws_wt, "wt:tab-guid-1")
+    s2 = plan_pane.scoped_sentinel_path(ws_wt, "wt:tab-guid-2")
+    plan_pane._atomic(s1, {**plan_pane._read(s1), "pid": os.getpid()})
+    plan_pane._atomic(s2, {"key": "wt:tab-guid-2", "pid": os.getppid(), "heartbeatAt": plan_pane.time.time(), "project": str(ws_wt), "position": "bottom"})
+    assert len(plan_pane.live_watchers(ws_wt)) == 2
+
+    spec = importlib.util.spec_from_file_location("ce_inst_doc_test", ROOT / "installer" / "install.py")
+    if spec and spec.loader and (ROOT / "installer" / "install.py").is_file():
+        inst_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inst_mod)
+        doc_res: dict = {"status": "healthy", "components": {}}
+        inst_mod.attach_plan_tracker_doctor(doc_res, ws_wt)
+        assert "running (2 panes)" in doc_res["components"]["plan-tracker"]["detail"]
+
+    # Closing Tab 2's sentinel leaves Tab 1's sentinel alive and restores legacy plan-pane.json to Tab 1.
+    monkeypatch.setattr(plan_pane.proc_utils, "terminate_process", lambda *_a, **_k: None)
+    assert plan_pane.close_watch(ws_wt, key="wt:tab-guid-2") == "closed"
+    assert not s2.exists() and s1.is_file()
+    assert plan_pane.read_sentinel(ws_wt).get("key") == "wt:tab-guid-1"
+
+    # Non-WT Windows console (plain PowerShell / cmd.exe): cli_open_or_pane falls back to companion window.
+    popped.clear()
+    ws_ps = tmp_path / "win-ps"
+    ws_ps.mkdir()
+    monkeypatch.chdir(ws_ps)
+    monkeypatch.delenv("WT_SESSION", raising=False)
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", raising=False)
+    monkeypatch.setattr(plan_pane.shutil, "which", lambda _n: None)
+    fake_ctypes = types.SimpleNamespace(windll=types.SimpleNamespace(kernel32=types.SimpleNamespace(GetConsoleWindow=lambda: 0x1A2B3C)))
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+    assert plan_pane._discover_live_tty_key() == f"conhwnd:{0x1A2B3C}"
+    assert plan_pane.cli_open_or_pane(["open"], "usage\n", lambda *_a, **_k: 0) == 0
+    assert popped and popped[0][:5] == ["cmd", "/d", "/c", "start", "ChaosEngine Plan"]
+
+
+def test_adversarial_headless_hook_concurrency_pid_recycling_and_shim_quoting(tmp_path, monkeypatch):
+    import importlib.util
+    import threading
+    from runtime import proc_utils
+    from runtime.repo_layout import hooks_root
+
+    def _load_hook(rel: str, mod_name: str):
+        p = hooks_root(ROOT) / rel
+        spec = importlib.util.spec_from_file_location(mod_name, p)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    guard = _load_hook("guard.py", "ce_adv_guard")
+    plan_model = plan_cli.plan_model
+
+    # 1. Tab A + Tab B + headless/no-TTY background hook (tkey == '') isolation.
+    proj = tmp_path / "ws-headless"
+    tasks = proj / ".chaos-engine-state" / "tasks"
+    tasks.mkdir(parents=True)
+    (proj / ".chaos-engine").mkdir()
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(tasks))
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TASK", raising=False)
+
+    monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", "tmux:%1")
+    guard._clear_stale_session_plan(proj, "sid-tab-a")
+    plan_model.save(
+        plan_model.fresh_plan(
+            "session",
+            [plan_model.blank_step("s1", "Tab A step 1", "done"), plan_model.blank_step("s2", "Tab A step 2", "in_progress")],
+            goal="Tab A Live Session",
+        )
+    )
+    plan_model.bind_active_task("session", session_id="sid-tab-a", terminal_key="tmux:%1", root=proj)
+
+    monkeypatch.setenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", "wt:guid-b")
+    guard._clear_stale_session_plan(proj, "sid-tab-b")
+
+    # Headless background hook (no TTY -> current_terminal_key == "") runs SessionStart!
+    monkeypatch.delenv("CHAOS_ENGINE_PLAN_TERMINAL_KEY", raising=False)
+    monkeypatch.setattr(plan_model, "current_terminal_key", lambda *_a, **_k: "")
+    guard._clear_stale_session_plan(proj, "sid-headless-bg")
+
+    # Tab A's session.plan.json, .active-session.json, and active-checklist.md MUST remain intact!
+    assert plan_model.plan_path("session").is_file()
+    assert plan_cli.latest_active_task(root=proj, terminal_key="tmux:%1") == "session"
+    assert "Tab A Live Session (1/2)" in (proj / ".chaos-engine-state" / "active-checklist.md").read_text(encoding="utf-8")
+    # Anonymous unscoped headless caller (sid='', tkey='') across 2 active tabs must NOT hijack Tab A!
+    assert plan_model.read_active_session(root=proj, session_id="", terminal_key="") is None
+
+    # 2. 16-thread concurrent atomic_io & sentinel stress test (zero FileNotFoundError / JSON corruption).
+    errs: list[BaseException] = []
+
+    def _hammer(tid: int) -> None:
+        try:
+            for j in range(12):
+                plan_model.bind_active_task("session", session_id=f"sid-th-{tid % 4}", terminal_key=f"tmux:%{tid % 3 + 1}", root=proj)
+                plan_pane._atomic(plan_pane.sentinel_path(proj), {"key": f"tmux:%{tid % 3 + 1}", "pid": os.getpid(), "seq": j})
+        except BaseException as exc:
+            errs.append(exc)
+
+    threads = [threading.Thread(target=_hammer, args=(i,)) for i in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errs == []
+    assert list(tasks.rglob("*.tmp")) == []
+
+    # 3. Stale registry TTL pruning (>12h old dead tab record does not block checklist reset).
+    stale_proj = tmp_path / "ws-stale"
+    stale_tasks = stale_proj / ".chaos-engine-state" / "tasks"
+    stale_tasks.mkdir(parents=True)
+    (stale_proj / ".chaos-engine").mkdir()
+    monkeypatch.setenv("CHAOS_ENGINE_TASKS_DIR", str(stale_tasks))
+    base_now = plan_pane.time.time() - plan_model.STALE_BINDING_SECONDS - 50.0
+    plan_model.save(plan_model.fresh_plan("abandoned", [plan_model.blank_step("s1", "Old", "in_progress")], now=base_now))
+    plan_model.bind_active_task("abandoned", session_id="old-sid", terminal_key="tmux:%99", root=stale_proj, now=base_now)
+    plan_model.begin_session("new-sid", root=stale_proj, terminal_key="tmux:%2")
+    assert not plan_model.has_foreign_terminal_binding(root=stale_proj, terminal_key="tmux:%2")
+
+    # 4. Huge / negative / boolean PID safety + PID-recycling immunity in close_watch.
+    for bad_pid in (2**40, 2**63, 2**32 + 4, -1, 0, True, False, "not-a-pid", None):
+        assert proc_utils.pid_alive(bad_pid) is False
+        assert proc_utils.terminate_process(bad_pid) is False
+
+    killed: list[int] = []
+    monkeypatch.setattr(plan_pane.proc_utils, "terminate_process", lambda pid, **_k: killed.append(int(pid)) or True)
+    rec_ws = tmp_path / "ws-recycle"
+    rec_ws.mkdir()
+    # Stale heartbeat (hours old) -> recycled PID must NOT be terminated!
+    s_stale = plan_pane.scoped_sentinel_path(rec_ws, "tmux:%88")
+    plan_pane._atomic(s_stale, {"key": "tmux:%88", "pid": os.getppid(), "heartbeatAt": 1.0})
+    assert plan_pane.close_watch(rec_ws, key="tmux:%88") == "closed"
+    assert killed == []
+
+    # Mismatched Linux proc_start token -> recycled PID must NOT be terminated even with fresh timestamp!
+    if proc_utils.pid_start_token(os.getppid()):
+        plan_pane._atomic(s_stale, {"key": "tmux:%88", "pid": os.getppid(), "heartbeatAt": plan_pane.time.time(), "proc_start": "proc:0"})
+        assert plan_pane.close_watch(rec_ws, key="tmux:%88") == "closed"
+        assert killed == []
+
+    # 5. Windows ce-plan.ps1 apostrophe escaping + ce-plan.cmd delayed-expansion exit code & AppleScript control-char safety.
+    apostrophe_home = tmp_path / "O'Connor & Co"
+    monkeypatch.setenv("CHAOS_ENGINE_USER_DIR", str(apostrophe_home))
+    shims = plan_pane.install_ce_plan_shim(tmp_path / "win-shims", is_windows=True)
+    cmd_txt = shims[0].read_text(encoding="utf-8")
+    ps1_txt = shims[1].read_text(encoding="utf-8")
+    assert "EnableDelayedExpansion" in cmd_txt and "!ERRORLEVEL!" in cmd_txt and 'set "_py="%%~P""' in cmd_txt
+    assert "O''Connor & Co" in ps1_txt
+    esc_apple = plan_pane._apple_escape('bad"quote\\slash\r\ninject')
+    assert "\n" not in esc_apple and "\r" not in esc_apple and '\"' in esc_apple

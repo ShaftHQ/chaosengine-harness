@@ -676,7 +676,7 @@ def _active_plan_in_progress(event: dict, session_id: str) -> bool:
         except Exception:
             return False
     try:
-        active = plan_mod.read_active_session(root=cwd)
+        active = plan_mod.read_active_session(root=cwd, session_id=session_id)
         if not isinstance(active, dict):
             return False
         bound_sid = str(active.get("sessionId") or "").strip()

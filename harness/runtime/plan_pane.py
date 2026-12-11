@@ -1,4 +1,4 @@
-"""Cross-OS plan watch pane. One pane per terminal window. Stdlib only."""
+"""Cross-OS plan watch pane. One pane per terminal tab/window. Stdlib only."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path, PosixPath, WindowsPath
 
@@ -30,6 +31,7 @@ MIN_PANE_ROWS, MAX_PANE_ROWS, DEFAULT_PANE_ROWS, MIN_PANE_COLS, MAX_PANE_COLS, D
 LOCK_SECONDS = 10.0
 HEARTBEAT_STALE_SECONDS = 12.0
 IDE_TERM_PROGRAMS = frozenset({"vscode", "cursor", "antigravity", "jetbrains-jediterm"})
+_LIVE_TTY_CACHE: dict[tuple[int, int, str, str], str] = {}
 
 
 def _env_bool(env: Mapping[str, str], name: str, default: bool) -> bool:
@@ -117,27 +119,141 @@ def _repo_token(project: _Path) -> str:
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:12]
 
 
+def _fd_tty(fd: int) -> str:
+    try:
+        if os.isatty(fd):
+            name = os.ttyname(fd)
+            if name and name != "/dev/tty":
+                return name
+    except (AttributeError, OSError, ValueError):
+        pass
+    return ""
+
+
+def _discover_live_tty_key(proc_root: Path | None = None) -> str:
+    """Resolve the controlling TTY or Windows Console HWND for the hosting terminal tab."""
+    if _windows():
+        try:
+            import ctypes
+
+            hwnd = int(ctypes.windll.kernel32.GetConsoleWindow() or 0)
+            if hwnd:
+                return f"conhwnd:{hwnd}"
+        except Exception:
+            pass
+        return ""
+    if proc_root is None:
+        for fd in (0, 1, 2):
+            if tp := _fd_tty(fd):
+                return f"tty:{tp}"
+    proot = Path("/proc") if proc_root is None else Path(proc_root)
+    if proot.is_dir():
+        pid = os.getpid()
+        seen: set[int] = set()
+        for _ in range(7):
+            if pid <= 1 or pid in seen:
+                break
+            seen.add(pid)
+            pdir = proot / str(pid)
+            for fd_name in ("0", "1", "2"):
+                try:
+                    target = os.readlink(pdir / "fd" / fd_name)
+                except OSError:
+                    continue
+                if not target.endswith(" (deleted)") and (
+                    target.startswith("/dev/pts/") or (target.startswith("/dev/tty") and target != "/dev/tty")
+                ):
+                    return f"tty:{target}"
+            try:
+                stat_txt = (pdir / "stat").read_text(encoding="utf-8")
+            except OSError:
+                break
+            rparen = stat_txt.rfind(")")
+            if rparen < 0:
+                break
+            fields = stat_txt[rparen + 2 :].split()
+            if len(fields) < 5:
+                break
+            tty_nr = int(fields[4]) if fields[4].lstrip("-").isdigit() else 0
+            if tty_nr > 0:
+                maj, minr = (tty_nr >> 8) & 0xFF, (tty_nr & 0xFF) | ((tty_nr >> 12) & 0xFFF00)
+                if 136 <= maj <= 143:
+                    cand = f"/dev/pts/{(maj - 136) * 256 + minr}"
+                    if proc_root is not None or os.path.exists(cand):
+                        return f"tty:{cand}"
+                elif maj == 4 and 1 <= minr <= 63:
+                    return f"tty:/dev/tty{minr}"
+            pid = int(fields[1]) if fields[1].isdigit() else 0
+        return ""
+    ckey = (os.getpid(), os.getppid(), os.name, sys.platform)
+    if ckey in _LIVE_TTY_CACHE:
+        return _LIVE_TTY_CACHE[ckey]
+    cur_pid = os.getppid()
+    found = ""
+    for _ in range(4):
+        if cur_pid <= 1:
+            break
+        try:
+            proc = subprocess.run(
+                ["ps", "-o", "ppid=,tty=", "-p", str(cur_pid)],
+                capture_output=True,
+                text=True,
+                timeout=0.4,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            break
+        parts = (proc.stdout or "").strip().split()
+        if len(parts) >= 2 and parts[1] not in {"?", "??", "-"}:
+            dev = parts[1] if parts[1].startswith("/dev/") else f"/dev/{parts[1]}"
+            found = f"tty:{dev}"
+            break
+        cur_pid = int(parts[0]) if parts and parts[0].isdigit() else 0
+    _LIVE_TTY_CACHE[ckey] = found
+    return found
+
+
 def _window_key(env: Mapping[str, str], project: _Path | None = None) -> str:
-    if env.get("CHAOS_ENGINE_PLAN_MUX"):
-        return "mux:" + str(env["CHAOS_ENGINE_PLAN_MUX"])
-    if env.get("TMUX"):
-        return "tmux:" + str(env.get("TMUX_PANE") or env.get("TMUX"))
+    if tk := str(env.get("CHAOS_ENGINE_PLAN_TERMINAL_KEY") or "").strip():
+        return tk
+    if mx := str(env.get("CHAOS_ENGINE_PLAN_MUX") or "").strip():
+        return f"mux:{mx}"
+    if raw_tmux := str(env.get("TMUX") or "").strip():
+        pane_or_tmux = str(env.get("TMUX_PANE") or raw_tmux).strip()
+        if "," in raw_tmux:
+            sock_path = raw_tmux.split(",", 1)[0].strip()
+            sock_name = Path(sock_path).name if sock_path else ""
+            if sock_name not in {"", "default"}:
+                return f"tmux:{sock_name}:{pane_or_tmux}"
+        return f"tmux:{pane_or_tmux}"
     if env.get("ZELLIJ"):
-        return "zellij:" + str(env.get("ZELLIJ_SESSION_NAME") or env.get("ZELLIJ"))
+        zp = str(env.get("ZELLIJ_PANE_ID") or "").strip()
+        return "zellij:" + str(env.get("ZELLIJ_SESSION_NAME") or env.get("ZELLIJ")) + (f":{zp}" if zp else "")
     if env.get("KITTY_WINDOW_ID"):
-        return "kitty:" + str(env.get("KITTY_WINDOW_ID"))
+        return "kitty:" + str(env["KITTY_WINDOW_ID"])
     if env.get("WEZTERM_PANE"):
-        return "wezterm:" + str(env.get("WEZTERM_PANE"))
+        return "wezterm:" + str(env["WEZTERM_PANE"])
     if env.get("WT_SESSION"):
-        return "wt:" + str(env.get("WT_SESSION"))
+        return "wt:" + str(env["WT_SESSION"])
     if sys.platform == "darwin" and (env.get("ITERM_SESSION_ID") or env.get("TERM_PROGRAM") == "iTerm.app"):
         return "iterm:" + str(env.get("ITERM_SESSION_ID") or "current")
+    if env.get("TERM_SESSION_ID"):
+        return "apple-term:" + str(env["TERM_SESSION_ID"])
+    if env.get("KONSOLE_DBUS_SESSION"):
+        svc = str(env.get("KONSOLE_DBUS_SERVICE") or "").strip()
+        return "konsole:" + (f"{svc}:" if svc else "") + str(env["KONSOLE_DBUS_SESSION"])
     if env.get("TILIX_ID"):
         return "tilix:" + str(env["TILIX_ID"])
+    if env is os.environ:
+        if live_tty := _discover_live_tty_key():
+            return live_tty
     surface = _desktop_surface(env)
     if surface:
         return f"desktop:{surface}:{_repo_token(project or Path.cwd())}"
     return ""
+
+
+resolve_terminal_key = _window_key
 
 
 def _is_ide(env: Mapping[str, str]) -> bool:
@@ -153,8 +269,23 @@ def _pid_alive(pid: object) -> bool:
     return proc_utils.pid_alive(pid)
 
 
-def sentinel_path(project: _Path) -> _Path:
+def _key_hash(key: str) -> str:
+    clean = str(key or "local").strip() or "local"
+    return hashlib.sha1(clean.encode("utf-8")).hexdigest()[:16]
+
+
+def scoped_sentinel_path(project: _Path, key: str) -> _Path:
+    return user_paths.workspace_state_dir(_Path(project)) / "plan-panes" / f"{_key_hash(key)}.json"
+
+
+def sentinel_path(project: _Path, key: str | None = None) -> _Path:
+    if key is not None:
+        return scoped_sentinel_path(project, key)
     return user_paths.workspace_state_dir(_Path(project)) / "plan-pane.json"
+
+
+def _scoped_from_legacy(legacy_path: _Path, key: str) -> _Path:
+    return legacy_path.parent / "plan-panes" / f"{_key_hash(key)}.json"
 
 
 def _read(path: _Path) -> dict:
@@ -167,34 +298,85 @@ def _read(path: _Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def read_sentinel(project: _Path) -> dict:
+def read_sentinel(project: _Path, key: str | None = None) -> dict:
+    if key:
+        if scoped := _read(scoped_sentinel_path(project, key)):
+            return scoped
+        legacy = _read(sentinel_path(project))
+        return legacy if legacy.get("key") in {key, None, ""} else {}
     return _read(sentinel_path(project))
+
+
+_ATOMIC_SEQ = __import__("itertools").count()
 
 
 def _atomic(path: _Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(payload, sort_keys=True) + "\n"
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    temporary.write_text(body, encoding="utf-8", newline="\n")
-    for attempt in range(4):
+    temporary: _Path | None = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.{next(_ATOMIC_SEQ)}.tmp")
+    try:
+        temporary.write_text(body, encoding="utf-8", newline="\n")
+        for attempt in range(4):
+            try:
+                temporary.replace(path)
+                temporary = None
+                return
+            except PermissionError:
+                if attempt >= 3:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _pid_matches_record(doc: dict) -> bool:
+    pid = doc.get("pid")
+    if not _pid_alive(pid):
+        return False
+    rec_tok = str(doc.get("proc_start") or "")
+    if rec_tok and (live_tok := proc_utils.pid_start_token(pid)):
+        return rec_tok == live_tok
+    return True
+
+
+def _ctl_alive(ctl: dict, current_now: float | None = None) -> bool:
+    if not ctl or not _pid_matches_record(ctl):
+        return False
+    hb = ctl.get("heartbeatAt")
+    if hb is not None:
+        now = time.time() if current_now is None else current_now
         try:
-            temporary.replace(path)
-            return
-        except PermissionError:
-            if attempt >= 3:
-                raise
-            time.sleep(0.05 * (attempt + 1))
+            if now - float(hb) > HEARTBEAT_STALE_SECONDS * 3:
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
 
 
-def _already(path: _Path, key: str, *, now: float | None = None) -> bool:
-    if not key:
+def _record_can_terminate(doc: dict, current_now: float) -> bool:
+    pid = doc.get("pid")
+    if not _pid_matches_record(doc) or int(pid) == os.getpid():
         return False
-    payload = _read(path)
-    if payload.get("key") != key:
+    if doc.get("proc_start") and proc_utils.pid_start_token(pid):
+        return True
+    hb = next((doc.get(k) for k in ("heartbeatAt", "heartbeat_at", "updatedAt", "started_at") if doc.get(k) is not None), None)
+    if hb is not None:
+        try:
+            return (current_now - float(hb)) <= HEARTBEAT_STALE_SECONDS * 10
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+def _payload_active(payload: dict, key: str, current_now: float) -> bool:
+    if not payload or payload.get("key") != key:
         return False
-    current_now = time.time() if now is None else now
     heartbeat = payload.get("heartbeatAt") if payload.get("heartbeatAt") is not None else payload.get("heartbeat_at")
-    if _pid_alive(payload.get("pid")):
+    if _pid_matches_record(payload):
         if heartbeat is not None:
             try:
                 if current_now - float(heartbeat) > HEARTBEAT_STALE_SECONDS * 3:
@@ -211,78 +393,187 @@ def _already(path: _Path, key: str, *, now: float | None = None) -> bool:
         return False
 
 
-def _write_sentinel(path: _Path, key: str, *, project: _Path | None = None, position: str | None = None, size: int | None = None) -> None:
-    pr, now = _read(path), time.time()
-    pos, sz = (position or str(pr.get("position") or "bottom")), (size if size is not None else pr.get("size"))
-    payload = {
+def _already(path: _Path, key: str, *, now: float | None = None) -> bool:
+    if not key:
+        return False
+    current_now = time.time() if now is None else now
+    scoped = _scoped_from_legacy(path, key)
+    if _payload_active(_read(scoped), key, current_now):
+        return True
+    return _payload_active(_read(path), key, current_now)
+
+
+def _build_sentinel_payload(prior: dict, key: str, *, project: _Path | None = None, position: str | None = None, size: int | None = None) -> dict:
+    now = time.time()
+    pos, sz = (position or str(prior.get("position") or "bottom")), (size if size is not None else prior.get("size"))
+    payload: dict = {
         "key": key,
         "pid": os.getpid(),
         "started_at": now,
         "heartbeatAt": now,
-        "project": str(project or path.parent.parent),
+        "project": str(project or ""),
         "position": pos if pos in PANE_POSITIONS else "bottom",
     }
+    if ptok := proc_utils.pid_start_token(os.getpid()):
+        payload["proc_start"] = ptok
     if isinstance(sz, int) and sz > 0:
         payload["size"] = sz
     if pid := next((str(os.environ[k]).strip() for k in ("TMUX_PANE", "WEZTERM_PANE", "KITTY_WINDOW_ID") if os.environ.get(k)), ""):
         payload["pane_id"] = pid
+    return payload
+
+
+def _write_sentinel(path: _Path, key: str, *, project: _Path | None = None, position: str | None = None, size: int | None = None) -> None:
+    proj = project or path.parent.parent
+    scoped = _scoped_from_legacy(path, key)
+    prior = _read(scoped) or _read(path)
+    payload = _build_sentinel_payload(prior, key, project=proj, position=position, size=size)
+    _atomic(scoped, payload)
     _atomic(path, payload)
 
 
-def touch_watch_heartbeat(project: _Path) -> None:
-    path = sentinel_path(project)
-    payload = _read(path)
-    if payload.get("pid") != os.getpid():
-        return
-    payload["heartbeatAt"] = time.time()
-    _atomic(path, payload)
+def touch_watch_heartbeat(project: _Path, key: str | None = None) -> None:
+    now = time.time()
+    legacy = sentinel_path(project)
+    targets: list[_Path] = [legacy]
+    if key:
+        targets.insert(0, scoped_sentinel_path(project, key))
+    else:
+        panes_dir = legacy.parent / "plan-panes"
+        if panes_dir.is_dir():
+            targets.extend(panes_dir.glob("*.json"))
+    mux_dir = legacy.parent / "plan-mux"
+    if mux_dir.is_dir():
+        targets.extend(mux_dir.glob("*.json"))
+    targets.append(legacy.parent / "plan-mux-ctl.json")
+    seen: set[str] = set()
+    for path in targets:
+        ps = str(path)
+        if ps in seen:
+            continue
+        seen.add(ps)
+        payload = _read(path)
+        if payload.get("pid") == os.getpid():
+            payload["heartbeatAt"] = now
+            _atomic(path, payload)
 
 
 def _write_lock(path: _Path, key: str, *, position: str = "bottom", size: int | None = None) -> None:
-    _atomic(path, {"key": key, "launching_at": time.time(), "launcher_pid": os.getpid(), "position": position, **({"size": size} if isinstance(size, int) and size > 0 else {})})
+    lock_doc = {"key": key, "launching_at": time.time(), "launcher_pid": os.getpid(), "position": position, **({"size": size} if isinstance(size, int) and size > 0 else {})}
+    if key:
+        _atomic(_scoped_from_legacy(path, key), lock_doc)
+    cur_legacy = _read(path)
+    if not _pid_alive(cur_legacy.get("pid")) or cur_legacy.get("key") == key:
+        _atomic(path, lock_doc)
 
 
 def _clear_lock(path: _Path, key: str) -> None:
-    payload = _read(path)
-    if payload.get("key") != key or "pid" in payload:
-        return
-    if payload.get("launcher_pid") != os.getpid():
-        return
+    targets = [_scoped_from_legacy(path, key), path] if key else [path]
+    for tgt in targets:
+        payload = _read(tgt)
+        if payload.get("key") != key or "pid" in payload or payload.get("launcher_pid") != os.getpid():
+            continue
+        try:
+            tgt.unlink()
+        except OSError:
+            pass
+
+
+def _restore_or_unlink_legacy_sentinel(legacy: _Path) -> None:
+    panes_dir = legacy.parent / "plan-panes"
+    if panes_dir.is_dir():
+        for cand in sorted(panes_dir.glob("*.json")):
+            doc = _read(cand)
+            if doc and _ctl_alive(doc):
+                _atomic(legacy, doc)
+                return
     try:
-        path.unlink()
+        legacy.unlink()
     except OSError:
-        return
+        pass
 
 
 def write_watch_sentinel(project: _Path, key: str, *, position: str | None = None, size: int | None = None) -> None:
     _write_sentinel(sentinel_path(project), key, project=_Path(project), position=position, size=size)
 
 
-def clear_watch_sentinel(project: _Path) -> bool:
-    path = sentinel_path(project)
-    payload = _read(path)
-    if payload.get("pid") != os.getpid():
-        return False
-    try:
-        path.unlink()
-    except OSError:
-        return False
-    return True
+def clear_watch_sentinel(project: _Path, key: str | None = None) -> bool:
+    legacy = sentinel_path(project)
+    cleared = False
+    panes_dir = legacy.parent / "plan-panes"
+    scoped_candidates: list[_Path] = []
+    if key:
+        scoped_candidates.append(scoped_sentinel_path(project, key))
+    elif panes_dir.is_dir():
+        scoped_candidates.extend(panes_dir.glob("*.json"))
+    for sp in scoped_candidates:
+        if _read(sp).get("pid") == os.getpid():
+            try:
+                sp.unlink()
+                cleared = True
+            except OSError:
+                pass
+    if _read(legacy).get("pid") == os.getpid():
+        _restore_or_unlink_legacy_sentinel(legacy)
+        cleared = True
+    return cleared
 
 
-def close_watch(project: _Path) -> str:
-    path = sentinel_path(project)
-    payload = _read(path)
+def close_watch(project: _Path, key: str | None = None, *, env: Mapping[str, str] | None = None) -> str:
+    root = _Path(project)
+    eff_key = key if key is not None else (_window_key(env, root) if env is not None else "")
+    legacy = sentinel_path(root)
+    scoped = scoped_sentinel_path(root, eff_key) if eff_key else None
+    payload = (_read(scoped) if scoped is not None else {}) or _read(legacy)
+    if eff_key and scoped is not None and not _read(scoped) and payload.get("key") not in {"", None, eff_key}:
+        return "idle"
     if not payload:
         return "idle"
     pid = payload.get("pid")
-    if _pid_alive(pid) and int(pid) != os.getpid():
+    if _record_can_terminate(payload, time.time()):
         proc_utils.terminate_process(int(pid), tree=True, timeout=0.5)
-    try:
-        path.unlink()
-    except OSError:
-        return "stale"
-    return "closed"
+    unlinked = False
+    if scoped is not None and scoped.is_file():
+        try:
+            scoped.unlink()
+            unlinked = True
+        except OSError:
+            pass
+    leg_doc = _read(legacy)
+    if leg_doc and (not eff_key or leg_doc.get("key") == eff_key or leg_doc.get("pid") == pid):
+        _restore_or_unlink_legacy_sentinel(legacy)
+        unlinked = True
+    return "closed" if unlinked else "stale"
+
+
+def live_watchers(project: _Path) -> list[dict]:
+    """Return deduplicated active watch-pane / mux-dock records across all open tabs."""
+    state = user_paths.workspace_state_dir(_Path(project))
+    now = time.time()
+    by_pid: dict[tuple[int, str], dict] = {}
+    candidates: list[_Path] = []
+    for sub in ("plan-panes", "plan-mux"):
+        d = state / sub
+        if d.is_dir():
+            candidates.extend(sorted(d.glob("*.json")))
+    candidates.extend([state / "plan-pane.json", state / "plan-mux-ctl.json"])
+    for path in candidates:
+        doc = _read(path)
+        pid = doc.get("pid")
+        if not _pid_matches_record(doc):
+            continue
+        hb = doc.get("heartbeatAt")
+        if hb is not None:
+            try:
+                if now - float(hb) > HEARTBEAT_STALE_SECONDS * 3:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        wkey = str(doc.get("key") or doc.get("terminalKey") or (f"mux:{doc['mux_id']}" if doc.get("mux_id") else ""))
+        ident = (int(pid), wkey)
+        if ident not in by_pid:
+            by_pid[ident] = doc
+    return list(by_pid.values())
 
 
 def _quoted(cmd: list[str]) -> str:
@@ -311,38 +602,80 @@ def _popen(argv: list[str], *, cwd: str | None = None, **kwargs: object) -> str:
     return "launched"
 
 
+def _tmux_prefix(env: Mapping[str, str]) -> tuple[list[str], bool]:
+    raw = str(env.get("TMUX") or "").strip()
+    sock = raw.split(",", 1)[0].strip() if raw else ""
+    real = bool(sock and os.path.exists(sock))
+    if real and Path(sock).name not in {"", "default"}:
+        return ["tmux", "-S", sock], True
+    return ["tmux"], real
+
+
+def _apple_escape(text: str) -> str:
+    clean = "".join(ch if (ord(ch) >= 32 or ch == "\t") else " " for ch in str(text or ""))
+    return clean.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _spawn_native(cmd: list[str], env: Mapping[str, str], *, position: str = "bottom", size: int = DEFAULT_PANE_ROWS, cwd: str | None = None) -> str:
     pos = position if position in PANE_POSITIONS else "bottom"
     hz, bef, q = pos in {"bottom", "top"}, pos in {"top", "left"}, _quoted(cmd)
-    dim, pc = _cl(size, *( (MIN_PANE_ROWS, MAX_PANE_ROWS) if hz else (MIN_PANE_COLS, MAX_PANE_COLS) )), ("28" if hz else "30")
+    dim, pc = _cl(size, *((MIN_PANE_ROWS, MAX_PANE_ROWS) if hz else (MIN_PANE_COLS, MAX_PANE_COLS))), ("28" if hz else "30")
     if env.get("TMUX") and shutil.which("tmux"):
-        r = _run(["tmux", "split-window", "-v" if hz else "-h", *(["-b"] if bef else []), "-l", str(dim), "-d", q], cwd=cwd)
-        if os.path.exists(str(env.get("TMUX") or "").split(",", 1)[0].strip()):
-            _q(subprocess.run, ["tmux", "set-option", "-gq", "mouse", "on"], timeout=1, check=False)
+        tpfx, real_sock = _tmux_prefix(env)
+        tp = str(env.get("TMUX_PANE") or "").strip()
+        tgt = ["-t", tp] if (real_sock and tp.startswith("%")) else []
+        cwd_args = ["-c", cwd] if (real_sock and cwd) else []
+        r = _run([*tpfx, "split-window", "-v" if hz else "-h", *(["-b"] if bef else []), "-l", str(dim), *tgt, *cwd_args, "-d", q], cwd=cwd)
+        if real_sock:
+            _q(subprocess.run, [*tpfx, "set-option", "-gq", "mouse", "on"], timeout=1, check=False)
+            _q(subprocess.run, [*tpfx, "set-option", "-gq", "window-size", "latest"], timeout=1, check=False)
         return r
+    kw = str(env.get("KITTY_WINDOW_ID") or "").strip()
+    kto = str(env.get("KITTY_LISTEN_ON") or "").strip()
+    wp = str(env.get("WEZTERM_PANE") or "").strip()
     for ek, bn, av in (
-      ("ZELLIJ", "zellij", ["zellij", "action", "new-pane", "--direction", {"bottom": "down", "top": "up", "right": "right", "left": "left"}[pos], "--", *cmd]),
-      ("KITTY_WINDOW_ID", "kitty", ["kitty", "@", "launch", "--type=window", "--location=" + ("hsplit" if hz else "vsplit"), f"--bias={pc}", *(["--before"] if bef else []), "--keep-focus", *cmd]),
-      ("WEZTERM_PANE", "wezterm", ["wezterm", "cli", "split-pane", f"--{pos}", "--percent", pc, "--", *cmd]),
-      ("TILIX_ID", "tilix", ["tilix", "--action=" + ("session-add-down" if hz else "session-add-right"), "-e", q]),
+        ("ZELLIJ", "zellij", ["zellij", "action", "new-pane", "--direction", {"bottom": "down", "top": "up", "right": "right", "left": "left"}[pos], *(["--cwd", cwd] if cwd else []), "--", *cmd]),
+        ("KITTY_WINDOW_ID", "kitty", ["kitty", "@", *(["--to", kto] if kto else []), "launch", "--type=window", *([f"--match=id:{kw}"] if kw.isdigit() else []), *([f"--cwd={cwd}"] if cwd else []), "--location=" + ("hsplit" if hz else "vsplit"), f"--bias={pc}", *(["--before"] if bef else []), "--keep-focus", *cmd]),
+        ("WEZTERM_PANE", "wezterm", ["wezterm", "cli", "split-pane", *(["--pane-id", wp] if wp.isdigit() else []), *(["--cwd", cwd] if cwd else []), f"--{pos}", "--percent", pc, "--", *cmd]),
+        ("TILIX_ID", "tilix", ["tilix", "--action=" + ("session-add-down" if hz else "session-add-right"), "-e", q]),
     ):
         if env.get(ek) and shutil.which(bn):
             return _run(av, cwd=cwd)
     if _windows() and env.get("WT_SESSION") and shutil.which("wt"):
-        return _popen(["wt", "-w", "0", "sp", "-H" if hz else "-V", "-s", f"0.{pc}", "--title", "ChaosEngine Plan", *cmd], cwd=cwd, creationflags=0x08000008)
+        return _popen(["wt", "-w", "0", "sp", "-H" if hz else "-V", "-s", f"0.{pc}", *(["-d", cwd] if cwd else []), "--title", "ChaosEngine Plan", *cmd], cwd=cwd, creationflags=0x08000008)
     if sys.platform == "darwin" and (env.get("ITERM_SESSION_ID") or env.get("TERM_PROGRAM") == "iTerm.app") and shutil.which("osascript"):
-        ax, esc = ("horizontally" if hz else "vertically"), q.replace("\\", "\\\\").replace('"', '\\"')
-        return _run(["osascript", "-e", f'tell application "iTerm2" to tell current session of current window to split {ax} with default profile command "{esc}"'], cwd=cwd)
+        ax, esc = ("horizontally" if hz else "vertically"), _apple_escape(q)
+        raw_sid = str(env.get("ITERM_SESSION_ID") or "").strip()
+        uid = _apple_escape(raw_sid.split(":", 1)[-1].strip()) if raw_sid else ""
+        if uid:
+            script = (
+                'tell application "iTerm2"\n'
+                "  repeat with w in windows\n"
+                "    repeat with t in tabs of w\n"
+                "      repeat with s in sessions of t\n"
+                f'        if unique ID of s is "{uid}" then\n'
+                f'          tell s to split {ax} with default profile command "{esc}"\n'
+                "          return\n"
+                "        end if\n"
+                "      end repeat\n"
+                "    end repeat\n"
+                "  end repeat\n"
+                f'  tell current session of current window to split {ax} with default profile command "{esc}"\n'
+                "end tell"
+            )
+        else:
+            script = f'tell application "iTerm2" to tell current session of current window to split {ax} with default profile command "{esc}"'
+        return _run(["osascript", "-e", script], cwd=cwd)
     return ""
 
 
-def _estimate_geometry(project: _Path) -> tuple[int, int]:
+def _estimate_geometry(project: _Path, *, terminal_key: str = "") -> tuple[int, int]:
     try:
         import plan_cli
         import plan_model
         import plan_render
 
-        task = plan_cli.latest_active_task(root=Path(project))
+        task = plan_cli.latest_active_task(root=Path(project), terminal_key=terminal_key)
         plan = plan_model.load(task) if task else None
         return plan_render.estimate_geometry(plan, default_cols=96)
     except Exception:
@@ -356,7 +689,7 @@ def _spawn_desktop(
     explicit_user: bool = False,
     geometry: tuple[int, int] | None = None,
     cwd: str | None = None,
-    ) -> str:
+) -> str:
     if not explicit_user and _is_ide(env):
         return ""
     cols, rows = geometry or (96, 26)
@@ -369,14 +702,14 @@ def _spawn_desktop(
                 creationflags=0x00000010,  # CREATE_NEW_CONSOLE
             )
         return _popen(
-            ["cmd", "/c", "start", "ChaosEngine Plan", *cmd],
+            ["cmd", "/d", "/c", "start", "ChaosEngine Plan", *cmd],
             cwd=cwd,
             creationflags=0x00000010,  # CREATE_NEW_CONSOLE
         )
     if sys.platform == "darwin":
         if not shutil.which("osascript"):
             return ""
-        escaped = quoted.replace("\\", "\\\\").replace('"', '\\"')
+        escaped = _apple_escape(quoted)
         if str(env.get("TERM_PROGRAM") or "") == "iTerm.app":
             script = f'tell application "iTerm2" to create window with default profile command "{escaped}"'
         else:
@@ -392,6 +725,8 @@ def _spawn_desktop(
         ("tilix", ["tilix", "-t", "ChaosEngine Plan", "-e", quoted]),
         ("alacritty", ["alacritty", "--title", "ChaosEngine Plan", "-o", "scrolling.history=0", "-o", f"window.dimensions.columns={cols}", "-o", f"window.dimensions.lines={rows}", "-e", *cmd]),
         ("kitty", ["kitty", "--title", "ChaosEngine Plan", "-o", "scrollback_lines=0", "-e", *cmd]),
+        ("ghostty", ["ghostty", "--title=ChaosEngine Plan", f"--window-width={cols}", f"--window-height={rows}", "-e", *cmd]),
+        ("foot", ["foot", "--title=ChaosEngine Plan", f"--window-size-chars={cols}x{rows}", *cmd]),
         ("xterm", ["xterm", "+sb", "-T", "ChaosEngine Plan", "-geometry", f"{cols}x{rows}", "-e", *cmd]),
         ("x-terminal-emulator", ["x-terminal-emulator", "-e", quoted]),
     )
@@ -412,7 +747,8 @@ def _spawn(
     cwd: str | None = None,
     position: str = "bottom",
     size: int = DEFAULT_PANE_ROWS,
-    ) -> str:
+) -> str:
+    del key
     try:
         if mode != "window":
             result = _spawn_native(cmd, env, position=position, size=size, cwd=cwd)
@@ -464,8 +800,8 @@ def maybe_launch_watch_pane(
     position: str | None = None,
     size: int | None = None,
     mode_override: str | None = None,
-    ) -> str:
-    """Spawn at most one ``plan watch --latest`` pane. Never raises."""
+) -> str:
+    """Spawn at most one ``plan watch --latest`` pane per terminal tab/window. Never raises."""
     try:
         root = _Path(project)
         current = os.environ if env is None else env
@@ -478,7 +814,8 @@ def maybe_launch_watch_pane(
         dim = resolve_pane_size(root, current, position=pos, size=size)
         key = _window_key(current, root)
         sentinel = sentinel_path(root)
-        if (not force and _already(sentinel, key)) or (current.get("CHAOS_ENGINE_PLAN_MUX") and mode != "window" and _pid_alive(read_mux_ctl(root).get("pid"))):
+        _, mux_ctl = _resolve_mux_target(root, current, strict_tab=True)
+        if (not force and _already(sentinel, key)) or (current.get("CHAOS_ENGINE_PLAN_MUX") and mode != "window" and _ctl_alive(mux_ctl)):
             return "already-running"
         _write_lock(sentinel, key, position=pos, size=dim)
         cmd = [
@@ -489,8 +826,10 @@ def maybe_launch_watch_pane(
             "--latest",
             "--sentinel-key",
             key or "local",
+            "--project",
+            str(root),
         ]
-        geometry = _estimate_geometry(root) if mode == "window" else None
+        geometry = _estimate_geometry(root, terminal_key=key) if mode == "window" else None
         result = _spawn(
             cmd,
             current,
@@ -517,25 +856,28 @@ def reopen_watch_pane(
     position: str | None = None,
     size: int | None = None,
     mode_override: str | None = None,
-    ) -> str:
+) -> str:
     """Reopen or focus the Plan window from an explicit user command (``ce-plan``)."""
     root = _Path(project)
     current = os.environ if env is None else env
-    ctl = read_mux_ctl(root)
-    if mode_override != "window" and _pid_alive(ctl.get("pid")):
+    _, ctl = _resolve_mux_target(root, current, strict_tab=True)
+    if mode_override != "window" and _ctl_alive(ctl):
         return (move_watch_pane(root, position, env=current, size=size) and "updated") if position else ((resize_watch_pane(root, int(size), env=current, relative=False) and "updated") if size is not None else (toggle_watch_pane(root, env=current) if ctl.get("collapsed") else "already-running"))
     key = _window_key(current, root)
     sentinel = sentinel_path(root)
-    payload = _read(sentinel)
-    if restart and payload:
-        close_watch(root)
-    elif payload and not _already(sentinel, key):
-        try:
-            sentinel.unlink()
-        except OSError:
-            pass
-    elif payload and _already(sentinel, key):
+    scoped = _scoped_from_legacy(sentinel, key) if key else sentinel
+    scoped_doc = _read(scoped) if key else {}
+    legacy_doc = _read(sentinel)
+    has_scoped_or_matching = bool(scoped_doc) or (bool(legacy_doc) and (not key or legacy_doc.get("key") == key or not _pid_alive(legacy_doc.get("pid"))))
+    if restart and has_scoped_or_matching:
+        close_watch(root, key=key or None, env=current)
+    elif _already(sentinel, key):
         return "already-running"
+    else:
+        if key and scoped.is_file():
+            _q(scoped.unlink)
+        if legacy_doc and (legacy_doc.get("key") == key or not _pid_alive(legacy_doc.get("pid"))):
+            _restore_or_unlink_legacy_sentinel(sentinel)
     return maybe_launch_watch_pane(root, env=current, force=True, explicit_user=True, position=position, size=size, mode_override=mode_override)
 
 
@@ -548,24 +890,25 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
     if win:
         cmd_path = target_dir / "ce-plan.cmd"
         ps1_path = target_dir / "ce-plan.ps1"
-        user_tool = str(user_paths.data_dir() / "current" / "tool.py")
+        user_tool = str(user_paths.data_dir() / "current" / "tool.py").replace('"', "")
+        ps_user_tool = user_tool.replace("'", "''")
         cmd_body = (
             "@echo off\r\n"
-            "setlocal\r\n"
+            "setlocal EnableDelayedExpansion\r\n"
             "set \"_py=py -3\"\r\n"
-            "where py >nul 2>&1 || (for /f \"delims=\" %%P in ('where python 2^>nul') do if /i \"%%~P\"==\"%%~P:WindowsApps=%\" set \"_py=%%~P\")\r\n"
-            "if \"%_py%\"==\"py -3\" where py >nul 2>&1 || set \"_py=python\"\r\n"
+            "where py >nul 2>&1 || (for /f \"delims=\" %%P in ('where python 2^>nul') do if /i \"%%~P\"==\"%%~P:WindowsApps=%\" set \"_py=\"%%~P\"\")\r\n"
+            "if \"!_py!\"==\"py -3\" where py >nul 2>&1 || set \"_py=python\"\r\n"
             "set \"_d=%CD%\"\r\n"
             ":loop\r\n"
-            "if exist \"%_d%\\.chaos-engine\\tool.py\" (%_py% \"%_d%\\.chaos-engine\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
-            "if exist \"%_d%\\harness\\tool.py\" (%_py% \"%_d%\\harness\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
-            "for %%I in (\"%_d%\\..\") do set \"_p=%%~fI\"\r\n"
-            "if /i \"%_p%\"==\"%_d%\" (\r\n"
-            f"  if exist \"{user_tool}\" (%_py% \"{user_tool}\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
-            "  if exist \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" (%_py% \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" plan open %* & exit /b %ERRORLEVEL%)\r\n"
+            "if exist \"!_d!\\.chaos-engine\\tool.py\" (!_py! \"!_d!\\.chaos-engine\\tool.py\" plan open %* & exit /b !ERRORLEVEL!)\r\n"
+            "if exist \"!_d!\\harness\\tool.py\" (!_py! \"!_d!\\harness\\tool.py\" plan open %* & exit /b !ERRORLEVEL!)\r\n"
+            "for %%I in (\"!_d!\\..\") do set \"_p=%%~fI\"\r\n"
+            "if /i \"!_p!\"==\"!_d!\" (\r\n"
+            f"  if exist \"{user_tool}\" (!_py! \"{user_tool}\" plan open %* & exit /b !ERRORLEVEL!)\r\n"
+            "  if exist \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" (!_py! \"%LOCALAPPDATA%\\chaos-engine\\current\\tool.py\" plan open %* & exit /b !ERRORLEVEL!)\r\n"
             "  echo ChaosEngine tool.py not found from %CD% 1>&2 & exit /b 1\r\n"
             ")\r\n"
-            "set \"_d=%_p%\"\r\n"
+            "set \"_d=!_p!\"\r\n"
             "goto loop\r\n"
         )
         ps1_body = (
@@ -581,7 +924,7 @@ def install_ce_plan_shim(bin_dir: Path | None = None, *, is_windows: bool | None
             "  }\n"
             "  $p = Split-Path -Parent $d\n"
             "  if (-not $p -or $p -eq $d) {\n"
-            f"    $userTool = if ($env:CHAOS_ENGINE_USER_DIR) {{ Join-Path $env:CHAOS_ENGINE_USER_DIR 'current\\tool.py' }} elseif ($env:LOCALAPPDATA) {{ Join-Path $env:LOCALAPPDATA 'chaos-engine\\current\\tool.py' }} else {{ '{user_tool}' }}\n"
+            f"    $userTool = if ($env:CHAOS_ENGINE_USER_DIR) {{ Join-Path $env:CHAOS_ENGINE_USER_DIR 'current\\tool.py' }} elseif ($env:LOCALAPPDATA) {{ Join-Path $env:LOCALAPPDATA 'chaos-engine\\current\\tool.py' }} else {{ '{ps_user_tool}' }}\n"
             "    if (Test-Path -LiteralPath $userTool -PathType Leaf) { & $py @pyArgs $userTool plan open @args; exit $LASTEXITCODE }\n"
             "    [Console]::Error.WriteLine('ChaosEngine tool.py not found'); exit 1\n"
             "  }\n"
@@ -623,12 +966,150 @@ def _q(fn, *a, **k):
 _re, _sel, _sig, _st = __import__("re"), __import__("select"), __import__("signal"), __import__("struct")
 fcntl, pty, termios, tty = (_q(__import__, n) for n in ("fcntl", "pty", "termios", "tty"))
 _HOSTS, _CYC, _B = ("agy", "claude", "codex", "grok", "gemini", "opencode"), ("bottom", "right", "top", "left"), (" ", "")
-_SGR_RE, _ANSI_RE, _ROWS_RE = _re.compile(r"^\x1b\[<(\d+);(\d+);(\d+)([Mm])"), _re.compile(r"\x1b\[[0-9;?]*[A-Za-z]"), _re.compile(r"rows (\d+)[–-](\d+)/(\d+)")
-_CSI_RE = _re.compile(r"^\x1b\[[0-9;?]*[A-Za-z~]")
-_VT_RE = _re.compile(r"\x1b\[([0-9;?]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+].|\x1b.|[\r\n\x0b\x0c\b\t]|[^\x00-\x1f]+")
+_SGR_RE = _re.compile(r"^\x1b\[<(\d+);(\d+);(\d+)([Mm])")
+_ANSI_RE = _re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|\Z)|\x1b[PX^_][^\x1b]*(?:\x1b\\|\Z)|\x1b\[[0-9;:?<=>! -/]*[@-~]|\x1b[()*+-./].?|\x1b[@-_]?")
+_ROWS_RE = _re.compile(r"rows (\d+)[–-](\d+)/(\d+)")
+_CSI_RE, _INCOMPLETE_ESC_RE = _re.compile(r"^\x1b\[[0-9;:?<=>! -/]*[@-~]"), _re.compile(r"^\x1b(?:\[[0-9;:?<=>! -/]*|\][^\x07\x1b]*\x1b?|[()*+-./])?$")
+_VT_RE = _re.compile(r"\x1b\[([0-9;:?<=>! -/]*)([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()*+].|\x1b.|[\r\n\x0b\x0c\b\t]|[^\x00-\x1f]+")
 _cl = lambda v, lo, hi: max(lo, min(int(v), hi))  # noqa: E731
-mux_ctl_path = lambda p: user_paths.workspace_state_dir(_Path(p)) / "plan-mux-ctl.json"  # noqa: E731
-read_mux_ctl = lambda p: _read(mux_ctl_path(p))  # noqa: E731
+
+
+def _vs16_w(cp: int) -> bool:
+    return (cp in {0x23, 0x2A} or 0x30 <= cp <= 0x39 or cp >= 0x00A9) and not (0x2500 <= cp <= 0x259F)
+
+
+def _cw(ch: str) -> int:
+    if not ch:
+        return 0
+    if "️" in ch and _vs16_w(ord(ch[0])):
+        return 2
+    c0 = ch[0]
+    cp = ord(c0)
+    if cp < 32 or (0x7F <= cp < 0xA0) or unicodedata.category(c0) in {"Mn", "Me", "Cf"}:
+        return 0
+    return 2 if unicodedata.east_asian_width(c0) in {"W", "F"} else 1
+
+
+def _dw(text: str) -> int:
+    total, cl_w, cl_cp, zwj = 0, 0, 0, False
+    for ch in _ANSI_RE.sub("", text):
+        if ch == "\u200d":
+            if cl_w > 0:
+                zwj = True
+            continue
+        if ch == "\ufe0f":
+            if cl_w == 1 and _vs16_w(cl_cp):
+                total += 1
+                cl_w = 2
+            continue
+        w = _cw(ch)
+        if zwj and w > 0:
+            if w > cl_w:
+                total += w - cl_w
+                cl_w = w
+            zwj = False
+            continue
+        if w == 0:
+            continue
+        zwj = False
+        cl_w, cl_cp = w, ord(ch)
+        total += w
+    return total
+
+
+def _clip_cols(text: str, cols: int) -> str:
+    out, used, cl_w, cl_cp, cl_idx, zwj = [], 0, 0, 0, 0, False
+    for ch in _ANSI_RE.sub("", text):
+        if ord(ch) < 32 or (0x7F <= ord(ch) < 0xA0):
+            continue
+        if ch == "\u200d":
+            if out and cl_w > 0:
+                out.append(ch)
+                zwj = True
+            continue
+        if ch == "\ufe0f":
+            if out and cl_w == 1 and _vs16_w(cl_cp):
+                if used + 1 > cols:
+                    del out[cl_idx:]
+                    break
+                out.append(ch)
+                used += 1
+                cl_w = 2
+            elif out:
+                out.append(ch)
+            continue
+        w = _cw(ch)
+        if zwj and w > 0:
+            delta = max(0, w - cl_w)
+            if used + delta > cols:
+                del out[cl_idx:]
+                break
+            out.append(ch)
+            used += delta
+            cl_w = max(cl_w, w)
+            zwj = False
+            continue
+        if w == 0:
+            if out:
+                out.append(ch)
+            continue
+        zwj = False
+        if used + w > cols:
+            break
+        cl_idx, cl_w, cl_cp = len(out), w, ord(ch)
+        out.append(ch)
+        used += w
+    while out and out[-1] == "\u200d":
+        out.pop()
+    return "".join(out)
+
+
+def mux_ctl_path(project: _Path, mux_id: str | None = None) -> _Path:
+    base = user_paths.workspace_state_dir(_Path(project))
+    if mux_id and (safe := _re.sub(r"[^A-Za-z0-9_.-]+", "_", str(mux_id).strip())[:64]):
+        return base / "plan-mux" / f"{safe}.json"
+    return base / "plan-mux-ctl.json"
+
+
+def read_mux_ctl(project: _Path) -> dict:
+    mid = str(os.environ.get("CHAOS_ENGINE_PLAN_MUX") or "").strip()
+    if mid and (scoped := _read(mux_ctl_path(project, mid))):
+        return scoped
+    return _read(mux_ctl_path(project))
+
+
+def _resolve_mux_target(root: _Path, cur: Mapping[str, str], *, strict_tab: bool = False) -> tuple[_Path, dict]:
+    mid = str(cur.get("CHAOS_ENGINE_PLAN_MUX") or "").strip()
+    if mid:
+        sf = mux_ctl_path(root, mid)
+        if sf.is_file():
+            return sf, _read(sf)
+    caller_tty = _fd_tty(0) if cur is os.environ else ""
+    mux_dir = user_paths.workspace_state_dir(_Path(root)) / "plan-mux"
+    if caller_tty and mux_dir.is_dir():
+        for cand in sorted(mux_dir.glob("*.json")):
+            doc = _read(cand)
+            if doc.get("tty") == caller_tty and _ctl_alive(doc):
+                return cand, doc
+    ctl = read_mux_ctl(root)
+    if strict_tab and not mid and ctl.get("tty") and caller_tty and caller_tty != ctl.get("tty"):
+        return mux_ctl_path(root), {}
+    cmid = str(ctl.get("mux_id") or "").strip()
+    cf = mux_ctl_path(root, cmid) if (cmid and mux_ctl_path(root, cmid).is_file()) else mux_ctl_path(root)
+    return cf, ctl
+
+
+def _restore_or_unlink_legacy_mux(root: _Path) -> None:
+    legacy = mux_ctl_path(root)
+    mux_dir = legacy.parent / "plan-mux"
+    if mux_dir.is_dir():
+        for cand in sorted(mux_dir.glob("*.json")):
+            doc = _read(cand)
+            if doc and _pid_alive(doc.get("pid")):
+                _atomic(legacy, doc)
+                return
+    _q(legacy.unlink)
+
 
 def resolve_pane_position(project: _Path, env: Mapping[str, str] | None = None, *, position: str | None = None) -> str:
     cur = os.environ if env is None else env
@@ -651,12 +1132,18 @@ def resolve_pane_size(project: _Path, env: Mapping[str, str] | None = None, *, p
     v = size if size is not None else _iopt(cur, _resolved(project, cur), "CHAOS_ENGINE_PLAN_PANE_SIZE", "plan.pane_size")
     return DEFAULT_PANE_COLS if (v is None or int(v) <= 0) else _cl(v, MIN_PANE_COLS, MAX_PANE_COLS)
 
-def _bump(cf: _Path, ctl: dict, **kw: object) -> None:
-    _atomic(cf, {**ctl, **kw, "seq": int(ctl.get("seq") or 0) + 1, "updatedAt": time.time()})
+def _bump(root: _Path, cf: _Path, ctl: dict, **kw: object) -> None:
+    updated = {**ctl, **kw, "seq": int(ctl.get("seq") or 0) + 1, "updatedAt": time.time()}
+    _atomic(cf, updated)
+    legacy = mux_ctl_path(root)
+    if cf != legacy and (_read(legacy).get("mux_id") in {None, "", ctl.get("mux_id")} or not _ctl_alive(_read(legacy))):
+        _atomic(legacy, updated)
 
-def resize_watch_pane(project: _Path, spec: int | str, *, env: Mapping[str, str] | None = None, relative: bool | None = None) -> str:
+def resize_watch_pane(project: _Path, spec: int | str, *, env: Mapping[str, str] | None = None, relative: bool | None = None, key: str | None = None) -> str:
     root, cur = _Path(project), (os.environ if env is None else env)
-    cf, ctl, sent = mux_ctl_path(root), read_mux_ctl(root), read_sentinel(root)
+    eff_key = key or _window_key(cur, root)
+    cf, ctl = _resolve_mux_target(root, cur)
+    sent = read_sentinel(root, eff_key) or read_sentinel(root)
     pos = p if (p := str(ctl.get("position") or sent.get("position") or resolve_pane_position(root, cur))) in PANE_POSITIONS else "bottom"
     hz = pos in {"bottom", "top"}
     lo, hi, df = (MIN_PANE_ROWS, MAX_PANE_ROWS, DEFAULT_PANE_ROWS) if hz else (MIN_PANE_COLS, MAX_PANE_COLS, DEFAULT_PANE_COLS)
@@ -665,44 +1152,54 @@ def resize_watch_pane(project: _Path, spec: int | str, *, env: Mapping[str, str]
         val = (0 if not s else int(s)) if isinstance(spec, str) else int(spec)
         rel = (not s or s[0] in "+-") if isinstance(spec, str) else (bool(relative) if relative is not None else (val < 0 or abs(val) < MIN_PANE_ROWS))
     except ValueError: return "invalid-size"
-    if _pid_alive(ctl.get("pid")):
+    if _ctl_alive(ctl):
         dim = _cl((int(ctl.get("size") or ctl.get("rows") or df) + val) if rel else val, lo, hi)
-        _bump(cf, ctl, size=dim, collapsed=False, **({"rows": dim} if hz else {}))
+        _bump(root, cf, ctl, size=dim, collapsed=False, **({"rows": dim} if hz else {}))
         return f"resized:{dim}"
     c0 = int(sent.get("size") or resolve_pane_size(root, cur, position=pos))
     tgt = _cl((c0 + val) if rel else val, lo, hi)
     dl, pid = (val if rel else (tgt - c0)), str(sent.get("pane_id") or "")
     gi, dr = (0 if dl > 0 else 1), {"bottom": ("-U", "-D", "Up", "Down", "up"), "top": ("-D", "-U", "Down", "Up", "down"), "right": ("-L", "-R", "Left", "Right", "left"), "left": ("-R", "-L", "Right", "Left", "right")}[pos]
+    tpfx, _ = _tmux_prefix(cur)
     hit = next(((av, go) for ek, bn, av, go in (
-      ("TMUX", "tmux", ["tmux", "resize-pane", *(["-t", pid] if pid.startswith("%") else []), *([("-y" if hz else "-x"), str(tgt)] if not rel else [dr[gi], str(abs(dl))])], not rel or bool(dl)),
+      ("TMUX", "tmux", [*tpfx, "resize-pane", *(["-t", pid] if pid.startswith("%") else []), *([("-y" if hz else "-x"), str(tgt)] if not rel else [dr[gi], str(abs(dl))])], not rel or bool(dl)),
       ("WEZTERM_PANE", "wezterm", ["wezterm", "cli", "adjust-pane-size", "--pane-id", pid or str(cur.get("WEZTERM_PANE") or ""), "--amount", str(abs(dl)), dr[2 + gi]], bool(dl)),
       ("KITTY_WINDOW_ID", "kitty", ["kitty", "@", "resize-window", "--axis", "vertical" if hz else "horizontal", "--increment", str(dl)], bool(dl)),
       ("ZELLIJ", "zellij", ["zellij", "action", "resize", "increase" if dl > 0 else "decrease", dr[4]], bool(dl)),
     ) if cur.get(ek) and shutil.which(bn)), None)
     if hit is None: return "no-multiplexer"
     if hit[1]: subprocess.run(hit[0], timeout=2, check=False)
-    if sent: _atomic(sentinel_path(root), {**sent, "size": tgt})
+    if sent:
+        nsent = {**sent, "size": tgt}
+        if eff_key and scoped_sentinel_path(root, eff_key).is_file():
+            _atomic(scoped_sentinel_path(root, eff_key), nsent)
+        if _read(sentinel_path(root)).get("key") in {None, "", sent.get("key")}:
+            _atomic(sentinel_path(root), nsent)
     return f"resized:{tgt}"
 
 def move_watch_pane(project: _Path, position: str, *, env: Mapping[str, str] | None = None, size: int | None = None) -> str:
     root, cur = _Path(project), (os.environ if env is None else env)
-    cf, ctl, sent = mux_ctl_path(root), read_mux_ctl(root), read_sentinel(root)
+    eff_key = _window_key(cur, root)
+    cf, ctl = _resolve_mux_target(root, cur)
+    sent = read_sentinel(root, eff_key) or read_sentinel(root)
     cp, tok = str(ctl.get("position") or sent.get("position") or resolve_pane_position(root, cur)), str(position or "").strip().casefold()
     if not (np := (_CYC[(_CYC.index(cp if cp in _CYC else "bottom") + 1) % 4] if tok in {"cycle", "next"} else (tok if tok in PANE_POSITIONS else ""))): return "invalid-position"
     nd = resolve_pane_size(root, cur, position=np, size=size)
-    if _pid_alive(ctl.get("pid")):
-        _bump(cf, ctl, position=np, size=nd, collapsed=False, **({"rows": nd} if np in {"bottom", "top"} else {}))
+    if _ctl_alive(ctl):
+        _bump(root, cf, ctl, position=np, size=nd, collapsed=False, **({"rows": nd} if np in {"bottom", "top"} else {}))
         return f"moved:{np}"
-    if _pid_alive(sent.get("pid")): close_watch(root)
+    if _pid_alive(sent.get("pid")): close_watch(root, key=eff_key or None, env=cur)
     return f"moved:{np}" if (res := maybe_launch_watch_pane(root, env=cur, force=True, explicit_user=True, position=np, size=nd)) == "launched" else res
 
 def toggle_watch_pane(project: _Path, *, env: Mapping[str, str] | None = None) -> str:
     root, cur = _Path(project), (os.environ if env is None else env)
-    cf, ctl = mux_ctl_path(root), read_mux_ctl(root)
-    if _pid_alive(ctl.get("pid")):
-        _bump(cf, ctl, collapsed=(col := not bool(ctl.get("collapsed", False))))
+    eff_key = _window_key(cur, root)
+    cf, ctl = _resolve_mux_target(root, cur)
+    if _ctl_alive(ctl):
+        _bump(root, cf, ctl, collapsed=(col := not bool(ctl.get("collapsed", False))))
         return "collapsed" if col else "expanded"
-    if _pid_alive(read_sentinel(root).get("pid")): close_watch(root); return "collapsed"
+    sent = read_sentinel(root, eff_key) or read_sentinel(root)
+    if _pid_alive(sent.get("pid")): close_watch(root, key=eff_key or None, env=cur); return "collapsed"
     return "expanded" if (r := reopen_watch_pane(root, env=cur)) == "launched" else r
 
 def shell_init_script(shell: str = "sh") -> str:
@@ -714,7 +1211,7 @@ def step_plan_key(rem: str, off: int, follow: bool, pg: int) -> tuple[int, int, 
     if not rem:
         return (0, off, follow, 0, "")
     if m := _SGR_RE.match(rem):
-        return (len(m.group(0)), (max(0, off - 2) if (cb := int(m.group(1))) == 64 else off + 2), False, 0, "scroll") if int(m.group(1)) in {64, 65} else (len(m.group(0)), off, follow, 0, "")
+        return (len(m.group(0)), (max(0, off - 2) if int(m.group(1)) == 64 else off + 2), False, 0, "scroll") if int(m.group(1)) in {64, 65} else (len(m.group(0)), off, follow, 0, "")
     for pfx, d in (("\x1b[A", -1), ("k", -1), ("\x1b[B", 1), ("j", 1), ("\x1b[5~", -pg), ("\x1b[6~", pg), ("\x1b[H", -99999), ("\x1b[1~", -99999), ("g", -99999), ("\x1b[F", 99999), ("\x1b[4~", 99999), ("G", 99999)):
         if rem.startswith(pfx): return len(pfx), max(0, off + d), False, 0, "scroll"
     if rem[0] == "f": return 1, off, True, 0, "follow"
@@ -726,8 +1223,8 @@ def step_plan_key(rem: str, off: int, follow: bool, pg: int) -> tuple[int, int, 
     return (1, off, follow, 0, "blur") if rem[0] == "\x1b" else (1, off, follow, 0, "")
 
 class _WatchTty:
-    def __init__(self, sink, active: bool, provider, root: Path) -> None:
-        self.sink, self.prov, self.root, self.off, self.fol, self.fd, self.tio = sink, provider, root, 0, True, None, None
+    def __init__(self, sink, active: bool, provider, root: Path, *, sentinel_key: str | None = None) -> None:
+        self.sink, self.prov, self.root, self.skey, self.off, self.fol, self.fd, self.tio = sink, provider, root, sentinel_key, 0, True, None, None
         if active and provider is None and termios and tty and callable(getattr(sys.stdin, "isatty", None)) and _q(sys.stdin.isatty):
             self.fd = _q(sys.stdin.fileno)
             self.tio = _q(termios.tcgetattr, self.fd) if self.fd is not None else None
@@ -750,7 +1247,7 @@ class _WatchTty:
             cn, self.off, self.fol, rdl, act = step_plan_key(raw[i:], self.off, self.fol, max(1, max_rows - 5))
             i += cn
             if act == "quit": return True
-            if act == "resize": resize_watch_pane(self.root, rdl)
+            if act == "resize": resize_watch_pane(self.root, rdl, key=self.skey)
             if act in {"scroll", "follow", "resize"}: resized[0] = True
         return False
     def close(self) -> None:
@@ -758,7 +1255,7 @@ class _WatchTty:
         if self.mouse: self.mouse = False; _q(lambda: (self.sink.write("\033[?1006l\033[?1002l\033[?1000l"), self.sink.flush()))
 
 def cli_open_or_pane(argv: list[str], usage: str, watch_fn) -> int:
-    import plan_cli, plan_render  # noqa: E401
+    import plan_cli  # noqa: E401
     cmd, rest, wcmd, ev, root = argv[0], list(argv[1:]), [], None, Path.cwd()
     for wt in (("wrap", "--wrap") if cmd != "pane" else ()):
         if wt in rest and (wt == "--wrap" or rest.index(wt) == 0 or not rest[rest.index(wt) - 1].startswith("--")):
@@ -782,21 +1279,34 @@ def cli_open_or_pane(argv: list[str], usage: str, watch_fn) -> int:
     if cmd != "pane" and ns.shell_init is not None: sys.stdout.write(shell_init_script(ns.shell_init or "sh")); return 0
     pos, dim, val, act = ns.position, (ns.size if ns.size is not None else ns.rows), (ns.value or ev), ns.action
     if cmd == "pane" or act in {"status", "close", "resize", "move", "toggle"}:
-        if act in {"open", "close", "toggle"}: print(reopen_watch_pane(root, position=pos, size=dim) if act == "open" else (close_watch(root) if act == "close" else toggle_watch_pane(root))); return 0
+        if act in {"open", "close", "toggle"}: print(reopen_watch_pane(root, position=pos, size=dim) if act == "open" else (close_watch(root, env=os.environ) if act == "close" else toggle_watch_pane(root))); return 0
         if act in {"resize", "move"}:
             if act == "resize" and not val: print("plan: resize needs VALUE", file=sys.stderr); return 2
             print(r := (resize_watch_pane(root, val or "") if act == "resize" else move_watch_pane(root, val or pos or "cycle", size=dim)))
             return 2 if r.startswith("invalid-") else 0
-        ctl = read_mux_ctl(root)
-        print("idle" if not (pl := (ctl if (ctl and _pid_alive(ctl.get("pid"))) else read_sentinel(root))) else json.dumps(pl, sort_keys=True))
+        _, ctl = _resolve_mux_target(root, os.environ)
+        eff_key = _window_key(os.environ, root)
+        sent = read_sentinel(root, eff_key) or read_sentinel(root)
+        print("idle" if not (pl := (ctl if _ctl_alive(ctl) else (sent if _pid_matches_record(sent) else {}))) else json.dumps(pl, sort_keys=True))
         return 0
     _q(install_ce_plan_shim)
     mov, to, ti = ("window" if ns.window else None), bool(getattr(sys.stdout, "isatty", lambda: False)()), bool(getattr(sys.stdin, "isatty", lambda: False)())
+    eff_mode = mov or _pane_mode(root, os.environ)
     if wcmd:
-        return subprocess.call(wcmd) if (mov == "window" or os.name == "nt" or reopen_watch_pane(root, position=pos, size=dim, mode_override=mov) in {"launched", "already-running", "updated"} or not (ti and to)) else run_frozen_pane_dock(root, command=wcmd, position=pos, size=dim)
+        if mov == "window":
+            reopen_watch_pane(root, position=pos, size=dim, mode_override="window")
+            return subprocess.call(wcmd)
+        if _windows():
+            r_nt = reopen_watch_pane(root, position=pos, size=dim, mode_override=mov)
+            if r_nt in {"no-multiplexer", "skipped"} and eff_mode not in {"off", "split-only"} and _desktop_available(os.environ) and not _is_ide(os.environ):
+                reopen_watch_pane(root, position=pos, size=dim, mode_override="window")
+            return subprocess.call(wcmd)
+        return subprocess.call(wcmd) if (reopen_watch_pane(root, position=pos, size=dim, mode_override=mov) in {"launched", "already-running", "updated"} or not (ti and to)) else run_frozen_pane_dock(root, command=wcmd, position=pos, size=dim)
     res = reopen_watch_pane(root, restart=ns.restart, position=pos, size=dim, mode_override=mov)
+    if res in {"no-multiplexer", "skipped"} and _windows() and eff_mode not in {"off", "split-only"} and _desktop_available(os.environ) and not _is_ide(os.environ):
+        res = reopen_watch_pane(root, restart=ns.restart, position=pos, size=dim, mode_override="window")
     if res in {"no-multiplexer", "skipped"} and to:
-        return run_frozen_pane_dock(root, position=pos, size=dim) if ((mov or _pane_mode(root, os.environ)) != "window" and os.name != "nt" and ti and not ns.no_alt_screen) else watch_fn("", latest=True, is_tty=True, caps=plan_render.caps_for(sys.stdout), poll_s=1.0, project=root, alt_screen=not ns.no_alt_screen)
+        return run_frozen_pane_dock(root, position=pos, size=dim) if (eff_mode != "window" and not _windows() and ti and not ns.no_alt_screen) else watch_fn("", latest=True, is_tty=True, caps=None, poll_s=1.0, project=root, alt_screen=not ns.no_alt_screen)
     print(res); return 0
 
 class _VtScreen:
@@ -804,10 +1314,15 @@ class _VtScreen:
         self.rows, self.cols, self.scrollback = max(2, int(rows)), max(8, int(cols)), []
         self.lines, self.cx, self.cy, self.st, self.sgr, self.sb, self._rem, self._ub = [[_B] * self.cols for _ in range(self.rows)], 0, 0, 0, "", self.rows - 1, "", b""
         self.wrap, self.cvis, self.alt, self._sav = False, True, False, None
+    def _fix_row(self, row: list[tuple[str, str]], nc: int) -> list[tuple[str, str]]:
+        rc = (list(row) + [_B] * nc)[:nc]
+        if rc and rc[0][0] == "": rc[0] = (" ", rc[0][1])
+        if rc and _cw(rc[-1][0]) == 2: rc[-1] = (" ", rc[-1][1])
+        return rc
     def resize(self, nr: int, nc: int) -> None:
         nr, nc = max(2, int(nr)), max(8, int(nc))
         if (nr, nc) == (self.rows, self.cols): return
-        self.lines = [(r + [_B] * nc)[:nc] for r in self.lines]
+        self.lines = [self._fix_row(r, nc) for r in self.lines]
         while len(self.lines) > nr:
             if self.cy < len(self.lines) - 1 and all(c == " " for c, _ in self.lines[-1]): self.lines.pop()
             else:
@@ -815,7 +1330,7 @@ class _VtScreen:
                 if not self.alt: self.scrollback = (self.scrollback + [rem])[-1000:]
                 self.cy = max(0, self.cy - 1)
         while len(self.lines) < nr:
-            if not self.alt and self.scrollback: self.lines.insert(0, (list(self.scrollback.pop()) + [_B] * nc)[:nc]); self.cy += 1
+            if not self.alt and self.scrollback: self.lines.insert(0, self._fix_row(self.scrollback.pop(), nc)); self.cy += 1
             else: self.lines.append([_B] * nc)
         self.rows, self.cols, self.st, self.sb, self.wrap, self.cx, self.cy = nr, nc, 0, nr - 1, False, _cl(self.cx, 0, nc - 1), _cl(self.cy, 0, nr - 1)
     def _sh(self, up: bool, n: int = 1) -> None:
@@ -842,7 +1357,9 @@ class _VtScreen:
             return
         ns = [int(t) if t.isdigit() else 0 for t in (buf.split(";") if buf else [])]
         p1, p2, st = (ns[0] if ns else 0), (ns[1] if len(ns) > 1 else 0), max(1, ns[0] if ns else 0)
-        self.wrap, mv = False, {"A": (-st, 0), "B": (st, 0), "C": (0, st), "D": (0, -st), "E": (st, -self.cx), "F": (-st, -self.cx)}
+        mv = {"A": (-st, 0), "B": (st, 0), "C": (0, st), "D": (0, -st), "E": (st, -self.cx), "F": (-st, -self.cx)}
+        if fn != "m":
+            self.wrap = False
         if fn == "m":
             pts = [p for p in buf.split(";") if p != ""]
             self.sgr = "" if (not buf or buf == "0" or not pts) else (";".join(pts[len(pts) - pts[::-1].index("0") :]) if "0" in pts else ";".join((f"{self.sgr};{';'.join(pts)}" if self.sgr else ";".join(pts)).split(";")[-12:]))
@@ -868,9 +1385,42 @@ class _VtScreen:
             try: txt, self._ub = buf.decode("utf-8"), b""
             except UnicodeDecodeError as e: txt, self._ub = (buf[: e.start].decode("utf-8", "replace"), buf[e.start :]) if len(buf) - e.start < 4 else (buf.decode("utf-8", "replace"), b"")
             self.feed(txt)
+    def _put_char(self, ch: str) -> None:
+        w = _cw(ch)
+        row = self.lines[self.cy]
+        if w == 0 or (self.cx > 0 or self.wrap):
+            px = self.cx if self.wrap else max(0, self.cx - 1)
+            if px > 0 and row[px][0] == "": px -= 1
+            if w == 0:
+                if row[px][0]:
+                    was_w = _cw(row[px][0])
+                    row[px] = (row[px][0] + ch, row[px][1])
+                    if ch == "\ufe0f" and was_w == 1 and _cw(row[px][0]) == 2 and px + 1 < self.cols:
+                        row[px + 1] = ("", row[px][1])
+                        self.wrap = (px + 1 >= self.cols - 1)
+                        self.cx = min(self.cols - 1, px + 2)
+                return
+            if row[px][0].endswith("\u200d"):
+                row[px] = (row[px][0] + ch, row[px][1])
+                return
+        if w == 2:
+            if self.wrap or self.cx >= self.cols - 1:
+                if not self.wrap and self.cx == self.cols - 1: row[self.cx] = (" ", self.sgr)
+                self.cx = 0; self._lf(); row = self.lines[self.cy]
+            if row[self.cx][0] == "" and self.cx > 0: row[self.cx - 1] = (" ", self.sgr)
+            if self.cx + 2 < self.cols and row[self.cx + 2][0] == "": row[self.cx + 2] = (" ", self.sgr)
+            row[self.cx], row[self.cx + 1] = (ch, self.sgr), ("", self.sgr)
+            self.wrap = (self.cx + 1 >= self.cols - 1)
+            self.cx = min(self.cols - 1, self.cx + 2)
+            return
+        if self.wrap: self.cx = 0; self._lf(); row = self.lines[self.cy]
+        if row[self.cx][0] == "" and self.cx > 0: row[self.cx - 1] = (" ", self.sgr)
+        if self.cx + 1 < self.cols and row[self.cx + 1][0] == "": row[self.cx + 1] = (" ", self.sgr)
+        row[self.cx], self.wrap = (ch, self.sgr), (self.cx >= self.cols - 1)
+        if not self.wrap: self.cx += 1
     def feed(self, text: str) -> None:
         src, self._rem = self._rem + text, ""
-        if (ei := src.rfind("\x1b")) >= 0 and len(src) - ei < 32 and not _VT_RE.fullmatch(src[ei:]): src, self._rem = src[:ei], src[ei:]
+        if (ei := src.rfind("\x1b")) >= 0 and len(src) - ei < 32 and _INCOMPLETE_ESC_RE.match(src[ei:]): src, self._rem = src[:ei], src[ei:]
         for m in _VT_RE.finditer(src):
             tk = m.group(0)
             if tk[0] == "\x1b":
@@ -882,23 +1432,23 @@ class _VtScreen:
             elif tk == "\b": self.cx, self.wrap = max(0, self.cx - 1), False
             elif tk == "\t": self.wrap, self.cx = False, min(self.cols - 1, ((self.cx // 8) + 1) * 8)
             else:
-                for ch in tk:
-                    if self.wrap: self.cx = 0; self._lf()
-                    self.lines[self.cy][self.cx], self.wrap = (ch, self.sgr), (self.cx >= self.cols - 1)
-                    if not self.wrap: self.cx += 1
+                for ch in tk: self._put_char(ch)
     def render_viewport(self, scroll_back: int = 0, *, width: int | None = None) -> list[str]:
         tw, comb = (self.cols if width is None else max(1, int(width))), ((list(self.scrollback) if not self.alt else []) + self.lines)
         esb = _cl(scroll_back, 0, max(0, len(comb) - self.rows))
         end = len(comb) - esb
         win, out = comb[max(0, end - self.rows) : end] + [[_B] * tw for _ in range(max(0, self.rows - end))], []
         for ri, cells in enumerate(win[-self.rows :]):
-            rc = (list(cells) + [_B] * tw)[:tw]
+            rc = self._fix_row(cells, tw)
             if esb > 0 and ri == 0 and tw >= 24:
                 bdg = f" ▲ SCROLLED [-{esb} lines] · live: PgDn " if tw >= 40 else f" [-{esb}L] "
+                bs = max(0, tw - len(bdg))
+                if bs > 0 and rc[bs][0] == "": rc[bs - 1] = (" ", rc[bs - 1][1])
                 for bi, bc in enumerate(bdg):
-                    if (bs := max(0, tw - len(bdg))) + bi < tw: rc[bs + bi] = (bc, "1;97;44")
+                    if bs + bi < tw: rc[bs + bi] = (bc, "1;97;44")
             pts, cur = [], ""
             for ch, cs in rc:
+                if ch == "": continue
                 if cs != cur: pts.append("\x1b[0m" if not cs else f"\x1b[0;{cs}m"); cur = cs
                 pts.append(ch)
             out.append("".join(pts) + ("\x1b[0m" if cur else ""))
@@ -922,20 +1472,31 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
     import ce_ui, plan_cli, plan_model, plan_render  # noqa: E401
     root, cur = _Path(project), dict(os.environ if env is None else env)
     ifd, ofd = (sys.stdin.fileno() if tty_in_fd is None else int(tty_in_fd)), (sys.stdout.fileno() if tty_out_fd is None else int(tty_out_fd))
+    dock_tty = _fd_tty(ifd) or _fd_tty(ofd)
     pos = resolve_pane_position(root, cur, position=position)
     pdim = resolve_pane_size(root, cur, position=pos, size=size if size is not None else rows)
     col, foc, drag, msb, pscr, pfol, seq, ctask, stm, lhb, nocol, (tc, tr) = False, "main", False, 0, 0, True, 0, "", time.monotonic(), 0.0, bool(cur.get("NO_COLOR")), _ws_io(ofd)
     pstm = stm
     mx, my, mw, mh, dxy, px, py, pw, ph = _rects(tc, tr, pos, pdim, False)
     vt, (mfd, sfd) = _VtScreen(mh, mw), pty.openpty(); _ws_io(sfd, (mh, mw))
-    mid, cf = f"{os.getpid()}-{int(time.time() * 1000) % 100000}", mux_ctl_path(root)
-    sctl = lambda: _q(_atomic, cf, {"pid": os.getpid(), "mux_id": mid, "position": pos, "size": pdim, "rows": pdim if pos in {"bottom", "top"} else ph, "collapsed": col, "main_rows": mh, "main_cols": mw, "seq": seq, "updatedAt": time.time()})  # noqa: E731
-    write_watch_sentinel(root, f"mux:{mid}", position=pos, size=pdim); sctl()
+    mid = f"{os.getpid()}-{threading.get_ident() % 10000}-{int(time.time() * 1000) % 100000}"
+    tkey, cf_scoped, cf_legacy = f"mux:{mid}", mux_ctl_path(root, mid), mux_ctl_path(root)
+    my_ptok = proc_utils.pid_start_token(os.getpid())
+    def sctl() -> None:
+        now_t = time.time()
+        doc = {"pid": os.getpid(), "mux_id": mid, "terminalKey": tkey, "tty": dock_tty, "position": pos, "size": pdim, "rows": pdim if pos in {"bottom", "top"} else ph, "collapsed": col, "main_rows": mh, "main_cols": mw, "seq": seq, "updatedAt": now_t, "heartbeatAt": now_t, **({"proc_start": my_ptok} if my_ptok else {})}
+        _q(_atomic, cf_scoped, doc)
+        if (_read(cf_legacy).get("mux_id") in {None, "", mid}) or not _ctl_alive(_read(cf_legacy), now_t):
+            _q(_atomic, cf_legacy, doc)
+    if tty_in_fd is None and (ptk := _window_key(cur, root)) and (prec := plan_model.read_active_session(root=Path(root), terminal_key=ptk)):
+        if prec.get("task"): _q(plan_model.bind_active_task, str(prec["task"]), session_id=str(prec.get("sessionId") or ""), terminal_key=tkey, root=Path(root))
+        elif prec.get("sessionId"): _q(plan_model.begin_session, str(prec["sessionId"]), root=Path(root), terminal_key=tkey)
+    write_watch_sentinel(root, tkey, position=pos, size=pdim); sctl()
     child_env = {k: v for k, v in cur.items() if k not in {"LINES", "COLUMNS"}}
     try:
-        child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **child_env, "CHAOS_ENGINE_PLAN_MUX": mid}, start_new_session=True, close_fds=True)
+        child = subprocess.Popen(list(command) if command else [str(cur.get("SHELL") or "/bin/sh")], stdin=sfd, stdout=sfd, stderr=sfd, cwd=str(root), env={"TERM": "xterm-256color", "COLORTERM": "truecolor", **child_env, "CHAOS_ENGINE_PLAN_MUX": mid, "CHAOS_ENGINE_PLAN_TERMINAL_KEY": tkey}, start_new_session=True, close_fds=True)
     except Exception:
-        _q(os.close, sfd); _q(os.close, mfd); _q(cf.unlink); clear_watch_sentinel(root)
+        _q(os.close, sfd); _q(os.close, mfd); _q(cf_scoped.unlink); _restore_or_unlink_legacy_mux(root); clear_watch_sentinel(root, tkey)
         raise
     _q(os.close, sfd)
     if (stio := _q(termios.tcgetattr, ifd)) is not None: _q(tty.setraw, ifd)
@@ -952,40 +1513,43 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
         sctl()
     def lplan() -> dict | None:
         nonlocal ctask, pstm
-        if (fnd := (plan_cli.latest_active_task(root=root) or "")) != ctask: ctask, pstm = fnd, time.monotonic()
+        if (fnd := (plan_cli.latest_active_task(root=root, terminal_key=tkey) or "")) != ctask: ctask, pstm = fnd, time.monotonic()
         if not fnd: return None
-        if (ld := _q(plan_model.load, fnd)) is None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip() and ((td := plan_model._state_dir_for(Path(root)) / "tasks") / f"{fnd}.plan.json").is_file():
-            os.environ["CHAOS_ENGINE_TASKS_DIR"] = td.as_posix()
-            try: ld = _q(plan_model.load, fnd)
-            finally: os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+        if (ld := _q(plan_model.load, fnd)) is None and not os.environ.get("CHAOS_ENGINE_TASKS_DIR", "").strip():
+            ld = _q(plan_model._load_from_dir, fnd, plan_model._state_dir_for(Path(root)) / "tasks")
         return ld
-    def draw() -> None:
+    def draw(*, clear: bool = False) -> None:
         nonlocal pscr
         pl, vrows, prows, rst = lplan(), vt.render_viewport(msb, width=mw), [], "\x1b[0m"
         dn, tot = plan_model.progress(pl) if pl else (0, 0)
         if pw > 0 and ph > 0:
             caps, nm = ce_ui.Capabilities(tty=True, cursor=True, color="" if nocol else "truecolor", unicode=True, hyperlinks=False, width=pw), time.monotonic()
-            lns = (plan_render.render_empty_tui(caps, session_id=str((plan_model.read_active_session(root=Path(root)) or {}).get("sessionId") or ""), elapsed_seconds=max(0.0, nm - stm)) if pl is None else plan_render.render_tui(pl, caps, elapsed_seconds=plan_cli._plan_elapsed_seconds(pl, pstm, nm), max_rows=ph, scroll_offset=pscr, auto_follow=pfol)).splitlines()
+            lns = (plan_render.render_empty_tui(caps, session_id=str((plan_model.read_active_session(root=Path(root), terminal_key=tkey) or {}).get("sessionId") or ""), elapsed_seconds=max(0.0, nm - stm)) if pl is None else plan_render.render_tui(pl, caps, elapsed_seconds=plan_cli._plan_elapsed_seconds(pl, pstm, nm), max_rows=ph, scroll_offset=pscr, auto_follow=pfol)).splitlines()
             if pl and (mr := _ROWS_RE.search(_ANSI_RE.sub("", "\n".join(lns[-3:])))): pscr = max(0, int(mr.group(1)) - 1)
             bv = "\x1b[36m│\x1b[0m" if not nocol else "│"
             bl, ins = (f"{bv}{' ' * max(0, pw - 2)}{bv}" if pw >= 2 else " " * pw), (max(1, len(lns) - (2 if len(lns) >= 4 else 1)) if lns else 0)
             prows = lns[:ph] if len(lns) >= ph else ([bl] * ph if not lns else [*lns[:ins], *([bl] * (ph - len(lns))), *lns[ins:]])
-        bf, bg = ["\x1b[?2026h\x1b[?25l"], ("48;5;24" if foc == "plan" else "48;5;236")
+        bf, bg = ["\x1b[?2026h\x1b[?7l\x1b[?25l" + ("\x1b[2J" if clear else "")], ("48;5;24" if foc == "plan" else "48;5;236")
         if pos in {"bottom", "top"}:
-            pct, tn = (0 if tot == 0 else round(dn * 100 / tot)), str((pl or {}).get("task") or "")
-            ttl, rgt = f" {'[+]' if col else '[−]'} ⇕ ChaosEngine Plan ({pos.upper()}) · {dn}/{tot} done ({pct}%)" + (f" · {tn[:18]}" if tn and tc >= 88 else ""), f"[{'FOCUS:PLAN · Esc→CLI' if foc == 'plan' else 'Drag/Alt+↑↓ resize · Alt+M edge · Alt+P fold'}] "
-            dl = (ttl + f" {'━' * max(1, av - 2)} " + rgt) if (av := tc - len(ttl) - len(rgt)) >= 3 else (ttl + " " + rgt)[:tc]
-            bf.extend([*(f"\x1b[{my + i};1H{rs}{rst}" for i, rs in enumerate(vrows)), f"\x1b[{dxy};1H\x1b[1;96;{bg}m{(dl + '━' * max(0, tc - len(dl)))[:tc]}{rst}", *(f"\x1b[{py + i};1H{ps}{rst}" for i, ps in enumerate(prows))])
+            pct, tn = (0 if tot == 0 else round(dn * 100 / tot)), _clip_cols(str((pl or {}).get("task") or ""), 18)
+            ttl, rgt = f" {'[+]' if col else '[−]'} ⇕ ChaosEngine Plan ({pos.upper()}) · {dn}/{tot} done ({pct}%)" + (f" · {tn}" if tn and tc >= 88 else ""), f"[{'FOCUS:PLAN · Esc→CLI' if foc == 'plan' else 'Drag/Alt+↑↓ resize · Alt+M edge · Alt+P fold'}] "
+            dl = (ttl + f" {'━' * max(1, av - 2)} " + rgt) if (av := tc - _dw(ttl) - _dw(rgt)) >= 3 else _clip_cols(ttl + " " + rgt, tc)
+            dl_pad = dl + ("━" * max(0, tc - _dw(dl)))
+            bf.extend([*(f"\x1b[{my + i};1H\x1b[2K{rs}{rst}" for i, rs in enumerate(vrows)), f"\x1b[{dxy};1H\x1b[2K\x1b[1;96;{bg}m{_clip_cols(dl_pad, tc)}{rst}", *(f"{plan_cli._anchor_tty_line(ps, py + i, 1, pw)}{rst}" for i, ps in enumerate(prows))])
         else:
             for ri in range(tr):
+                r1 = ri + 1
                 vs, ps, ds = (vrows[ri] if ri < len(vrows) else " " * mw), (prows[ri] if ri < len(prows) else " " * pw), f"\x1b[1;96;{bg}m{('+' if col else '−') if ri == 0 else ('⇔' if ri == tr // 2 else '┃')}{rst}"
-                row_s = (f"{vs}{rst}{ds}{ps}{rst}" if not col else f"{vs}{rst}{ds}") if pos == "right" else (f"{ps}{rst}{ds}{vs}{rst}" if not col else f"{ds}{vs}{rst}")
-                bf.append(f"\x1b[{ri + 1};1H{row_s}")
+                if pos == "right":
+                    row_s = f"\x1b[{r1};1H\x1b[2K{vs}{rst}\x1b[{r1};{dxy}H\x1b[0K{ds}" + (f"{plan_cli._anchor_tty_line(ps, r1, px, pw, clear_row=False)}{rst}" if not col else "")
+                else:
+                    row_s = (f"{plan_cli._anchor_tty_line(ps, r1, 1, pw)}{rst}\x1b[{r1};{dxy}H\x1b[0K{ds}{vs}{rst}" if not col else f"\x1b[{r1};1H\x1b[2K{ds}{vs}{rst}")
+                bf.append(row_s)
         if foc == "main" and msb == 0 and vt.cvis: bf.append(f"\x1b[{_cl(my + vt.cy, 1, tr)};{_cl(mx + vt.cx, 1, tc)}H\x1b[?25h")
-        wout("".join(bf) + "\x1b[?2026l")
+        wout("".join(bf) + "\x1b[?7h\x1b[?2026l")
     def step_sz(du: int) -> None:
         nonlocal seq; seq += 1; hz = pos in {"bottom", "top"}
-        apply(tc, tr, pos, _cl(pdim + (du if hz else du * 2), *( (MIN_PANE_ROWS, max(MIN_PANE_ROWS, tr - 6)) if hz else (MIN_PANE_COLS, max(MIN_PANE_COLS, tc - 24)) )), False)
+        apply(tc, tr, pos, _cl(pdim + (du if hz else du * 2), *((MIN_PANE_ROWS, max(MIN_PANE_ROWS, tr - 6)) if hz else (MIN_PANE_COLS, max(MIN_PANE_COLS, tc - 24)))), False)
     def onin(raw: bytes) -> bool:
         nonlocal foc, drag, msb, pscr, pfol, seq
         dirty, txt, i, fwd = False, raw.decode("utf-8", "replace"), 0, []
@@ -1006,7 +1570,7 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
                     else: nf = "main" if in_m else "plan"; dirty, foc, drag = (dirty or foc != nf), nf, False
                 elif cb == 32 and kd == "M" and drag:
                     seq, nd = seq + 1, ((tr - cy) if pos == "bottom" else ((cy - 1) if pos == "top" else ((tc - cx) if pos == "right" else (cx - 1))))
-                    apply(tc, tr, pos, pdim if nd <= 1 else _cl(nd, *( (MIN_PANE_ROWS, max(MIN_PANE_ROWS, tr - 6)) if hz else (MIN_PANE_COLS, max(MIN_PANE_COLS, tc - 24)) )), nd <= 1); dirty = True
+                    apply(tc, tr, pos, pdim if nd <= 1 else _cl(nd, *((MIN_PANE_ROWS, max(MIN_PANE_ROWS, tr - 6)) if hz else (MIN_PANE_COLS, max(MIN_PANE_COLS, tc - 24)))), nd <= 1); dirty = True
                 elif kd == "m" and cb in {0, 32}: drag = False
             elif rem.startswith(("\x1b[1;3A", "\x1b\x1b[A", "\x1b[1;3C", "\x1b\x1b[C", "\x1b[1;3B", "\x1b\x1b[B", "\x1b[1;3D", "\x1b\x1b[D")):
                 step_sz(+2 if any(rem.startswith(p) for p in ("\x1b[1;3A", "\x1b\x1b[A", "\x1b[1;3C", "\x1b\x1b[C")) else -2); i, dirty = i + (6 if rem.startswith("\x1b[1;3") else 4), True
@@ -1028,21 +1592,26 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
     wout("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1002h\x1b[?1006h"); draw(); lsig, lpoll = (), time.monotonic()
     try:
         while True:
-            if wflg[0]: wflg[0] = False; apply(*_ws_io(ofd, fb=(tc, tr)), pos, pdim, col); draw()
+            nsz = _ws_io(ofd, fb=(tc, tr))
+            if wflg[0] or nsz != (tc, tr):
+                wflg[0] = False; apply(*nsz, pos, pdim, col); draw(clear=True)
             rdy, need = (_q(_sel.select, [mfd, ifd], [], [], 0.05) or ([],))[0], False
             if mfd in rdy:
                 if not (chk := (_q(os.read, mfd, 16384) or b"")): break
                 vt.feed_bytes(chk); need = True
             if ifd in rdy and (ub := (_q(os.read, ifd, 4096) or b"")): need = onin(ub) or need
-            if int((ext := _read(cf)).get("seq") or 0) > seq:
+            ext = _read(cf_scoped)
+            if not ext and (_leg := _read(cf_legacy)).get("mux_id") == mid: ext = _leg
+            if int(ext.get("seq") or 0) > seq:
                 seq, ep = int(ext["seq"]), str(ext.get("position") or pos)
-                apply(tc, tr, ep if ep in PANE_POSITIONS else pos, int(ext.get("size") or ext.get("rows") or pdim), bool(ext.get("collapsed", col))); need = True
+                apply(tc, tr, ep if ep in PANE_POSITIONS else pos, int(ext.get("size") or ext.get("rows") or pdim), bool(ext.get("collapsed", col))); need = True; clear_mv = True
+            else: clear_mv = False
             nm = time.monotonic()
-            if nm - lhb >= 5.0: touch_watch_heartbeat(root); lhb = nm
+            if nm - lhb >= 5.0: touch_watch_heartbeat(root, tkey); lhb = nm
             if nm - lpoll >= 0.25:
                 lpoll, cp = nm, lplan()
                 if (sg := (ctask, tuple((s.get("id"), s.get("status"), s.get("activeText"), s.get("note")) for s in ((cp or {}).get("steps") or [])), int(nm - stm) // 5)) != lsig: lsig, need = sg, True
-            if need: draw()
+            if need: draw(clear=clear_mv)
             if child.poll() is not None:
                 while (_q(_sel.select, [mfd], [], [], 0.01) or ([],))[0] and (rc2 := (_q(os.read, mfd, 16384) or b"")): vt.feed_bytes(rc2); draw()
                 break
@@ -1052,5 +1621,7 @@ def run_frozen_pane_dock(project: _Path, command: list[str] | None = None, *, po
         if owin is not None and hasattr(_sig, "SIGWINCH"): _q(_sig.signal, _sig.SIGWINCH, owin)
         _q(os.close, mfd)
         if child.poll() is None: proc_utils.terminate_process(child.pid, tree=True, timeout=0.5)
-        _q(cf.unlink); clear_watch_sentinel(root)
+        _q(cf_scoped.unlink)
+        if _read(cf_legacy).get("mux_id") in {None, "", mid}: _restore_or_unlink_legacy_mux(root)
+        clear_watch_sentinel(root, tkey)
     return int(child.poll() or 0)
