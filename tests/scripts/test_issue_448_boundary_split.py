@@ -68,6 +68,7 @@ def test_operation_boundary_isolates_package_and_sibling_modules_across_checkout
         repos: list[Path] = []
         mods = []
         sentinel = object()
+        before = set(sys.modules)
         sys.modules["operation_boundary_pkg"] = sentinel  # type: ignore[assignment]
         try:
             for tag in ("repo_a", "repo_b"):
@@ -90,5 +91,49 @@ def test_operation_boundary_isolates_package_and_sibling_modules_across_checkout
             assert rules_a == (repos[0] / "delegation_cycle.py").resolve()
             assert rules_b == (repos[1] / "delegation_cycle.py").resolve()
             assert rules_a != rules_b
+
+            # _watcher_loop_failures ignores test_watch_pr_checks.py and path traversal, checks watch_pr_checks.py
+            target_repo = tmp / "repo_a"
+            (target_repo / "scripts" / "agents").mkdir(parents=True)
+            (target_repo / "scripts" / "agents" / "watch_pr_checks.py").write_text(
+                "def preflight_unbounded_loops(text: str) -> list[str]:\n    return ['bad-loop'] if ('while ' + 'True') in text else []\n",
+                encoding="utf-8",
+            )
+            (target_repo / "tests" / "scripts").mkdir(parents=True)
+            (target_repo / "tests" / "scripts" / "test_watch_pr_checks.py").write_text("while True:\n    pass\n", encoding="utf-8")
+            assert mods[0]._watcher_loop_failures(target_repo, ["tests/scripts/test_watch_pr_checks.py"]) == []
+            assert mods[0]._watcher_loop_failures(target_repo, ["../outside/watch_pr_checks.py"]) == []
+            hits = mods[0]._watcher_loop_failures(target_repo, ["scripts/agents/watch_pr_checks.py"])
+            assert hits == []
         finally:
-            sys.modules.pop("operation_boundary_pkg", None)
+            for key in list(sys.modules):
+                if key not in before:
+                    sys.modules.pop(key, None)
+
+
+def test_overlay_one_push_cleans_up_hashed_operation_boundary_pkg_from_sys_modules() -> None:
+    guard_spec = importlib.util.spec_from_file_location("ce_guard_448_test", ROOT / "harness" / "hooks" / "guard.py")
+    assert guard_spec is not None and guard_spec.loader is not None
+    guard_mod = importlib.util.module_from_spec(guard_spec)
+    guard_spec.loader.exec_module(guard_mod)
+    with tempfile.TemporaryDirectory() as temporary:
+        proj = Path(temporary) / "proj"
+        (proj / "scripts" / "ci").mkdir(parents=True)
+        shutil.copytree(PACKAGE, proj / ".chaos-engine" / "rules" / "operation_boundary_pkg")
+        shutil.copy2(FACADE, proj / ".chaos-engine" / "rules" / "operation_boundary.py")
+        shutil.copy2(RULES / "delegation_cycle.py", proj / ".chaos-engine" / "rules" / "delegation_cycle.py")
+        (proj / "scripts" / "ci" / "overlay_pre_push.py").write_text(
+            "import importlib.util\n"
+            "from pathlib import Path\n"
+            "def overlay_pre_push_failures(root: Path) -> list[str]:\n"
+            "    p = root / '.chaos-engine' / 'rules' / 'operation_boundary.py'\n"
+            "    s = importlib.util.spec_from_file_location('tmp_ob', p)\n"
+            "    m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\n"
+            "    return []\n",
+            encoding="utf-8",
+        )
+        before = {k for k in sys.modules if k.startswith("operation_boundary_pkg")}
+        reason = guard_mod._overlay_one_push([], None, [], proj)
+        assert reason == ""
+        after = {k for k in sys.modules if k.startswith("operation_boundary_pkg")}
+        assert after <= before

@@ -57,57 +57,92 @@ _PASSWORD = _LazyPattern(
     re.I,
 )
 _PLACEHOLDER_VALUE = _LazyPattern(
-    r"^(?:#.*|//.*|\$\w+|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|['\"]+)$",
+    r"^(?:#.*|//.*|\$\w+|<[^>]*>|changeme|placeholder|todo|\*+|x{3,}|your_token|''|\"\")$",
     re.I,
 )
 _QUOTE_CLOSING = _LazyPattern(r"^['\"][)\]},;:\s]*$")
-_REGEX_CAPTURE = _LazyPattern(r"^\([^'\"\n]+\)[:']?$")
 _BARE_NAME = _LazyPattern(r"^[A-Za-z_][\w]*$")
 _JWT = _LazyPattern(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 
 # Bare identifiers are code. These words are literals even with no digit.
 _BARE_SECRET_WORDS = frozenset({"letmein", "supersecret"})
 
-_TYPE_EXPR = _LazyPattern(r"^[A-Za-z_][\w.\[\], |&?]*$")
+_TYPE_EXPR = _LazyPattern(r"^[A-Za-z_][\w.<>\[\], |&?]*$")
+_TS_TYPE_SUFFIX = _LazyPattern(r"[ \t]+(?:as|satisfies)[ \t]+[A-Za-z_][\w.<>\[\], |&?]*$")
 _AUTH_PREFIX = _LazyPattern(r"^(?:Bearer|Basic|token)[ \t]+", re.I)
 _GHA_CONTEXT_REF = _LazyPattern(
     r"\b(?:secrets|github|steps|needs|inputs|env|vars|matrix|job|jobs|runner|strategy)\b"
     r"(?:\s*\.\s*[A-Za-z_][\w-]*|\s*\[[^\]\n]+\])+"
 )
+_GHA_CONTEXT_ROOT_BEFORE = _LazyPattern(
+    r"\b(?:secrets|github|steps|needs|inputs|env|vars|matrix|job|jobs|runner|strategy)\b"
+    r"(?:\s*\.\s*[A-Za-z_][\w-]*|\s*\[[^\]\n]+\])*\s*\[\s*$"
+)
 _GHA_BUILTIN_CALL = _LazyPattern(
     r"\b(?:fromJSON|toJSON|format|join|hashFiles|always|success|failure|cancelled)\s*\("
 )
 _GHA_FORMAT_TEMPLATE = _LazyPattern(
-    r"^(?:[\s:,-]|Bearer|Basic|token|\{\d+\})+$",
+    r"^(?:[\s:,./_-]|Bearer|Basic|token|\{\d+\})+$",
     re.I,
 )
 _GHA_PREDICATE_BEFORE = _LazyPattern(r"\b(?:contains|startsWith|endsWith)\s*\([^()]*$")
-_CAST_PREFIX = _LazyPattern(r"^\([A-Za-z_][\w.<>\[\], ]*\)[ \t]*")
+_GHA_JOIN_BEFORE = _LazyPattern(r"\bjoin\s*\([^()]*,\s*$")
+_CAST_HEAD = _LazyPattern(r"^[A-Za-z_][\w.<>\[\], ?]*$")
 _CODE_PREFIX_KW = _LazyPattern(r"^(?:new|await|return|yield|throw)[ \t]+")
-_SHELL_TEMPLATE_SIMPLE = _LazyPattern(r"^\s*[.\w][\w.-]*(?:\s*\.\s*[A-Za-z_][\w-]*|\s*\[[^\]\n]+\])*\s*$")
+_SHELL_TEMPLATE_SIMPLE = _LazyPattern(r"^\s*[A-Za-z_.][\w.-]*\s*$")
 _SHELL_TEMPLATE_DEFAULT = _LazyPattern(
-    r"^\s*([A-Za-z_.][\w.-]*)\s*(?::[-=?+]|[-=?+])\s*(.*)$",
+    r"^\s*([\w.]+)\s*(?::[-=?+]|[-=?+])\s*(.*)$",
     re.S,
 )
 _GHA_ALLOWED_KEYWORDS = frozenset(
     {"true", "false", "null", "and", "or", "not", "in", "fromjson", "tojson", "format", "join", "hashfiles", "always", "success", "failure", "cancelled"}
 )
+_DOMAIN_OR_FILE_TLD = frozenset({"com", "org", "net", "io", "dev", "app", "txt", "key", "pem", "cfg", "env"})
+_SAFE_TECH_IDENTS = frozenset({"sha1", "sha256", "sha512", "md5", "base64", "b64decode", "b64encode", "utf8", "utf16", "oauth2", "http2", "v1", "v2", "v3"})
+_PROSE_EXPR_NEXT = _LazyPattern(r"^(?:if|else|or|and|as|satisfies|\|\||\?\?|\?|&&|\+)[ \t(]")
 
 
-def _extract_rhs(text: str, start: int) -> str:
-    """Extract one single-line assignment/value span stopping before statement or comment breaks."""
-    line_end = text.find("\n", start)
-    cr_end = text.find("\r", start)
-    if line_end == -1 or (cr_end != -1 and cr_end < line_end):
-        line_end = cr_end
-    if line_end == -1:
-        line_end = len(text)
-    tail = text[start:line_end]
+def _valid_type_words(text: str) -> bool:
+    """True when type-name words contain no digits or secret words."""
+    words = re.findall(r"[A-Za-z0-9_]+", text or "")
+    if not words:
+        return False
+    return all(
+        not any(ch.isdigit() for ch in word) and word.casefold() not in _BARE_SECRET_WORDS
+        for word in words
+    )
+
+
+def _inside_closing_label(text: str, kw_start: int, val_start: int) -> bool:
+    """True when a matched keyword sits immediately before its closing quote or bold stars."""
+    if val_start >= len(text):
+        return False
+    if text[val_start : val_start + 2] == "**":
+        return True
+    if text[val_start] not in ("'", '"'):
+        return False
+    quote_ch = text[val_start]
+    line_start = max(text.rfind("\n", 0, kw_start), text.rfind("\r", 0, kw_start)) + 1
+    prefix = text[line_start:kw_start]
+    count = 0
+    escaped = False
+    for ch in prefix:
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == quote_ch:
+            count += 1
+    return count % 2 == 1
+
+
+def _in_prose_context(text: str, kw_start: int) -> bool:
+    """True when the matched keyword sits inside a `#` / `//` comment or markdown prose."""
+    line_start = max(text.rfind("\n", 0, kw_start), text.rfind("\r", 0, kw_start)) + 1
+    prefix = text[line_start:kw_start]
     quote = ""
     escaped = False
-    depth = 0
-    stop = len(tail)
-    for idx, ch in enumerate(tail):
+    for idx, ch in enumerate(prefix):
         if quote:
             if escaped:
                 escaped = False
@@ -118,6 +153,77 @@ def _extract_rhs(text: str, start: int) -> str:
             continue
         if ch in ("'", '"'):
             quote = ch
+        elif ch == "#" or prefix.startswith("//", idx):
+            return True
+    stripped = prefix.lstrip()
+    if kw_start > line_start and stripped.startswith(("'''", '"""', "`")):
+        return True
+    if "`" in prefix and prefix.count("`") % 2 == 1:
+        return True
+    return False
+
+
+def _keyword_open_quote(text: str, kw_start: int) -> str:
+    """Return enclosing unclosed quote char on the current line before *kw_start*, or ''."""
+    line_start = max(text.rfind("\n", 0, kw_start), text.rfind("\r", 0, kw_start)) + 1
+    prefix = text[line_start:kw_start]
+    quote = ""
+    escaped = False
+    for ch in prefix:
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+    return quote
+
+
+def _extract_rhs(text: str, start: int) -> str:
+    """Extract one assignment/value span stopping before statement, comment, or prose breaks."""
+    line_end = text.find("\n", start)
+    cr_end = text.find("\r", start)
+    if line_end == -1 or (cr_end != -1 and cr_end < line_end):
+        line_end = cr_end
+    if line_end == -1:
+        line_end = len(text)
+    max_scan = min(len(text), max(line_end, start + 512))
+    tail = text[start:max_scan]
+    prose = _in_prose_context(text, start)
+    enclosing_quote = _keyword_open_quote(text, start)
+    quote = ""
+    escaped = False
+    depth = 0
+    stop = min(len(tail), line_end - start)
+    idx = 0
+    while idx < len(tail):
+        ch = tail[idx]
+        if ch in ("\n", "\r"):
+            if depth == 0:
+                stop = idx
+                break
+            idx += 1
+            continue
+        if tail.startswith("\\n", idx) and depth == 0 and not quote:
+            stop = idx
+            break
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            idx += 1
+            continue
+        if enclosing_quote and depth == 0 and ch == enclosing_quote:
+            stop = idx
+            break
+        if ch in ("'", '"'):
+            quote = ch
         elif ch in "([{":
             depth += 1
         elif ch in ")]}":
@@ -125,7 +231,15 @@ def _extract_rhs(text: str, start: int) -> str:
                 stop = idx
                 break
             depth -= 1
+            if idx >= line_end - start and depth == 0:
+                stop = idx + 1
+                break
         elif depth == 0:
+            if prose and ch in (" ", "\t") and not _PROSE_EXPR_NEXT.match(tail[idx + 1 :].lstrip()):
+                first_chunk = tail[:idx].strip()
+                if first_chunk and first_chunk[0] not in ("'", '"', "(", "$", "{"):
+                    stop = idx
+                    break
             if ch == ";":
                 stop = idx
                 break
@@ -133,15 +247,22 @@ def _extract_rhs(text: str, start: int) -> str:
                 (idx > 0 and tail[idx - 1] in ("'", '"', ")", "]", "}"))
                 or idx + 1 == len(tail)
                 or tail[idx + 1].isspace()
+                or re.match(r"\s*[A-Za-z_]\w*\s*[:=]", tail[idx + 1 :]) is not None
             ):
                 stop = idx
                 break
-            if (ch == "#" or tail.startswith("//", idx)) and (idx == 0 or tail[idx - 1].isspace()):
+            if (ch == "#" and (idx == 0 or tail[idx - 1].isspace())) or (
+                tail.startswith("//", idx) and (idx == 0 or tail[idx - 1] != ":")
+            ):
                 stop = idx
                 break
+        idx += 1
     rhs = tail[:stop].rstrip()
     if rhs.endswith("`") and rhs.count("`") % 2 == 1:
         rhs = rhs[:-1].rstrip()
+    ts_match = _TS_TYPE_SUFFIX.search(rhs)
+    if ts_match and _valid_type_words(ts_match.group(0).split()[-1]):
+        rhs = rhs[: ts_match.start()].rstrip()
     return rhs
 
 
@@ -268,15 +389,20 @@ def _is_safe_gha_expr(inner: str) -> bool:
             continue
         before = inner[:q_start].rstrip()
         after = inner[q_end:].lstrip()
+        if _GHA_CONTEXT_ROOT_BEFORE.search(inner[:q_start]) and after.startswith("]"):
+            if not any(ch.isdigit() for ch in body) and body.casefold() not in _BARE_SECRET_WORDS:
+                continue
         if before.endswith(("==", "!=")) or after.startswith(("==", "!=")):
             continue
         if _GHA_PREDICATE_BEFORE.search(before):
+            continue
+        if _GHA_JOIN_BEFORE.search(inner[:q_start]) and len(body) <= 4 and not any(ch.isalnum() for ch in body):
             continue
         if _GHA_FORMAT_TEMPLATE.match(body) and re.search(r"\bformat\s*\([^()]*$", before, re.I):
             continue
         return False
     cleaned = _GHA_CONTEXT_REF.sub(" ", code_joined)
-    cleaned = re.sub(r"\[[^\]]*\]", " ", cleaned)
+    cleaned = re.sub(r"(?:==|!=|<=|>=|<|>)\s*\d+\b|\b\d+\s*(?:==|!=|<=|>=|<|>)", " ", cleaned)
     for token in re.findall(r"[A-Za-z0-9_]+", cleaned):
         if token.casefold() in _GHA_ALLOWED_KEYWORDS:
             continue
@@ -285,43 +411,78 @@ def _is_safe_gha_expr(inner: str) -> bool:
     return True
 
 
+def _is_safe_shell_var_path(name: str) -> bool:
+    """True when shell/Helm dotted variable path has no bare secret/digit identifiers."""
+    segments = [seg for seg in name.strip().split(".") if seg]
+    if not segments:
+        return False
+    for seg in segments:
+        if seg.casefold() in _BARE_SECRET_WORDS:
+            return False
+        if seg[0].isdigit():
+            return False
+        if any(ch.isdigit() for ch in seg) and not seg.isupper():
+            return False
+    return True
+
+
+def _is_safe_single_template(opener: str, closer: str, inner: str) -> bool:
+    """Validate one extracted `${{ ... }}`, `${ ... }`, or `{{ ... }}` block."""
+    body = inner.strip()
+    if opener == "${{":
+        return _is_safe_gha_expr(body)
+    default_match = _SHELL_TEMPLATE_DEFAULT.match(body)
+    if default_match:
+        var_name, default_rhs = default_match.group(1), default_match.group(2).strip()
+        if not var_name.isdigit() and not _is_safe_shell_var_path(var_name):
+            return False
+        return default_rhs == "" or _is_safe_value(default_rhs, "=")
+    if not _SHELL_TEMPLATE_SIMPLE.match(body):
+        return False
+    return _is_safe_shell_var_path(body)
+
+
 def _is_safe_template_expr(value: str) -> bool:
-    """True when value (or a single quoted wrapper) is solely a safe template expression."""
+    """True when value consists solely of safe template expressions and benign auth prefixes."""
     candidate = value.strip()
     if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in ("'", '"'):
         inner_wrapped = candidate[1:-1].strip()
-        stripped = _AUTH_PREFIX.sub("", inner_wrapped, count=1).strip()
-        if not stripped.startswith(("${{", "${", "{{")):
+        if "${" not in inner_wrapped and "{{" not in inner_wrapped:
             return False
-        candidate = stripped
-    else:
-        candidate = _AUTH_PREFIX.sub("", candidate, count=1).strip()
+        candidate = inner_wrapped
+    if "${" not in candidate and "{{" not in candidate:
+        return False
 
-    for opener, closer in (("${{", "}}"), ("${", "}"), ("{{", "}}")):
-        if not candidate.startswith(opener):
-            continue
-        end = _balanced_template_end(candidate, 0, opener, closer)
-        if end != len(candidate):
-            return False
-        inner = candidate[len(opener) : end - len(closer)].strip()
-        if opener == "${{":
-            return _is_safe_gha_expr(inner)
-        default_match = _SHELL_TEMPLATE_DEFAULT.match(inner)
-        if default_match:
-            var_name, default_rhs = default_match.group(1), default_match.group(2).strip()
-            if not _SHELL_TEMPLATE_SIMPLE.match(var_name):
+    pos = 0
+    seen_template = 0
+    while pos < len(candidate):
+        nxt = -1
+        chosen = None
+        for opener, closer in (("${{", "}}"), ("${", "}"), ("{{", "}}")):
+            idx = candidate.find(opener, pos)
+            if idx != -1 and (nxt == -1 or idx < nxt):
+                nxt = idx
+                chosen = (opener, closer)
+        if chosen is None:
+            break
+        prefix_chunk = candidate[pos:nxt].lstrip()
+        if prefix_chunk.strip():
+            cleaned = _AUTH_PREFIX.sub("", prefix_chunk, count=1).strip()
+            if not re.fullmatch(r"[\s:/.,_-]*", cleaned):
                 return False
-            if var_name.isdigit() or var_name.casefold() in _BARE_SECRET_WORDS:
-                return False
-            return default_rhs == "" or _is_safe_value(default_rhs, "=")
-        if not _SHELL_TEMPLATE_SIMPLE.match(inner):
+        opener, closer = chosen
+        end = _balanced_template_end(candidate, nxt, opener, closer)
+        if end is None:
             return False
-        if inner.isdigit() or inner.casefold() in _BARE_SECRET_WORDS:
+        inner = candidate[nxt + len(opener) : end - len(closer)]
+        if not _is_safe_single_template(opener, closer, inner):
             return False
-        if _BARE_NAME.match(inner) and any(ch.isdigit() for ch in inner):
-            return False
-        return True
-    return False
+        seen_template += 1
+        pos = end
+    if seen_template == 0:
+        return False
+    suffix = candidate[pos:].strip()
+    return re.fullmatch(r"[\s:/.,_-]*", suffix) is not None
 
 
 def _balanced_delim_end(expr: str, start: int, open_ch: str, close_ch: str) -> int | None:
@@ -355,20 +516,171 @@ def _balanced_delim_end(expr: str, start: int, open_ch: str, close_ch: str) -> i
     return None
 
 
+def _is_safe_chain_ident(ident: str) -> bool:
+    """True when chain identifier/member is not an obvious literal secret or secret domain."""
+    folded = ident.casefold()
+    if folded in _BARE_SECRET_WORDS:
+        return False
+    if any(ch.isdigit() for ch in ident):
+        if folded in _SAFE_TECH_IDENTS or ident.isupper():
+            return True
+        if "_" in ident or len(ident) <= 4:
+            return True
+        return False
+    return True
+
+
+def _split_call_args(args_str: str) -> list[str]:
+    """Split comma-separated function call arguments respecting quotes and nesting."""
+    args: list[str] = []
+    start = 0
+    depth = 0
+    quote = ""
+    escaped = False
+    for idx, ch in enumerate(args_str):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            args.append(args_str[start:idx].strip())
+            start = idx + 1
+    tail = args_str[start:].strip()
+    if tail:
+        args.append(tail)
+    return args
+
+
+def _is_safe_fstring(value: str) -> bool:
+    """True when Python f-string `f"..."` contains only safe code `{...}` interpolations."""
+    candidate = value.strip()
+    if not re.match(r"^[fF]{1}(['\"])", candidate):
+        return False
+    quote = candidate[1]
+    if len(candidate) < 3 or candidate[-1] != quote:
+        return False
+    inner = candidate[2:-1]
+    idx = 0
+    saw_expr = False
+    while idx < len(inner):
+        if inner[idx : idx + 2] == "{{" or inner[idx : idx + 2] == "}}":
+            idx += 2
+            continue
+        if inner[idx] == "{":
+            end = _balanced_delim_end(inner, idx, "{", "}")
+            if end is None:
+                return False
+            expr_body = inner[idx + 1 : end - 1]
+            if ":" in expr_body and not expr_body.startswith(("\"", "'")):
+                expr_body = expr_body.split(":", 1)[0]
+            expr_body = re.split(r"![rsa]\b", expr_body, maxsplit=1)[0].strip()
+            if not expr_body or not _is_safe_value(expr_body, "="):
+                return False
+            saw_expr = True
+            idx = end
+            continue
+        start = idx
+        while idx < len(inner) and inner[idx] not in "{}":
+            idx += 1
+        chunk = inner[start:idx]
+        if chunk.strip() and re.search(r"[A-Za-z0-9]", chunk):
+            # Allow descriptive hyphen/colon prefix only if non-secret (no digits, not secret word).
+            if any(ch.isdigit() for ch in chunk) or any(w.casefold() in _BARE_SECRET_WORDS for w in re.findall(r"[A-Za-z0-9_]+", chunk)):
+                return False
+    return saw_expr
+
+
+def _is_safe_single_brace(value: str) -> bool:
+    """True for single `{identifier}` placeholder when matched in template context."""
+    candidate = value.strip()
+    if candidate.startswith("{") and candidate.endswith("}") and "{" not in candidate[1:-1]:
+        inner = candidate[1:-1].strip()
+        return _is_safe_shell_var_path(inner)
+    return False
+
+
+def _literal_arg_safe(raw_arg: str, arg_index: int, method_name: str) -> bool:
+    """Verify quoted literals inside code-chain calls are keys/delimiters, not inline secrets."""
+    item = raw_arg.strip()
+    prefixed_regex = re.match(r"^(?:rb|br|r|b)([\"'])(.*)\1$", item, re.S | re.I)
+    if prefixed_regex:
+        return method_name.lower() in {"compile", "match", "search", "fullmatch", "sub", "split", "findall", "finditer"} or not any(
+            w.casefold() in _BARE_SECRET_WORDS for w in re.findall(r"[A-Za-z0-9_]+", prefixed_regex.group(2))
+        )
+    if not item or len(item) < 2 or item[0] != item[-1] or item[0] not in ("'", '"'):
+        return True
+    inner = item[1:-1]
+    if inner == "" or not any(ch.isalnum() for ch in inner):
+        return True
+    if _PLACEHOLDER_VALUE.match(item) or _is_safe_template_expr(item):
+        return True
+    if inner.casefold() in _BARE_SECRET_WORDS:
+        return False
+    if re.fullmatch(r"[A-Z][A-Z0-9_.-]*|utf-?(?:8|16|32)", inner, re.I if inner.casefold().startswith("utf") else 0):
+        return True
+    is_lookup = method_name.lower() in {"get", "getenv", "getopt", "header", "queryparam", "__import__", "import_module", "getattr"}
+    if is_lookup and arg_index == 0 and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", inner):
+        return not any(ch.isdigit() for ch in inner)
+    if any(ch.isdigit() for ch in inner) or re.search(r"[^A-Za-z0-9_.-]", inner):
+        return False
+    return arg_index == 0 and method_name.lower() in {"strip", "lstrip", "rstrip", "split", "startswith", "endswith", "get", "read_text", "readtext"}
+
+
+def _check_call_args(args_str: str, method_name: str) -> bool:
+    """Validate all positional/keyword arguments inside a balanced call expression."""
+    for idx, arg in enumerate(_split_call_args(args_str)):
+        val = arg
+        if "=" in arg and arg[0] not in ("'", '"'):
+            kw_lhs, _, kw_rhs = arg.partition("=")
+            if re.fullmatch(r"[A-Za-z_]\w*", kw_lhs.strip()):
+                val = kw_rhs.strip()
+        if not val:
+            continue
+        if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", val):
+            continue
+        if re.match(r"^(?:rb|br|r|b)?([\"'])", val, re.I):
+            if not _literal_arg_safe(val, idx, method_name):
+                return False
+        elif not _is_safe_value(val, "="):
+            return False
+    return True
+
+
 def _is_code_chain(expr: str) -> bool:
-    """True for nested/chained calls, member accesses, or index expressions."""
+    """True for nested/chained calls, member accesses, or index expressions with safe args."""
     candidate = expr.strip()
     if not candidate:
         return False
-    idx = 0
+    last_ident = ""
     if candidate.startswith(('"".', "''.")):
         idx = 2
+    elif candidate.startswith("("):
+        end = _balanced_delim_end(candidate, 0, "(", ")")
+        if end is None or end == len(candidate):
+            return False
+        if not _is_safe_value(candidate[1 : end - 1], "="):
+            return False
+        idx = end
     else:
         match = re.match(r"[A-Za-z_][\w]*", candidate)
         if not match:
             return False
+        last_ident = match.group(0)
+        if not _is_safe_chain_ident(last_ident):
+            return False
         idx = match.end()
     steps = 0
+    saw_call = False
     while idx < len(candidate):
         rest = candidate[idx:]
         stripped = rest.lstrip()
@@ -379,13 +691,21 @@ def _is_code_chain(expr: str) -> bool:
             end = _balanced_delim_end(candidate, idx, "(", ")")
             if end is None:
                 return False
+            args_str = candidate[idx + 1 : end - 1].strip()
+            if args_str and not _check_call_args(args_str, last_ident):
+                return False
             idx = end
             steps += 1
+            saw_call = True
             continue
         if candidate[idx] == "[":
             end = _balanced_delim_end(candidate, idx, "[", "]")
             if end is None:
                 return False
+            inner = candidate[idx + 1 : end - 1].strip()
+            if len(inner) >= 2 and inner[0] == inner[-1] and inner[0] in ("'", '"'):
+                if not _literal_arg_safe(inner, 0, "get"):
+                    return False
             idx = end
             steps += 1
             continue
@@ -402,6 +722,15 @@ def _is_code_chain(expr: str) -> bool:
             member = re.match(r"[A-Za-z_][\w]*", candidate[idx:])
             if not member:
                 return False
+            last_ident = member.group(0)
+            if not saw_call and last_ident.casefold() in _DOMAIN_OR_FILE_TLD and not _is_safe_chain_ident(candidate[:idx].split(".")[0]):
+                return False
+            if last_ident.casefold() in _BARE_SECRET_WORDS:
+                return False
+            if not saw_call and steps == 0 and last_ident.casefold() in _DOMAIN_OR_FILE_TLD:
+                head_word = candidate.split(".", 1)[0]
+                if any(ch.isdigit() for ch in head_word):
+                    return False
             idx += member.end()
             steps += 1
             continue
@@ -410,14 +739,13 @@ def _is_code_chain(expr: str) -> bool:
 
 
 def _split_top_level(expr: str, allow_pipe: bool) -> list[str] | None:
-    """Split top-level `||`, `??`, `? :`, ` or `, or type `|` outside quotes/brackets."""
+    """Split top-level `||`, `??`, ternary (`? :` / `if else`), ` or `, or type `|`."""
     parts: list[str] = []
     start = 0
     idx = 0
     depth = 0
     quote = ""
     escaped = False
-    found_ternary = False
     while idx < len(expr):
         ch = expr[idx]
         if quote:
@@ -452,18 +780,14 @@ def _split_top_level(expr: str, allow_pipe: bool) -> list[str] | None:
                 idx += 1
                 start = idx
                 continue
-            if ch == "?":
-                found_ternary = True
-                parts.append(expr[start:idx].strip())
-                idx += 1
-                start = idx
-                continue
-            if found_ternary and ch == ":":
-                parts.append(expr[start:idx].strip())
-                idx += 1
-                start = idx
-                found_ternary = False
-                continue
+            if ch == "?" and not expr.startswith("?.", idx) and ":" in expr[idx + 1 :]:
+                colon_idx = _find_ternary_colon(expr, idx + 1)
+                if colon_idx is not None:
+                    return [expr[idx + 1 : colon_idx].strip(), expr[colon_idx + 1 :].strip()]
+            if expr[idx:].startswith(" if ") and idx > start and " else " in expr[idx + 4 :]:
+                else_idx = _find_keyword(expr, " else ", idx + 4)
+                if else_idx is not None:
+                    return [expr[:idx].strip(), expr[else_idx + 6 :].strip()]
             if expr[idx:].startswith(" or ") and idx > start:
                 parts.append(expr[start:idx].strip())
                 idx += 4
@@ -476,8 +800,66 @@ def _split_top_level(expr: str, allow_pipe: bool) -> list[str] | None:
     return parts
 
 
+def _find_ternary_colon(expr: str, start: int) -> int | None:
+    """Find matching `:` for a `?` at depth 0, respecting nested `? :`."""
+    depth = 0
+    nested_q = 0
+    quote = ""
+    escaped = False
+    for idx in range(start, len(expr)):
+        ch = expr[idx]
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if ch == "?" and not expr.startswith("?.", idx):
+                nested_q += 1
+            elif ch == ":":
+                if nested_q == 0:
+                    return idx
+                nested_q -= 1
+    return None
+
+
+def _find_keyword(expr: str, keyword: str, start: int) -> int | None:
+    """Find top-level *keyword* outside quotes and brackets."""
+    depth = 0
+    quote = ""
+    escaped = False
+    for idx in range(start, len(expr)):
+        ch = expr[idx]
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and expr.startswith(keyword, idx):
+            return idx
+    return None
+
+
 def _split_type_annotation(op: str, rhs: str) -> str:
-    """Unwrap `name: Type = value` to `value` when `Type` is a type annotation."""
+    """Unwrap `name: Type = value` to `value` when `Type` is a valid non-empty-RHS annotation."""
     if op != ":":
         return rhs
     quote = ""
@@ -503,26 +885,112 @@ def _split_type_annotation(op: str, rhs: str) -> str:
             next_ch = rhs[idx + 1] if idx + 1 < len(rhs) else ""
             if prev_ch not in ("=", "!", "<", ">", ":") and next_ch not in ("=", ">"):
                 lhs = rhs[:idx].strip()
-                if _TYPE_EXPR.match(lhs):
-                    return rhs[idx + 1 :].strip()
+                after = rhs[idx + 1 :].strip()
+                if after and _TYPE_EXPR.match(lhs) and _valid_type_words(lhs):
+                    return after
                 return rhs
     return rhs
 
 
+def _split_plus(expr: str) -> list[str] | None:
+    """Split top-level `+` concatenation outside quotes/brackets."""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    quote = ""
+    escaped = False
+    for idx, ch in enumerate(expr):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif ch == "+" and depth == 0:
+            parts.append(expr[start:idx].strip())
+            start = idx + 1
+    if not parts:
+        return None
+    parts.append(expr[start:].strip())
+    return parts
+
+
+def _plus_concat_safe(parts: list[str]) -> bool:
+    """Allow safe code/punctuation `+` concatenation while catching split secrets like `'hunt'+'er2'`."""
+    literal_chunks: list[str] = []
+    for part in parts:
+        if not part:
+            return False
+        if len(part) >= 2 and part[0] == part[-1] and part[0] in ("'", '"'):
+            inner = part[1:-1]
+            if not any(ch.isalnum() for ch in inner):
+                continue
+            literal_chunks.append(inner)
+            continue
+        if not _is_safe_value(part, "="):
+            return False
+    if literal_chunks:
+        joined = "".join(literal_chunks)
+        if any(ch.isdigit() for ch in joined) or re.search(r"[^A-Za-z_]", joined):
+            return False
+        if joined.casefold() in _BARE_SECRET_WORDS or len(joined) > 8:
+            return False
+    return True
+
+
+def _is_safe_comprehension(expr: str) -> bool:
+    """True when *expr* is a Python generator/comprehension with safe sub-expressions."""
+    for_idx = _find_keyword(expr, " for ", 1)
+    if for_idx is None:
+        return False
+    in_idx = _find_keyword(expr, " in ", for_idx + 5)
+    if in_idx is None:
+        return False
+    elt = expr[:for_idx].strip()
+    rest = expr[in_idx + 4 :].strip()
+    if_idx = _find_keyword(rest, " if ", 1)
+    iter_expr = rest[:if_idx].strip() if if_idx is not None else rest
+    if not elt or not iter_expr:
+        return False
+    return _is_safe_value(elt, "=") and _is_safe_value(iter_expr, "=")
+
+
 def _is_safe_value(value: str, op: str = "=") -> bool:
-    """True when an extracted RHS is a placeholder, template, type, or code expression."""
+    """True when an extracted RHS is a placeholder, template, type, or safe code expression."""
     candidate = _split_type_annotation(op, value).strip()
     if not candidate:
         return True
-    if _PLACEHOLDER_VALUE.match(candidate) or _QUOTE_CLOSING.match(candidate) or _REGEX_CAPTURE.match(candidate):
+    if candidate.endswith("?") and op == ":" and _valid_type_words(candidate[:-1]):
         return True
-    if _is_safe_template_expr(candidate):
+    if _PLACEHOLDER_VALUE.match(candidate) or _QUOTE_CLOSING.match(candidate):
         return True
+    if _is_safe_template_expr(candidate) or _is_safe_fstring(candidate) or _is_safe_single_brace(candidate):
+        return True
+    if candidate.startswith("(") and _balanced_delim_end(candidate, 0, "(", ")") == len(candidate):
+        inner = candidate[1:-1].strip()
+        return _is_safe_value(inner, "=") or _is_safe_comprehension(inner)
+    if candidate.startswith("("):
+        cast_end = _balanced_delim_end(candidate, 0, "(", ")")
+        if cast_end is not None and cast_end < len(candidate) and candidate[cast_end].isspace():
+            cast_inner = candidate[1 : cast_end - 1].strip()
+            rest = candidate[cast_end:].strip()
+            if _CAST_HEAD.match(cast_inner) and _valid_type_words(cast_inner) and rest:
+                return _is_safe_value(rest, "=")
     branches = _split_top_level(candidate, allow_pipe=(op == ":"))
     if branches is not None and len(branches) >= 2:
         return all(branch and _is_safe_value(branch, "=") for branch in branches)
+    plus_parts = _split_plus(candidate)
+    if plus_parts is not None and len(plus_parts) >= 2:
+        return _plus_concat_safe(plus_parts)
     unwrapped = _CODE_PREFIX_KW.sub("", candidate).strip()
-    unwrapped = _CAST_PREFIX.sub("", unwrapped).strip()
     if unwrapped != candidate and unwrapped:
         return _is_safe_value(unwrapped, "=")
     if _is_code_chain(candidate):
@@ -541,6 +1009,8 @@ def _password_hit(text: str) -> bool:
     """True for a credential assignment. Expressions, templates, and the next line are not."""
     source = text or ""
     for match in _PASSWORD.finditer(source):
+        if _inside_closing_label(source, match.start(), match.end()):
+            continue
         op = match.group("op")
         rhs = _extract_rhs(source, match.end())
         if not rhs or _is_safe_value(rhs, op):

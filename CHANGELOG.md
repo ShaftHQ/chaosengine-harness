@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## 1.20261211.0 - 2026-12-11
+## 1.20261211.4 - 2026-12-11
 
 - Isolate `operation_boundary_pkg` and sibling helper module caches per resolved checkout path across `operation_boundary.py`, `operation_boundary_pkg/policy.py`, and `guard_parts/00.py` (`_overlay_one_push`), and resolve watcher preflight scripts against the pushed repo root.
 - Replace space-splitting `_PASSWORD` / shallow `_CODE_EXPR` matching in `delegation_cycle.py` with single-line balanced RHS extraction, type-annotation unwrapping, context/builtin-validated GitHub Actions / template expression parsing (`${{ ... }}`, `${ ... }`, `{{ ... }}`), and nested code-chain parsing so workflow expressions and nested calls pass while literal credentials remain blocked.

@@ -2096,7 +2096,7 @@ def _overlay_one_push(
         key: sys.modules.pop(key)
         for key in list(sys.modules)
         if key == "operation_boundary_pkg"
-        or key.startswith("operation_boundary_pkg.")
+        or key.startswith(("operation_boundary_pkg.", "operation_boundary_pkg_"))
         or any(key.startswith(item) for item in prefixes[1:])
     }
     try:
@@ -2125,7 +2125,7 @@ def _overlay_one_push(
         for key in list(sys.modules):
             if (
                 key == "operation_boundary_pkg"
-                or key.startswith("operation_boundary_pkg.")
+                or key.startswith(("operation_boundary_pkg.", "operation_boundary_pkg_"))
                 or any(key.startswith(item) for item in prefixes[1:])
             ):
                 sys.modules.pop(key, None)

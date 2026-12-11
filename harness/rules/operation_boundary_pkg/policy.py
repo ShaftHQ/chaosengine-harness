@@ -69,7 +69,11 @@ def _load(path: Path, name: str) -> Any:
         raise ImportError(f"cannot load {resolved}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[scoped] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(scoped, None)
+        raise
     return module
 
 
@@ -941,28 +945,44 @@ def command_blocks(root: Path, command: str, *, attempt_token: str = "") -> list
 
 
 def _watcher_loop_failures(root: Path, changed: list[str]) -> list[str]:
-    interesting = [relative for relative in changed if relative.replace("\\", "/").endswith("watch_pr_checks.py")]
+    interesting = [
+        relative
+        for relative in changed
+        if Path(relative.replace("\\", "/")).name == "watch_pr_checks.py"
+    ]
     if not interesting:
         return []
-    candidates = (
-        Path(root) / "scripts" / "agents" / "watch_pr_checks.py",
-        Path(root) / "scripts" / "ci" / "watch_pr_checks.py",
-        _FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py",
+    resolved_root = Path(root).resolve()
+    candidates: list[Path] = []
+    if len(_FACADE.parents) > 2:
+        candidates.append(_FACADE.parents[2] / "scripts" / "agents" / "watch_pr_checks.py")
+    candidates.extend(
+        [
+            resolved_root / "scripts" / "agents" / "watch_pr_checks.py",
+            resolved_root / "scripts" / "ci" / "watch_pr_checks.py",
+        ]
     )
-    watcher_path = next((candidate for candidate in candidates if candidate.is_file()), None)
-    if watcher_path is None:
-        return []
-    watcher = _load(watcher_path, "ce_boundary_watch")
-    preflight = getattr(watcher, "preflight_unbounded_loops", None)
-    if not callable(preflight):
+    preflight = None
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            watcher = _load(candidate, "ce_boundary_watch")
+        except Exception as error:
+            return [f"watcher:checker-error:{type(error).__name__}"]
+        fn = getattr(watcher, "preflight_unbounded_loops", None)
+        if callable(fn):
+            preflight = fn
+            break
+    if preflight is None:
         return []
     hits: list[str] = []
     for relative in interesting:
-        normal = relative.replace("\\", "/")
-        if not normal.endswith("watch_pr_checks.py"):
+        normal = relative.replace("\\", "/").strip()
+        if not normal or Path(normal).is_absolute():
             continue
-        path = Path(root) / relative
-        if not path.is_file():
+        path = (resolved_root / normal).resolve()
+        if not path.is_relative_to(resolved_root) or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
