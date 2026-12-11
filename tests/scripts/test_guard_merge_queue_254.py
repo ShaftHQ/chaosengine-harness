@@ -664,7 +664,12 @@ class LeadingCdMergeCwd795Test(unittest.TestCase):
             (repo_b / ".chaos-engine-state").mkdir()
             (repo_b / ".chaos-engine-state" / "review-verdict.txt").write_text("residual: open item\n", encoding="utf-8")
 
-            for bad_cmd in (f"cd {repo_b}\ngh pr merge 8320", f"cd {sub_b} && gh pr merge 8320"):
+            for bad_cmd in (
+                f"cd {repo_b}\ngh pr merge 8320",
+                f"cd {sub_b} && gh pr merge 8320",
+                f"cd {repo_b} && bash -c \"gh pr merge 8320\"",
+                f"cd {repo_b} 2>/dev/null && gh pr merge 8320",
+            ):
                 _rc, _mut, res = GUARD._command_guard_state(
                     {"cwd": str(repo_a), "session_id": "s795-adv"},
                     "PreToolUse",
@@ -676,6 +681,99 @@ class LeadingCdMergeCwd795Test(unittest.TestCase):
                     "s795-adv",
                 )
                 self.assertIn("residual is neither filed", res, msg=bad_cmd)
+
+    def test_round2_adversarial_redirs_wrappers_windows_and_nested_shell(self) -> None:
+        base = Path("/tmp/ce-795-r2-base")
+        other = Path("/tmp/ce-795-r2-other")
+        direct_targets = [
+            ("(gh pr merge) >/dev/null", ""),
+            ("(gh pr merge) 2>/dev/null", ""),
+            ("gh pr merge>/dev/null", ""),
+            ("exec gh pr merge 8320", "8320"),
+            ('env -S "gh pr merge 8320"', "8320"),
+            ("env -S gh pr merge 8320", "8320"),
+            (f"env -iC {other} gh pr merge 8320", "8320"),
+            ("gh.exe pr merge 8320", "8320"),
+            ('"C:\\Program Files\\GitHub CLI\\gh.exe" pr merge 8320', "8320"),
+        ]
+        for cmd, expected in direct_targets:
+            self.assertEqual(expected, GUARD.pull_request_merge_target(cmd), msg=cmd)
+        self.assertIsNotNone(GUARD.pull_request_merge_target("(gh pr merge)|cat"))
+        self.assertIsNotNone(GUARD.pull_request_merge_target(f"if cd {other}; then gh pr merge 8320; fi"))
+
+        admin_calls = []
+
+        def probe_admin(target, *, repo=None, has_strategy_flag=None, cwd=None):
+            admin_calls.append((target, has_strategy_flag, cwd))
+            return ready()
+
+        self.assertEqual("", GUARD.merge_before_ready_reason(f"(cd {other} && gh pr merge --admin) >/dev/null", probe=probe_admin, cwd=base))
+        self.assertEqual([("", True, other)], admin_calls)
+
+        cwd_variants = [
+            f"(cd {other} && gh pr merge) >/dev/null",
+            f"env -iC {other} gh pr merge 8320",
+            f"if cd {other}; then gh pr merge 8320; fi",
+            f"cd {other} # comment\ngh pr merge 8320",
+            f"cd {other} 2>/dev/null && gh pr merge 8320",
+            f"command -p cd {other} && gh pr merge 8320",
+            f"echo ok & cd {other} && gh pr merge 8320",
+            f"timeout 10 env -C {other} gh pr merge 8320",
+            f'cd {other} && bash -c "gh pr merge 8320"',
+            f'cd "{other}"\\\r\n&& gh pr merge 8320',
+        ]
+        for cmd in cwd_variants:
+            seen = []
+
+            def probe_other(target, *, repo=None, has_strategy_flag=None, cwd=None):
+                seen.append(cwd)
+                return ready()
+
+            reason = GUARD.merge_before_ready_reason(cmd, probe=probe_other, cwd=base)
+            self.assertEqual("", reason, msg=cmd)
+            self.assertEqual([other], seen, msg=cmd)
+
+        for piped_cmd in (f"(cd {other} && gh pr merge 8320)|cat", "(gh pr merge)|cat", "gh pr checks 76 | gh pr merge 76 --merge"):
+            piped_reason = GUARD.merge_before_ready_reason(piped_cmd, probe=lambda _t, **_k: ready(), cwd=base)
+            self.assertIn("could not be read", piped_reason, msg=piped_cmd)
+
+        win_seen = []
+
+        def probe_win(target, *, repo=None, has_strategy_flag=None, cwd=None):
+            win_seen.append(str(cwd).replace("\\", "/"))
+            return ready()
+
+        self.assertEqual(
+            "",
+            GUARD.merge_before_ready_reason(
+                'env --chdir="C:\\repos\\with spaces\\repoB" gh pr merge 8320',
+                probe=probe_win,
+                cwd=base,
+            ),
+        )
+        self.assertEqual(["C:/repos/with spaces/repoB"], win_seen)
+
+        self.assertEqual("", GUARD.merge_before_ready_reason(f"echo ok | (cd {other} && gh pr merge 8320) && gh pr merge 8320", probe=lambda t, *, repo=None, has_strategy_flag=None, cwd=None: (win_seen.append(("nested", cwd)) or ready()), cwd=base))
+        self.assertEqual([("nested", other), ("nested", base)], win_seen[-2:])
+
+        bash_seen = []
+        original_probe = GUARD.live_merge_probe
+        GUARD.live_merge_probe = lambda t, *, repo=None, has_strategy_flag=None, cwd=None: (bash_seen.append(cwd) or ready())
+        try:
+            _rc, _mut, ok_res = GUARD._command_guard_state(
+                {"cwd": str(base), "session_id": "s795-r2"},
+                "PreToolUse",
+                (f'cd {other} && bash -c "gh pr merge 8320"',),
+                "Bash",
+                {"command": f'cd {other} && bash -c "gh pr merge 8320"'},
+                "",
+                "",
+                "s795-r2",
+            )
+        finally:
+            GUARD.live_merge_probe = original_probe
+        self.assertEqual("", ok_res)
+        self.assertEqual([other], bash_seen)
 
 
 if __name__ == "__main__":

@@ -2321,7 +2321,11 @@ def _invokes_pr_merge(parsed: list[str]) -> bool:
             continue
         current.append(token)
     for statement in statements:
-        head, arguments = command_head(statement)
+        text = " ".join(statement)
+        if "_unwrap_shell_statement" in globals():
+            text, _opens, _closes = _unwrap_shell_statement(text)
+        stmt_tokens = shell_tokens(text) if text else statement
+        head, arguments = command_head(stmt_tokens)
         if head == "gh" and _gh_pr_merge_tail(arguments) is not None:
             return True
     return False
@@ -2431,11 +2435,16 @@ def pull_request_merge_target(command: str) -> str | object | None:
     pull request for the current branch. ``_UNREADABLE_MERGE`` means a merge
     is present but its target cannot be isolated, so the caller fails closed.
     """
-    parsed = shell_tokens(command)
+    cleaned = _strip_shell_redirections(command) if "_strip_shell_redirections" in globals() else command
+    parsed = shell_tokens(cleaned)
     if not parsed:
         return None
     if any(item in {";", "&&", "||", "|", "&"} for item in parsed):
         return _UNREADABLE_MERGE if _invokes_pr_merge(parsed) else None
+    if "_unwrap_shell_statement" in globals():
+        unwrapped, _opens, _closes = _unwrap_shell_statement(cleaned)
+        if unwrapped:
+            parsed = shell_tokens(unwrapped)
     head, arguments = command_head(parsed)
     if head != "gh":
         return None

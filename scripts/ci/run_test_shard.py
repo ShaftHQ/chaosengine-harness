@@ -40,12 +40,22 @@ except ImportError:
     def select_fast_temp_and_pycache(min_free_bytes: int = 2 * 1024 * 1024 * 1024) -> dict[str, str]:
         base = Path(tempfile.gettempdir())
         shm = Path("/dev/shm")
-        if os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK):
+        noexec = getattr(os, "ST_NOEXEC", 0)
+        shm_ok = os.name != "nt" and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)
+        if shm_ok and noexec and hasattr(os, "statvfs"):
+            try:
+                if os.statvfs(shm).f_flag & noexec:
+                    shm_ok = False
+            except OSError:
+                shm_ok = False
+        if shm_ok:
             try:
                 if shutil.disk_usage(shm).free >= min_free_bytes:
                     base = shm
             except OSError:
                 pass
+        elif os.name != "nt" and (base == shm or str(base).startswith("/dev/shm/")) and Path("/tmp").is_dir():
+            base = Path("/tmp")
         uid_tag = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
         tmp_root = base / f"ce-pytest-{uid_tag}"
         pyc_root = base / f"ce-pyc-{uid_tag}"

@@ -466,7 +466,7 @@ def _trailing_backslashes(chars: list[str]) -> int:
 
 
 def _merge_command_segments(command: str) -> list[tuple[str, str]]:
-    """Split on ``&&``, ``||``, ``;``, and newlines outside quotes, keeping separators."""
+    """Split on ``&&``, ``||``, ``;``, ``|``, ``&``, and newlines outside quotes."""
     parts: list[tuple[str, str]] = []
     buf: list[str] = []
     sep_before = ""
@@ -486,12 +486,56 @@ def _merge_command_segments(command: str) -> list[tuple[str, str]]:
             buf.append(char)
             index += 1
             continue
+        if char == "#" and (not buf or buf[-1].isspace() or buf[-1] in {";", "&", "|", "(", "{"}):
+            while index < len(command) and command[index] != "\n":
+                index += 1
+            continue
         if command.startswith("&&", index) or command.startswith("||", index):
             text = "".join(buf).strip()
             if text:
                 parts.append((sep_before, text))
             buf = []
             sep_before = command[index : index + 2]
+            index += 2
+            continue
+        if command.startswith("|&", index):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "|"
+            index += 2
+            continue
+        if char == "|" and (not buf or buf[-1] != ">"):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "|"
+            index += 1
+            continue
+        if (
+            char == "&"
+            and (not buf or buf[-1] not in {">", "<"})
+            and (index + 1 >= len(command) or command[index + 1] != ">")
+        ):
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "&"
+            index += 1
+            continue
+        if char == "\r" and index + 1 < len(command) and command[index + 1] == "\n":
+            if _trailing_backslashes(buf) % 2 == 1:
+                buf.pop()
+                index += 2
+                continue
+            text = "".join(buf).strip()
+            if text:
+                parts.append((sep_before, text))
+            buf = []
+            sep_before = "\n"
             index += 2
             continue
         if char == "\n":
@@ -523,17 +567,98 @@ def _merge_command_segments(command: str) -> list[tuple[str, str]]:
 
 
 def _merge_command_statements(command: str) -> list[str]:
-    """Split on ``&&``, ``||``, ``;``, and newlines that are outside quotes.
+    """Split on ``&&``, ``||``, ``;``, ``|``, ``&``, and newlines outside quotes.
 
     A separator inside ``--body`` must stay one merge statement. A quote-blind
     split turns that statement into fragments ``shell_tokens`` cannot read, and
     the gate then allows the merge.
 
-    An odd run of unquoted backslashes before a newline is a continuation:
+    An odd run of unquoted backslashes before a newline (or CRLF) is a continuation:
     drop that one backslash and do not split. An even run is a real separator.
     A newline inside quotes stays in that statement.
     """
     return [part for _sep, part in _merge_command_segments(command)]
+
+
+_REDIR_OPS = ("&>>", "&>", "<<<", "<<", ">>", "<>", ">&", "<&", ">|", ">", "<")
+
+
+def _strip_shell_redirections(segment: str) -> str:
+    """Remove unquoted I/O redirections (e.g. ``>/dev/null``, ``2>/dev/null``)."""
+    out: list[str] = []
+    n = len(segment)
+    index = 0
+    quote = ""
+    backslashes = 0
+    while index < n:
+        ch = segment[index]
+        if quote:
+            out.append(ch)
+            if quote == '"' and ch == '"' and backslashes % 2 == 0:
+                quote = ""
+            elif quote == "'" and ch == "'":
+                quote = ""
+            backslashes = (backslashes + 1) if ch == "\\" else 0
+            index += 1
+            continue
+        if ch in {"'", '"'} and backslashes % 2 == 0:
+            quote = ch
+            backslashes = 0
+            out.append(ch)
+            index += 1
+            continue
+        if ch == "\\" and backslashes % 2 == 0:
+            backslashes = 1
+            out.append(ch)
+            index += 1
+            continue
+        backslashes = 0
+        op_index = -1
+        if (
+            ch in "012"
+            and (not out or out[-1].isspace() or out[-1] in "(){};&|")
+            and any(segment.startswith(op, index + 1) for op in _REDIR_OPS)
+        ):
+            op_index = index + 1
+        elif any(segment.startswith(op, index) for op in _REDIR_OPS):
+            op_index = index
+        if op_index >= 0:
+            op = next(item for item in _REDIR_OPS if segment.startswith(item, op_index))
+            cursor = op_index + len(op)
+            while cursor < n and segment[cursor] in " \t":
+                cursor += 1
+            t_quote = ""
+            t_slashes = 0
+            while cursor < n:
+                tch = segment[cursor]
+                if t_quote:
+                    if t_quote == '"' and tch == '"' and t_slashes % 2 == 0:
+                        t_quote = ""
+                    elif t_quote == "'" and tch == "'":
+                        t_quote = ""
+                    t_slashes = (t_slashes + 1) if tch == "\\" else 0
+                    cursor += 1
+                    continue
+                if tch in {"'", '"'} and t_slashes % 2 == 0:
+                    t_quote = tch
+                    t_slashes = 0
+                    cursor += 1
+                    continue
+                if tch == "\\" and t_slashes % 2 == 0:
+                    t_slashes = 1
+                    cursor += 1
+                    continue
+                t_slashes = 0
+                if tch.isspace() or tch in "(){};&|><":
+                    break
+                cursor += 1
+            if out and not out[-1].isspace() and cursor < n and not segment[cursor].isspace():
+                out.append(" ")
+            index = cursor
+            continue
+        out.append(ch)
+        index += 1
+    return " ".join("".join(out).split())
 
 
 def _strip_group_tokens(segment: str) -> tuple[str, int, int]:
@@ -601,22 +726,74 @@ def _strip_group_tokens(segment: str) -> tuple[str, int, int]:
     return text, opens, closes
 
 
+_SHELL_CONTROL_LEAD = ("if", "elif", "then", "else", "while", "until", "do")
+_SHELL_CONTROL_END = ("fi", "done", "esac")
+
+
+def _unwrap_shell_statement(segment: str) -> tuple[str, int, int]:
+    """Strip outer redirections, group parens/braces, and shell control keywords."""
+    text = _strip_shell_redirections(segment)
+    total_opens = 0
+    total_closes = 0
+    while text:
+        prev = text
+        for kw in _SHELL_CONTROL_LEAD:
+            if text == kw:
+                text = ""
+                break
+            if text.startswith(kw) and len(text) > len(kw) and text[len(kw)].isspace():
+                text = text[len(kw) :].lstrip()
+                break
+        if text in _SHELL_CONTROL_END:
+            text = ""
+            break
+        for kw in _SHELL_CONTROL_END:
+            if len(text) > len(kw) and text.endswith(kw) and text[-len(kw) - 1].isspace():
+                text = text[: -len(kw)].rstrip()
+                break
+        text, opens, closes = _strip_group_tokens(text)
+        total_opens += opens
+        total_closes += closes
+        if text == prev:
+            break
+    return text, total_opens, total_closes
+
+
+def _split_windows_preserving_backslashes(segment: str) -> list[str]:
+    """Split on whitespace outside quotes while keeping literal backslashes and mid-token quotes."""
+    tokens_out: list[str] = []
+    cur: list[str] = []
+    in_token = False
+    quote = ""
+    for ch in segment:
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                cur.append(ch)
+            in_token = True
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+            in_token = True
+            continue
+        if ch.isspace():
+            if in_token:
+                tokens_out.append("".join(cur))
+                cur = []
+                in_token = False
+            continue
+        cur.append(ch)
+        in_token = True
+    if in_token:
+        tokens_out.append("".join(cur))
+    return tokens_out
+
+
 def _cd_tokens(segment: str) -> list[str]:
     """Tokenize a shell directory/env command without mangling Windows backslashes."""
     if os.name == "nt" or re.search(r"[A-Za-z]:\\", segment):
-        try:
-            lexer = shlex.shlex(segment, posix=False, punctuation_chars=";&|")
-            lexer.whitespace_split = True
-            lexer.commenters = ""
-            out: list[str] = []
-            for tok in lexer:
-                if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in {"'", '"'}:
-                    out.append(tok[1:-1])
-                else:
-                    out.append(tok)
-            return out
-        except ValueError:
-            return []
+        return _split_windows_preserving_backslashes(segment)
     return shell_tokens(segment)
 
 
@@ -630,61 +807,108 @@ def _cd_command_tokens(segment: list[str]) -> tuple[str, list[str]]:
         low = tok.casefold()
         if low in {"builtin", "command"}:
             index += 1
-            if low == "command" and index < len(segment) and segment[index] == "--":
-                index += 1
+            while index < len(segment):
+                flag = segment[index]
+                if flag == "--":
+                    index += 1
+                    break
+                if low == "command" and flag in {"-p", "-v", "-V"}:
+                    index += 1
+                    continue
+                break
             continue
         return low, segment[index + 1 :]
     return "", []
 
 
 def _extract_env_chdir(segment: list[str]) -> str | None:
-    """Return chdir directory from ``env -C dir`` / ``env --chdir=dir`` / ``sudo -D dir``."""
-    cmd, args = _cd_command_tokens(segment)
-    cmd_name = re.split(r"[/\\]", cmd)[-1].casefold()
-    if cmd_name not in {"env", "sudo"}:
-        return None
-    target: str | None = None
+    """Return chdir directory from wrapped ``env -C`` / ``env --chdir=`` / ``sudo -D`` invocations."""
     index = 0
-    value_flags = (
-        {"-u", "--unset", "-S", "--split-string"}
-        if cmd_name == "env"
-        else {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt"}
-    )
-    chdir_flags = {"-C", "--chdir"} if cmd_name == "env" else {"-D", "--chdir"}
-    while index < len(args):
-        tok = args[index]
-        if tok == "--":
+    while index < len(segment):
+        tok = segment[index].strip("\"'")
+        if ENV_ASSIGNMENT.match(tok):
+            index += 1
+            continue
+        head = re.split(r"[/\\]", tok)[-1].casefold()
+        if head.endswith(".exe"):
+            head = head[:-4]
+        if head in {"command", "builtin", "exec", "nohup", "nice", "time", "timeout"}:
+            index += 1
+            vflags = {"-a"} if head == "exec" else ({"-n", "--adjustment"} if head == "nice" else ({"-k", "--kill-after", "-s", "--signal"} if head == "timeout" else set()))
+            while index < len(segment) and (segment[index].startswith("-") or ENV_ASSIGNMENT.match(segment[index])):
+                ftok = segment[index]
+                index += 1
+                if ftok == "--":
+                    break
+                if ftok in vflags and index < len(segment):
+                    index += 1
+            if head == "timeout" and index < len(segment) and re.fullmatch(r"\d+[smhd]?", segment[index]):
+                index += 1
+            continue
+        if head not in {"env", "sudo"}:
+            return None
+        args = segment[index + 1 :]
+        target: str | None = None
+        arg_idx = 0
+        value_flags = (
+            {"-u", "--unset", "-S", "--split-string"}
+            if head == "env"
+            else {"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt"}
+        )
+        chdir_flags = {"-C", "--chdir"} if head == "env" else {"-D", "--chdir"}
+        chdir_short = "C" if head == "env" else "D"
+        short_value_chars = {"C", "u", "S"} if head == "env" else {"u", "g", "h", "C", "D", "p"}
+        while arg_idx < len(args):
+            arg = args[arg_idx]
+            if arg == "--":
+                break
+            if arg.startswith("--chdir="):
+                target = arg.partition("=")[2]
+                arg_idx += 1
+                continue
+            if arg in chdir_flags:
+                if arg_idx + 1 >= len(args):
+                    return None
+                target = args[arg_idx + 1]
+                arg_idx += 2
+                continue
+            if arg in value_flags:
+                if arg_idx + 1 >= len(args):
+                    return None
+                arg_idx += 2
+                continue
+            if arg.startswith("--"):
+                arg_idx += 1
+                continue
+            if arg.startswith("-") and len(arg) > 1:
+                consumed_next = False
+                for pos in range(1, len(arg)):
+                    ch = arg[pos]
+                    if ch in short_value_chars:
+                        inline_val = arg[pos + 1 :]
+                        if ch == chdir_short:
+                            if inline_val:
+                                target = inline_val
+                            elif arg_idx + 1 < len(args):
+                                target = args[arg_idx + 1]
+                                consumed_next = True
+                            else:
+                                return None
+                        elif not inline_val:
+                            if arg_idx + 1 >= len(args):
+                                return None
+                            consumed_next = True
+                        break
+                arg_idx += 2 if consumed_next else 1
+                continue
+            if ENV_ASSIGNMENT.match(arg):
+                arg_idx += 1
+                continue
             break
-        if tok.startswith("--chdir="):
-            target = tok.partition("=")[2]
-            index += 1
-            continue
-        if cmd_name == "env" and tok.startswith("-C") and len(tok) > 2:
-            target = tok[2:]
-            index += 1
-            continue
-        if cmd_name == "sudo" and tok.startswith("-D") and len(tok) > 2:
-            target = tok[2:]
-            index += 1
-            continue
-        if tok in chdir_flags:
-            if index + 1 >= len(args):
-                return None
-            target = args[index + 1]
-            index += 2
-            continue
-        if tok in value_flags:
-            if index + 1 >= len(args):
-                return None
-            index += 2
-            continue
-        if tok.startswith("-") or ENV_ASSIGNMENT.match(tok):
-            index += 1
-            continue
-        break
-    if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
-        return None
-    return target
+        if not target or any(ch in target for ch in ("$", "`", "(", ")", ">", "<")):
+            return None
+        return target
+    return None
 
 
 def _resolve_cd_path(base: Path, raw_target: str) -> Path:
@@ -696,7 +920,45 @@ def _resolve_cd_path(base: Path, raw_target: str) -> Path:
     return expanded if (expanded.is_absolute() or win_drive) else (base / expanded)
 
 
-def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tuple[str, Path, bool]]:
+def _inline_shell_script(part: str) -> str | None:
+    """Extract inline shell payload from ``bash -c '...'``, ``cmd /c '...'``, etc."""
+    parsed = shell_tokens(part)
+    if not parsed:
+        return None
+    head, args = command_head(parsed)
+    if head in {"bash", "sh", "dash", "zsh", "ksh", "ash"}:
+        idx = 0
+        while idx < len(args):
+            tok = args[idx]
+            if tok == "--":
+                break
+            if tok in {"-c", "--command"} or re.fullmatch(r"-[A-Za-z]*c", tok):
+                return args[idx + 1] if idx + 1 < len(args) else None
+            idx += 1
+        return None
+    if head == "eval":
+        return " ".join(args) if args else None
+    if head == "cmd":
+        for idx, tok in enumerate(args):
+            if tok.casefold() in {"/c", "/k"} and idx + 1 < len(args):
+                rest = args[idx + 1 :]
+                return rest[0] if len(rest) == 1 else " ".join(rest)
+        return None
+    if head in {"powershell", "pwsh"}:
+        for idx, tok in enumerate(args):
+            if tok.casefold() in {"-c", "-command"} and idx + 1 < len(args):
+                rest = args[idx + 1 :]
+                return rest[0] if len(rest) == 1 else " ".join(rest)
+        return None
+    return None
+
+
+def _merge_statement_contexts(
+    command: str,
+    cwd: Path | None = None,
+    *,
+    _depth: int = 0,
+) -> list[tuple[str, Path, bool]]:
     """Track effective cwd across leading ``cd`` / ``chdir`` / ``pushd`` / ``popd`` / ``Set-Location`` / ``env -C`` statements."""
     base_cwd = Path(cwd) if cwd is not None else Path.cwd()
     effective_cwd = base_cwd
@@ -705,8 +967,10 @@ def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tup
     subshell_stack: list[tuple[Path, bool, list[Path]]] = []
     prev_cd_restore: tuple[Path, bool, list[Path]] | None = None
     contexts: list[tuple[str, Path, bool]] = []
-    for sep, raw_part in _merge_command_segments(command):
-        if sep == "|":
+    segments = _merge_command_segments(command)
+    for idx, (sep, raw_part) in enumerate(segments):
+        next_sep = segments[idx + 1][0] if idx + 1 < len(segments) else ""
+        if sep in {"|", "&"}:
             effective_cwd = base_cwd
             prev_cd_restore = None
         elif sep == "||":
@@ -715,7 +979,7 @@ def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tup
             prev_cd_restore = None
         else:
             prev_cd_restore = None
-        part, opens, closes = _strip_group_tokens(raw_part)
+        part, opens, closes = _unwrap_shell_statement(raw_part)
         for _ in range(opens):
             subshell_stack.append((effective_cwd, has_explicit_cwd, list(dir_stack)))
         if not part:
@@ -756,7 +1020,20 @@ def _merge_statement_contexts(command: str, cwd: Path | None = None) -> list[tup
             continue
         env_dir = _extract_env_chdir(parsed_dir)
         stmt_cwd = _resolve_cd_path(effective_cwd, env_dir) if env_dir is not None else effective_cwd
-        contexts.append((part, stmt_cwd, has_explicit_cwd or stmt_cwd != base_cwd))
+        stmt_has_cwd = has_explicit_cwd or stmt_cwd != base_cwd
+        if sep == "|" or next_sep in {"|", "&"}:
+            pipe_marker = f"{sep} {part}" if sep == "|" else f"{part} {next_sep}"
+            contexts.append((pipe_marker, stmt_cwd, stmt_has_cwd))
+        else:
+            inline_script = _inline_shell_script(part) if _depth < 4 else None
+            if inline_script:
+                inner_contexts = _merge_statement_contexts(inline_script, stmt_cwd, _depth=_depth + 1)
+                if inner_contexts:
+                    contexts.extend(inner_contexts)
+                else:
+                    contexts.append((part, stmt_cwd, stmt_has_cwd))
+            else:
+                contexts.append((part, stmt_cwd, stmt_has_cwd))
         for _ in range(closes):
             if subshell_stack:
                 effective_cwd, has_explicit_cwd, dir_stack = subshell_stack.pop()
@@ -1289,41 +1566,91 @@ def tokens(command: str) -> list[str]:
         return []
 
 
+_EXE_STEMS = {"gh", "git", "python", "python3", "env", "sudo", "timeout", "exec", "nohup", "nice", "time", "command"}
+
+
 def command_head(arguments: list[str]) -> tuple[str, list[str]]:
+    tokens_list = list(arguments)
     index = 0
-    while index < len(arguments):
-        item = arguments[index]
+    while index < len(tokens_list):
+        item = tokens_list[index]
         if ENV_ASSIGNMENT.match(item):
             index += 1
             continue
         head = re.split(r"[/\\]", item.strip("\"'"))[-1].casefold()
         if head.endswith(".exe"):
             stem = head[:-4]
-            if stem in SHELLS or stem in DOWNLOADERS:
+            if stem in SHELLS or stem in DOWNLOADERS or stem in _EXE_STEMS:
                 head = stem
-        if head in {"command", "env", "sudo", "timeout"}:
+        if head in {"command", "builtin", "exec", "nohup", "nice", "time", "env", "sudo", "timeout"}:
             index += 1
             if head == "env":
-                value_flags = {"-C", "--chdir", "-u", "--unset", "-S", "--split-string"}
+                value_flags = {"-C", "--chdir", "-u", "--unset"}
+                short_values = {"C", "u"}
             elif head == "sudo":
                 value_flags = {"-u", "--user", "-g", "--group", "-h", "--host", "-C", "--close-from", "-D", "--chdir", "-p", "--prompt"}
+                short_values = {"u", "g", "h", "C", "D", "p"}
             elif head == "timeout":
                 value_flags = {"-k", "--kill-after", "-s", "--signal"}
+                short_values = {"k", "s"}
+            elif head == "exec":
+                value_flags = {"-a"}
+                short_values = {"a"}
+            elif head == "nice":
+                value_flags = {"-n", "--adjustment"}
+                short_values = {"n"}
             else:
                 value_flags = set()
-            while index < len(arguments) and (
-                arguments[index].startswith("-") or ENV_ASSIGNMENT.match(arguments[index])
+                short_values = set()
+            while index < len(tokens_list) and (
+                tokens_list[index].startswith("-") or ENV_ASSIGNMENT.match(tokens_list[index])
             ):
-                tok = arguments[index]
-                index += 1
-                if tok in value_flags and index < len(arguments):
+                tok = tokens_list[index]
+                if tok == "--":
                     index += 1
-            if head == "timeout" and index < len(arguments) and re.fullmatch(
-                r"\d+[smhd]?", arguments[index]
+                    break
+                if head == "env":
+                    split_body: str | None = None
+                    if tok == "--split-string" or tok == "-S":
+                        if index + 1 < len(tokens_list):
+                            split_body = tokens_list[index + 1]
+                            index += 2
+                        else:
+                            index += 1
+                    elif tok.startswith("--split-string="):
+                        split_body = tok.partition("=")[2]
+                        index += 1
+                    elif tok.startswith("-") and not tok.startswith("--") and "S" in tok[1:]:
+                        pos_s = tok.index("S", 1)
+                        if pos_s + 1 < len(tok):
+                            split_body = tok[pos_s + 1 :]
+                            index += 1
+                        elif index + 1 < len(tokens_list):
+                            split_body = tokens_list[index + 1]
+                            index += 2
+                        else:
+                            index += 1
+                    if split_body is not None:
+                        tokens_list = [*shell_tokens(split_body), *tokens_list[index:]]
+                        index = 0
+                        break
+                index += 1
+                if tok in value_flags:
+                    if index < len(tokens_list):
+                        index += 1
+                    continue
+                if short_values and tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
+                    for pos in range(1, len(tok)):
+                        if tok[pos] in short_values:
+                            if pos + 1 >= len(tok) and index < len(tokens_list):
+                                index += 1
+                            break
+            if head == "timeout" and index < len(tokens_list) and re.fullmatch(
+                r"\d+[smhd]?", tokens_list[index]
             ):
                 index += 1
             continue
-        return head, arguments[index + 1 :]
+        return head, tokens_list[index + 1 :]
     return "", []
 
 
