@@ -774,11 +774,7 @@ def _antigravity_hooks_bytes(before: bytes | None) -> bytes:
     import importlib.util as _ilu
 
     path = Path(__file__).resolve().with_name("hook_surfaces.py")
-    spec = _ilu.spec_from_file_location("ce_hosts_antigravity_hooks", path)
-    if spec is None or spec.loader is None:
-        raise ValueError("invalid antigravity hooks configuration")
-    module = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_hosts_antigravity_hooks", path)
     existing = None
     if before:
         try:

@@ -16,6 +16,17 @@ from runtime.hook_surfaces import ANTIGRAVITY_EVENTS, ANTIGRAVITY_MATCHER_EVENTS
 from runtime.hosts import END, START, merge_instruction
 from runtime.user_paths import data_dir, home_dir, state_dir
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 USER_SKILL = "chaos-engine-user"
 PROJECT_SKILL = "chaos-engine"
 CANONICAL_SKILL_NAME = "chaos-engine"
@@ -1327,11 +1338,7 @@ def _user_receipt_origin_drift(project: Path, receipt_path: Path, payload: Path 
         if not candidate.is_file():
             continue
         try:
-            spec = importlib.util.spec_from_file_location("_ce_user_layer_reflection", candidate)
-            if spec is None or spec.loader is None:
-                continue
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            mod = _ce_load_module("_ce_user_layer_reflection", candidate)
             fn = getattr(mod, "user_origin_drift_info", None)
             if callable(fn):
                 return fn(project, receipt_path=receipt_path)

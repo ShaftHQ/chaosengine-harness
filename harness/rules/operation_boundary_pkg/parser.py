@@ -1149,3 +1149,74 @@ def _command_pieces(command: str) -> list[str]:
     return statements
 
 
+def _heredoc_delim_quoted(raw_slice: str) -> bool:
+    return any(mark in raw_slice for mark in ("'", '"', "\\"))
+
+
+def strip_heredoc_bodies(text: str, *, keep_unquoted_substitutions: bool = False) -> str:
+    """Strip here-document bodies while keeping opener lines and surrounding syntax."""
+    if "<<" not in text or ("\n" not in text and "\r" not in text):
+        return text
+    out: list[str] = []
+    pending: list[tuple[str, bool]] = []
+    quote = ""
+    ticks = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if ticks:
+            out.append(char)
+            if char == "`" and not _escaped(text, index):
+                ticks = False
+            index += 1
+            continue
+        if quote:
+            out.append(char)
+            if char == quote and text[index - 1] != "\\":
+                quote = ""
+            index += 1
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            out.append(char)
+            index += 1
+            continue
+        if char == "`":
+            ticks = True
+            out.append(char)
+            index += 1
+            continue
+        if char == "#" and (not out or out[-1] in " \t\n\r"):
+            end = index
+            while end < len(text) and text[end] not in "\n\r":
+                end += 1
+            out.append(text[index:end])
+            index = end
+            continue
+        found = _heredoc_delimiter(text, index)
+        if found is not None:
+            delim, end = found
+            raw_slice = text[index:end]
+            out.append(raw_slice)
+            pending.append((delim, _heredoc_delim_quoted(raw_slice)))
+            index = end
+            continue
+        if pending and char in "\n\r":
+            out.append(char)
+            index += 1
+            if char == "\r" and index < len(text) and text[index] == "\n":
+                out.append("\n")
+                index += 1
+            while pending:
+                delim, quoted_delim = pending.pop(0)
+                body_buf: list[str] = []
+                index = _consume_heredoc(text, index, delim, body_buf)
+                body_text = "".join(body_buf)
+                if keep_unquoted_substitutions and not quoted_delim and ("$(" in body_text or "`" in body_text):
+                    out.append(body_text)
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+

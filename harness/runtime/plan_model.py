@@ -25,6 +25,17 @@ import atomic_io  # noqa: E402
 import task_ledger  # noqa: E402
 import user_paths  # noqa: E402
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SCHEMA = "ce-plan/v1"
 MAX_STEPS = 100
 TEXT_CAP = 500
@@ -1023,11 +1034,7 @@ def emit_reflection_plan_epoch(task: str, *, session_id: str = "", root: Path | 
     try:
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("ce_reflection_epoch", hooks_reflection)
-        if spec is None or spec.loader is None:
-            return
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("ce_reflection_epoch", hooks_reflection)
         if hasattr(mod, "record_plan_epoch"):
             mod.record_plan_epoch(sid, task=task)
     except Exception:

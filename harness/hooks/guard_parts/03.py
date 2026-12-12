@@ -312,11 +312,8 @@ def _user_paths_g03():
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_g03", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return mod
+                mod = _ce_load_module("_ce_user_paths_g03", cand)
+                return mod
     return None
 
 
@@ -447,12 +444,8 @@ def _test_quality_api():
     path = _test_quality_path()
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_test_quality_gate", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_test_quality_gate", path)
     except Exception:
         return None
     _test_quality_api.module = module
@@ -604,11 +597,7 @@ def _large_read_api():
     path = Path(__file__).resolve().parents[1] / "rules" / "large_read_deny.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_large_read_deny", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_large_read_deny", path)
     _large_read_api.module = module
     return module
 
@@ -620,11 +609,7 @@ def _product_read_module():
     path = _overlay_module("context_budget.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_product_read_budget", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_product_read_budget", path)
     _product_read_module.module = module
     return module
 
@@ -680,11 +665,7 @@ def _ethics_api():
     path = Path(__file__).resolve().parents[1] / "rules" / "ethics_check.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_ethics_check", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_ethics_check", path)
     _ethics_api.module = module
     return module
 
@@ -742,13 +723,9 @@ def _identity_runtime_mod(name: str):
     )
     for cand in candidates:
         if cand.is_file() and not cand.is_symlink():
-            spec = importlib.util.spec_from_file_location(f"chaos_engine_{name}", cand)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[spec.name] = mod
-                spec.loader.exec_module(mod)
-                _ID_RUNTIME_CACHE[name] = mod
-                return mod
+            mod = _ce_load_module(f"chaos_engine_{name}", cand)
+            _ID_RUNTIME_CACHE[name] = mod
+            return mod
     mod = _load_sibling(name)
     _ID_RUNTIME_CACHE[name] = mod
     return mod
@@ -984,11 +961,7 @@ def _architect_intake():
     if not path.is_file():
         return None
     try:
-        spec = importlib.util.spec_from_file_location("chaos_engine_architect_intake", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_architect_intake", path)
     except (OSError, ImportError, SyntaxError, AttributeError):
         return None
     _architect_intake.module = module
@@ -1082,18 +1055,18 @@ def _apply_prompt_execution_directives(prompt: str, session_id: str, project: Pa
     if orchestrated_hit and not single_hit:
         with contextlib.suppress(Exception):
             if hasattr(deleg, "set_execution_mode"):
-                deleg.set_execution_mode(project, "orchestrated")
+                deleg.set_execution_mode(project, "orchestrated", session_id=session_id)
     elif single_hit:
         with contextlib.suppress(Exception):
             if hasattr(deleg, "set_execution_mode"):
-                deleg.set_execution_mode(project, "single")
-            receipt_path = deleg.receipt_path(project)
+                deleg.set_execution_mode(project, "single", session_id=session_id)
+            receipt_path = deleg.receipt_path(project, session_id)
             existing = None
             if receipt_path.is_file():
                 existing = json.loads(receipt_path.read_text(encoding="utf-8"))
             if not (isinstance(existing, dict) and existing.get("rung") == "direct" and existing.get("files")):
                 if hasattr(deleg, "write_direct_receipt"):
-                    deleg.write_direct_receipt(project, why="owner prompt requested no-delegation single mode")
+                    deleg.write_direct_receipt(project, why="owner prompt requested no-delegation single mode", session_id=session_id)
 
 
 def _prompt_entry(event: dict, event_name: str, session_id: str, host: str) -> int | None:
@@ -1254,12 +1227,7 @@ def _plan_autoseed_api():
     if base_str not in sys.path:
         sys.path.insert(0, base_str)
     try:
-        spec = importlib.util.spec_from_file_location("plan_autoseed", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules.setdefault("plan_autoseed", module)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("plan_autoseed", path)
         _plan_autoseed_api.module = module
         return module
     except Exception:
@@ -1513,11 +1481,7 @@ def _owner_gate_module():
     path = _overlay_module("owner_gate.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_owner_gate", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_owner_gate", path)
     return module
 
 
@@ -1581,12 +1545,8 @@ def _jobs_module():
     path = _overlay_module("jobs.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_jobs", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_jobs", path)
     except Exception:
         return None
     return module
@@ -1675,11 +1635,7 @@ def _publish_grok_load(start: Path) -> None:
     path = _overlay_module("grok_model_load.py")
     if not path.is_file():
         return
-    spec = importlib.util.spec_from_file_location("chaos_engine_grok_model_load", path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_grok_model_load", path)
     module.publish_from(start)
 
 
@@ -1921,7 +1877,7 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
     gate = _delegation_module()
     if gate is not None and hasattr(gate, "session_mode_line"):
         with contextlib.suppress(Exception):
-            mode_line = gate.session_mode_line(cwd_path) or ""
+            mode_line = gate.session_mode_line(cwd_path, session_id=session_id) or ""
             if mode_line:
                 candidate = f"{context}\n{mode_line}"
                 if len(candidate.encode("utf-8")) <= _lifecycle.SESSION_START_MAX_BYTES:

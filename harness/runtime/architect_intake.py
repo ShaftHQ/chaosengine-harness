@@ -38,6 +38,18 @@ class _LazyPattern:
 
 
 from pathlib import Path
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 DIRECTIVE = (
     "Architect intake: Rephrase → Respec → Replan → Confirm. "
@@ -371,11 +383,7 @@ def _plan_model():
     path = Path(__file__).resolve().parent / "plan_model.py"
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("_ce_architect_plan_model", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("_ce_architect_plan_model", path)
     return module
 
 
@@ -626,11 +634,8 @@ def write_block(
             if up_path.is_file():
                 import importlib.util as _ilu
 
-                spec = _ilu.spec_from_file_location("_ce_arch_intake_user_paths", up_path)
-                if spec is not None and spec.loader is not None:
-                    mod = _ilu.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return mod.rewrite_cli_paths(blocked, project=project)
+                mod = _ce_load_module("_ce_arch_intake_user_paths", up_path)
+                return mod.rewrite_cli_paths(blocked, project=project)
             return blocked
     if kind not in _WRITE:
         return ""

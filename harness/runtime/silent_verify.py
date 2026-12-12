@@ -12,6 +12,17 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SUCCESS_EXIT = 0
 FAILURE_EXIT = 2
 
@@ -61,22 +72,14 @@ def check_callable(fn: Callable[[], Any], *, failure_message: str | None = None)
 
 def _load(name: str):
     path = Path(__file__).resolve().with_name(name)
-    spec = importlib.util.spec_from_file_location(f"chaos_engine_silent_{name}", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"{name} missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module(f"chaos_engine_silent_{name}", path)
     return module
 
 
 def verify_session_start_budget(project: Path | None = None) -> int:
     """Check the SessionStart locator byte budget used on Check/Stop."""
     hook_path = Path(__file__).resolve().parents[1] / "hooks" / "lifecycle.py"
-    spec = importlib.util.spec_from_file_location("ce_silent_lifecycle", hook_path)
-    if spec is None or spec.loader is None:
-        return silent_result(False, failure_message="lifecycle.py missing for SessionStart budget check")
-    lifecycle = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(lifecycle)
+    lifecycle = _ce_load_module("ce_silent_lifecycle", hook_path)
     context = lifecycle.session_start_context("silent-verify", "activation")
     encoded = context.encode("utf-8")
     budget = int(lifecycle.SESSION_START_MAX_BYTES)

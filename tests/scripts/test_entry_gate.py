@@ -234,7 +234,7 @@ def test_entry_gate_wiring_and_antigravity_parity_629(monkeypatch, tmp_path):
     assert ENTRY_GATE.read_latest_session(tmp_path) == "sess-latest-675"
     brain_cli.entry_command(tmp_path / "harness", ["--full", "--direct"], lambda *a: {}, lambda *a: tmp_path, lambda *a: {}, lambda args: (True, str(tmp_path), "", "", "", ""), lambda *a, **kw: "ok\n")
     assert ENTRY_GATE.load_entry_state(tmp_path, "sess-latest-675")["acked"] is True
-    assert deleg.receipt_path(tmp_path).is_file() and deleg.execution_mode(tmp_path) == "single"
+    assert deleg.receipt_path(tmp_path, session_id="sess-latest-675").is_file() and deleg.execution_mode(tmp_path, session_id="sess-latest-675") == "single"
 
 
 if __name__ == "__main__":

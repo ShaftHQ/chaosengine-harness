@@ -43,6 +43,7 @@ from .parser import (
     _FORCE_WORD,
     _REMOTE_ADD,
     _UNSAFE_ARG,
+    _command_basename,
     _command_pieces,
     _escaped,
     _has_git_push,
@@ -51,7 +52,19 @@ from .parser import (
     _shell_statements,
     _strip_unquoted_comment,
     _unquoted_code,
+    strip_heredoc_bodies,
 )
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[2])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 # Sibling rule modules live next to the facade, one directory above this package.
 _FACADE = (Path(__file__).resolve().parents[1] / "operation_boundary.py").resolve()
@@ -64,13 +77,8 @@ def _load(path: Path, name: str) -> Any:
     cached_file = getattr(cached, "__file__", None) if cached is not None else None
     if cached is not None and cached_file and Path(cached_file).resolve() == resolved:
         return cached
-    spec = importlib.util.spec_from_file_location(scoped, resolved)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {resolved}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[scoped] = module
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module(scoped, resolved, cache=True)
     except Exception:
         sys.modules.pop(scoped, None)
         raise
@@ -552,6 +560,93 @@ def _strip_non_delete_text_flags(statement: str) -> str:
     return " ".join(kept)
 
 
+_HEREDOC_SHELL_HEADS = frozenset(
+    {
+        "sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "eval", "source", ".",
+        "pwsh", "powershell", "pwsh.exe", "powershell.exe", "cmd", "cmd.exe",
+        "node", "ruby", "perl", "php", "osascript",
+    }
+)
+_HEREDOC_WRAPPERS = frozenset({"env", "command", "nohup", "nice", "timeout", "sudo", "time", "exec"})
+_WRAPPER_VAL_FLAGS = {
+    "env": frozenset({"-u", "--unset", "-c", "--chdir", "-s", "--split-string", "-a"}),
+    "timeout": frozenset({"-k", "--kill-after", "-s", "--signal"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "sudo": frozenset({"-u", "--user", "-g", "--group", "-c", "-d", "--chdir", "-h", "-p", "-r", "-t"}),
+}
+_SCRIPT_EXTS = (".sh", ".bash", ".zsh", ".ksh", ".py", ".ps1", ".rb", ".pl", ".js", ".ts", ".mjs", ".cjs")
+
+
+def _strip_opener_token(tok: str) -> str:
+    return tok.lstrip("({").partition("<<")[0]
+
+
+def _is_shell_or_script_heredoc(statement: str) -> bool:
+    """True when a heredoc statement executes via a shell/interpreter or writes a script file."""
+    opener = statement.split("\n", 1)[0].split("\r", 1)[0]
+    try:
+        import shlex
+
+        tokens = shlex.split(opener, posix=True)
+    except ValueError:
+        return True
+    idx = 0
+    while idx < len(tokens):
+        tok = _strip_opener_token(tokens[idx])
+        if not tok or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tok):
+            idx += 1
+            continue
+        base = _command_basename(tok)
+        if base in _HEREDOC_WRAPPERS:
+            idx += 1
+            val_flags = _WRAPPER_VAL_FLAGS.get(base, frozenset())
+            while idx < len(tokens):
+                opt = _strip_opener_token(tokens[idx])
+                if not opt:
+                    idx += 1
+                    continue
+                if opt.startswith("-"):
+                    idx += 2 if opt.casefold() in val_flags else 1
+                    continue
+                if base == "env" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", opt):
+                    idx += 1
+                    continue
+                if base == "timeout" and re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", opt, re.IGNORECASE):
+                    idx += 1
+                    continue
+                break
+            continue
+        break
+    if idx >= len(tokens):
+        return True
+    head = _command_basename(_strip_opener_token(tokens[idx]))
+    if head in _HEREDOC_SHELL_HEADS or head.startswith("python"):
+        return True
+    # Piped heredocs (e.g. `cat <<'EOF' | sh`) still execute as shell code.
+    for pos, raw_tok in enumerate(tokens):
+        if raw_tok in {"|", "|&"} and pos + 1 < len(tokens):
+            pipe_head = _command_basename(_strip_opener_token(tokens[pos + 1]))
+            if pipe_head in _HEREDOC_SHELL_HEADS or pipe_head.startswith("python"):
+                return True
+    # File writers (`cat > f.sh`, `tee f.sh`, `dd of=f.sh`) whose target has a script extension stay protected.
+    for raw_tok in tokens:
+        cand = _strip_opener_token(raw_tok).lstrip(">")
+        if cand.casefold().startswith("of="):
+            cand = cand[3:]
+        if cand and cand.casefold().endswith(_SCRIPT_EXTS):
+            return True
+    return False
+
+
+def strip_non_shell_heredocs(statement: str, *, keep_unquoted_substitutions: bool = True) -> str:
+    """Strip heredoc bodies attached to non-shell CLIs while preserving shell heredocs."""
+    if "<<" not in statement or ("\n" not in statement and "\r" not in statement):
+        return statement
+    if _is_shell_or_script_heredoc(statement):
+        return statement
+    return strip_heredoc_bodies(statement, keep_unquoted_substitutions=keep_unquoted_substitutions)
+
+
 def relayed_delete_block(command: str) -> str | None:
     """A delete code inside the agent command was relayed, not typed by the human.
 
@@ -575,7 +670,8 @@ def relayed_delete_block(command: str) -> str | None:
             and not _exemption_is_unsafe(stripped)
         ):
             continue
-        candidate = _strip_non_delete_text_flags(stripped)
+        no_heredoc = strip_non_shell_heredocs(stripped, keep_unquoted_substitutions=True)
+        candidate = _strip_non_delete_text_flags(no_heredoc)
         if _DELETE.search(candidate) and _DELETE_CODE.search(candidate):
             return "relayed-delete-code"
     return None

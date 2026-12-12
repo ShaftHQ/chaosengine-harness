@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -1004,9 +1005,9 @@ class SingleModeDelivery679Test(unittest.TestCase):
             self.assertIn("rung=direct", denied or "")
             (root / ".chaos-engine.toml").unlink()
             guard._prompt_entry({"hook_event_name": "UserPromptSubmit", "cwd": str(root), "session_id": "s679", "prompt": "act as orchestrator"}, "UserPromptSubmit", "s679", "claude", )
-            self.assertEqual("orchestrated", GATE.execution_mode(root))
+            self.assertEqual("orchestrated", GATE.execution_mode(root, session_id="s679"))
             guard._prompt_entry({"hook_event_name": "UserPromptSubmit", "cwd": str(root), "session_id": "s679", "prompt": "work alone without delegation and keep unpushed"}, "UserPromptSubmit", "s679", "claude", )
-            self.assertEqual("single", GATE.execution_mode(root))
+            self.assertEqual("single", GATE.execution_mode(root, session_id="s679"))
             self.assertTrue(gate.is_unpushed("s679", root=root))
             for cmd, blocked in (
                 ("git push origin HEAD", True),
@@ -1029,7 +1030,7 @@ class SingleModeDelivery679Test(unittest.TestCase):
                 "fresh-sid",
                 "claude",
             )
-            self.assertEqual("orchestrated", GATE.execution_mode(root))
+            self.assertEqual("orchestrated", GATE.execution_mode(root, session_id="fresh-sid"))
             self.assertFalse(gate.is_unpushed("fresh-sid", root=root))
             gate.arm_unpushed("default", root=root)
             self.assertTrue(gate.is_unpushed("other-session", root=root))
@@ -1084,3 +1085,52 @@ def test_readonly_research_and_antigravity_role_do_not_require_paid_writer():
         "prompt": f"Do not edit tests. Now edit src/app.py and write the fix. {dg.ESSENTIAL_SUBAGENT_PILLARS}",
     }
     assert dg.classify("invoke_subagent", mixed_research, ()) == "host-writer"
+
+
+def test_session_scoped_receipts_and_execution_mode_isolation_813(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    brief_a = root / ".chaos-engine-state" / "brief-a.md"
+    brief_b = root / ".chaos-engine-state" / "brief-b.md"
+    brief_a.parent.mkdir(parents=True, exist_ok=True)
+    brief_a.write_text(f"{BRIEF}\n# Session A\n", encoding="utf-8")
+    brief_b.write_text(f"{BRIEF}\n# Session B\n", encoding="utf-8")
+
+    # Session B is orchestrated with a paid receipt; Session A switches to single mode.
+    GATE.set_execution_mode(root, "orchestrated", session_id="sess-B")
+    assert GATE.main([
+        "record", "--rung", "paid", "--effort", "low", "--free", "unreachable-declined",
+        "--why", "session B writer", "--brief", str(brief_b), "--session-id", "sess-B", "--root", str(root),
+    ]) == 0
+
+    GATE.set_execution_mode(root, "single", session_id="sess-A")
+    GATE.write_direct_receipt(root, why="single mode in A", session_id="sess-A")
+
+    assert GATE.execution_mode(root, session_id="sess-A") == "single"
+    assert GATE.execution_mode(root, session_id="sess-B") == "orchestrated"
+    # Session B's paid host-writer dispatch must not be rejected by Session A's direct receipt.
+    assert GATE.writer_block("invoke_subagent", {"Prompt": "implement B", "Role": "Impl", "TypeName": "self"}, (), root, session_id="sess-B") is None
+
+    # Concurrent paid receipts keep separate briefs for outcome() logging.
+    assert GATE.main([
+        "record", "--rung", "paid", "--effort", "low", "--free", "unreachable-declined",
+        "--why", "session A writer", "--brief", str(brief_a), "--session-id", "sess-A", "--root", str(root),
+    ]) == 0
+    assert GATE.main([
+        "outcome", "--task", "tA", "--verdict", "match", "--evidence", "test:pytest",
+        "--session-id", "sess-A", "--root", str(root),
+    ]) == 0
+    assert GATE.main([
+        "outcome", "--task", "tB", "--verdict", "match", "--evidence", "test:pytest",
+        "--session-id", "sess-B", "--root", str(root),
+    ]) == 0
+    rows = {r["task"]: r for r in GATE.load_outcome_rows(root)}
+    assert rows["tA"]["brief_sha256"] == hashlib.sha256(brief_a.read_bytes()).hexdigest()
+    assert rows["tB"]["brief_sha256"] == hashlib.sha256(brief_b.read_bytes()).hexdigest()
+
+    # Legacy CLI invocations without --session-id remain backwards-compatible.
+    assert GATE.main([
+        "record", "--rung", "paid", "--effort", "low", "--free", "unreachable-declined",
+        "--why", "legacy cli", "--brief", str(brief_a), "--root", str(root),
+    ]) == 0
+    assert GATE.receipt_path(root).is_file()

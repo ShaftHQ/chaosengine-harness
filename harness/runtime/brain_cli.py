@@ -7,6 +7,17 @@ import os
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 def main(argv: list[str] | None = None, *, home: Path | None = None) -> int:
     """Print ``off``, ``local``, ``remote``, or ``error``. No socket when unconfigured."""
@@ -50,11 +61,7 @@ def _load_hook_mod(installed_root: Path, filename: str, mod_name: str):
         path = Path(__file__).resolve().parents[1] / "hooks" / filename
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location(mod_name, path)
-    if spec is None or spec.loader is None:
-        return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module(mod_name, path)
     return mod
 
 
@@ -102,13 +109,10 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
         up_path = runtime_module(installed_root, "user_paths.py")
         if up_path is not None and up_path.is_file():
             try:
-                spec = importlib.util.spec_from_file_location("ce_user_paths_cli", up_path)
-                if spec is not None and spec.loader is not None:
-                    up_mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(up_mod)
-                    resolver = getattr(up_mod, "resolve_env_session_id", None)
-                    if callable(resolver):
-                        session_id = resolver(flag_sid)
+                up_mod = _ce_load_module("ce_user_paths_cli", up_path)
+                resolver = getattr(up_mod, "resolve_env_session_id", None)
+                if callable(resolver):
+                    session_id = resolver(flag_sid)
             except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
                 session_id = ""
         if not session_id:
@@ -134,11 +138,11 @@ def entry_command(installed_root, arguments, runpy, runtime_module, load_stores,
             if deleg is not None:
                 if direct:
                     if hasattr(deleg, "set_execution_mode"):
-                        deleg.set_execution_mode(overlay_project, "single")
+                        deleg.set_execution_mode(overlay_project, "single", session_id=session_id)
                     if hasattr(deleg, "write_direct_receipt"):
-                        deleg.write_direct_receipt(overlay_project, why="tool.py entry --direct")
+                        deleg.write_direct_receipt(overlay_project, why="tool.py entry --direct", session_id=session_id)
                 elif orchestrated and hasattr(deleg, "set_execution_mode"):
-                    deleg.set_execution_mode(overlay_project, "orchestrated")
+                    deleg.set_execution_mode(overlay_project, "orchestrated", session_id=session_id)
         except (OSError, RuntimeError, ValueError, TypeError, ImportError):
             pass
     try:

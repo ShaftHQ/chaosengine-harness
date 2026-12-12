@@ -2,18 +2,25 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 _PARTS = Path(__file__).resolve().parent / "guard_parts"
 
 
 def _load_parts() -> None:
-    helper = Path(__file__).resolve().with_name("_part_loader.py")
-    spec = importlib.util.spec_from_file_location("_ce_part_loader", helper)
-    if spec is None or spec.loader is None:
-        raise ImportError(helper)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    helper = Path(__file__).resolve().with_name("_part_loader.py").resolve()
+    module = sys.modules.get("_ce_part_loader")
+    if module is None or getattr(module, "__file__", None) != str(helper):
+        spec = importlib.util.spec_from_file_location("_ce_part_loader", helper)
+        if spec is None or spec.loader is None:
+            raise ImportError(helper)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+    globals()["_ce_load_module"] = module.load_module
+    globals()["_ce_load_optional"] = module.load_optional
+    globals()["_ce_load_cached"] = module.load_cached
     module.load_parts(globals(), _PARTS, __name__)
 
 

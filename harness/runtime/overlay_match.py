@@ -17,6 +17,17 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SOURCE_DIR = "chaos-engine"
 OVERLAY_DIR = ".chaos-engine"
 # CE-10 portable+packs: origin ownership compares the portable payload (#7564).
@@ -49,14 +60,7 @@ def _install_module():
                 return module
         except OSError:
             continue
-    spec = importlib.util.spec_from_file_location(
-        "ce_install_for_overlay_match", install_path
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError(f"unable to load ChaosEngine installer: {install_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_install_for_overlay_match", install_path)
     return module
 
 
@@ -622,13 +626,8 @@ def _sibling_module(name: str, tag: str):
     if not path.is_file():
         cache[tag] = None
         return None
-    spec = importlib.util.spec_from_file_location(tag, path)
-    if spec is None or spec.loader is None:
-        cache[tag] = None
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module(tag, path)
     except (OSError, ImportError, SyntaxError, AttributeError, ValueError):
         cache[tag] = None
         return None
@@ -791,12 +790,8 @@ def apply_mempalace_owned_excludes_doctor(result: dict[str, object], project: Pa
     path = Path(__file__).resolve().with_name("dependencies.py")
     if not path.is_file():
         return
-    spec = importlib.util.spec_from_file_location("ce_deps_owned_excludes_doctor", path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_deps_owned_excludes_doctor", path)
         missing = module.missing_owned_mempalace_excludes(project)
     except (OSError, TypeError, ValueError, ImportError, AttributeError):
         return
@@ -821,11 +816,7 @@ def _probe_degraded_retrieves(project: Path) -> list[dict[str, object]]:
     path = Path(__file__).resolve().with_name("retrieve.py")
     if not path.is_file():
         return []
-    spec = importlib.util.spec_from_file_location("ce_retrieve_doctor_probe", path)
-    if spec is None or spec.loader is None:
-        return []
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_retrieve_doctor_probe", path)
     reports: list[dict[str, object]] = []
     for store in ("mempalace", "graphify"):
         try:

@@ -36,6 +36,24 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Callable, Mapping
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 # Stdlib dataclasses imports inspect. These hooks only need frozen records.
 _MISSING = object()
 
@@ -1343,11 +1361,7 @@ def _session_start_max_bytes() -> int:
     import importlib.util
 
     path = Path(__file__).resolve().parent / "lifecycle.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_lifecycle_budget", path)
-    if spec is None or spec.loader is None:
-        return 4096
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_lifecycle_budget", path)
     value = int(module.SESSION_START_MAX_BYTES)
     _session_start_max_bytes.value = value
     return value
@@ -1716,12 +1730,8 @@ def _testing_prompt_hook_point() -> None:
     router = Path(__file__).resolve().parent / "test_router.py"
     if not router.is_file():
         return
-    spec = importlib.util.spec_from_file_location("ce_test_router", router)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_test_router", router)
         module.hook_main(raw)
     except Exception:
         return

@@ -10,6 +10,17 @@ import importlib.util
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 # Retirement records live in this registry. None are retired: each module is wired.
 RETIRED: dict[str, str] = {}
 
@@ -40,12 +51,7 @@ def load_module(name: str):
     if cached is not None:
         return cached
     path = Path(__file__).resolve().parent / f"{name}.py"
-    spec = importlib.util.spec_from_file_location(f"ce_rule_{name}", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module(f"ce_rule_{name}", path)
     _CACHE[name] = module
     return module
 

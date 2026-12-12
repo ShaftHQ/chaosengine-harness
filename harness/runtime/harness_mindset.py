@@ -18,17 +18,25 @@ import subprocess  # nosec B404 - optional rg, fixed argv, no shell.
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
     import importlib.util
 
     helper = Path(__file__).resolve().with_name("atomic_io.py")
-    spec = importlib.util.spec_from_file_location("ce_atomic_io_mindset", helper)
-    if spec is None or spec.loader is None:
-        raise ImportError(helper)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_atomic_io_mindset", helper)
     module.atomic_write_text(path, text)
 
 DISJOINT_MESSAGE = (

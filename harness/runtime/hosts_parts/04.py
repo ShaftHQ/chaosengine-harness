@@ -473,21 +473,18 @@ def installed_hook_drift(project: Path) -> list[dict[str, str]]:
                 pass
         surfaces_path = Path(__file__).resolve().with_name("hook_surfaces.py")
         if surfaces_path.is_file():
-            spec = importlib.util.spec_from_file_location("ce_doctor_hook_surfaces", surfaces_path)
-            if spec is not None and spec.loader is not None:
-                surfaces = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(surfaces)
-                for reason in surfaces.antigravity_hooks_findings(
-                    antigravity_document, require_chaos_engine=require_ce
-                ):
-                    findings.append(
-                        {
-                            "kind": "antigravity-hooks",
-                            "path": ".agents/hooks.json",
-                            "triage": "open",
-                            "reason": reason,
-                        }
-                    )
+            surfaces = _ce_load_module("ce_doctor_hook_surfaces", surfaces_path)
+            for reason in surfaces.antigravity_hooks_findings(
+                antigravity_document, require_chaos_engine=require_ce
+            ):
+                findings.append(
+                    {
+                        "kind": "antigravity-hooks",
+                        "path": ".agents/hooks.json",
+                        "triage": "open",
+                        "reason": reason,
+                    }
+                )
     return findings
 
 

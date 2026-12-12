@@ -309,12 +309,7 @@ def _payload_api():
         _payload_api.module = loaded
         return loaded
     path = Path(__file__).resolve().parent / "kernel.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_kernel_payload", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("ChaosEngine policy kernel is unavailable")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_kernel_payload", path, cache=True)
     _payload_api.module = module
     return module
 
@@ -589,19 +584,19 @@ def impact_edit_block_reason(
         text = ""
     if _receipt_covers(text, tool_input):
         return None
-    if _needs_refresh(text, tool_input):
-        return _rewrite_cli_rj(STALE_EDIT_BLOCK, project)
     row = _resolve_session_row(project, session_id)
-    if isinstance(row, dict) and row.get("retrieved"):
+    if isinstance(row, dict) and row.get("retrieved") and not _explicit_stale(text):
         return None
     edited = [
         _norm(_project_relative(project, item))
         for item in _input_paths(tool_input or {})
     ]
     edited = [item for item in edited if item]
-    if edited and all(item in branch_delta_paths(project) for item in edited):
+    if not _explicit_stale(text) and edited and all(item in branch_delta_paths(project) for item in edited):
         _mark_session(project, session_id, retrieved=True)
         return None
+    if _needs_refresh(text, tool_input):
+        return _rewrite_cli_rj(STALE_EDIT_BLOCK, project)
     return _rewrite_cli_rj(IMPACT_EDIT_BLOCK, project)
 
 

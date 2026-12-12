@@ -41,15 +41,22 @@ import time
 import urllib.request
 from pathlib import Path, PurePosixPath
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 def _load_ce_ui():
     """Load the sibling UI module by path. Bootstrap execs this file, not the package."""
     path = Path(__file__).resolve().parent / "ce_ui.py"
-    spec = importlib.util.spec_from_file_location("ce_ui_sibling", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"ce_ui missing beside prerequisites: {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_ui_sibling", path)
     return module
 
 

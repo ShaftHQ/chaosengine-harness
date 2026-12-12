@@ -25,6 +25,24 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator, TypeGuard
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 
 DEFAULT_PALACE_BACKEND = "hybrid"
 FALLBACK_PALACE_BACKEND = "sqlite_exact"
@@ -1552,11 +1570,8 @@ def _user_paths_st():
         if up_path.is_file():
             import importlib.util as _ilu
 
-            spec = _ilu.spec_from_file_location("_ce_user_paths_st", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = _ilu.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                return mod
+            mod = _ce_load_module("_ce_user_paths_st", up_path)
+            return mod
     except Exception:
         pass
     return None

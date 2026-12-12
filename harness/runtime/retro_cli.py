@@ -10,14 +10,21 @@ import sys
 from pathlib import Path
 from typing import Any
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 def _sibling(name: str):
     path = Path(__file__).resolve().with_name(name)
-    spec = importlib.util.spec_from_file_location(f"ce_retro_cli_{name[:-3]}", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"missing sibling module: {name}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module(f"ce_retro_cli_{name[:-3]}", path)
     return mod
 
 

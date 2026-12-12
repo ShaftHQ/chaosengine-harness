@@ -248,12 +248,8 @@ def _load_runtime_mod(module_name: str):
     overlay = Path(__file__).resolve().parents[1]
     for cand in (overlay / "runtime" / f"{module_name}.py", overlay / f"{module_name}.py"):
         if cand.is_file() and not cand.is_symlink():
-            spec = importlib.util.spec_from_file_location(f"_ce_k_{module_name}", cand)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[f"_ce_k_{module_name}"] = mod
-                spec.loader.exec_module(mod)
-                return mod
+            mod = _ce_load_module(f"_ce_k_{module_name}", cand, cache=True)
+            return mod
     return None
 
 
@@ -298,12 +294,7 @@ def evaluate(
             overlay = Path(__file__).resolve().parents[1]
             nested = overlay / "runtime" / "session_token_usage.py"
             source = nested if nested.is_file() else overlay / "session_token_usage.py"
-            specification = importlib.util.spec_from_file_location("session_token_usage", source)
-            if specification is None or specification.loader is None:
-                raise RuntimeError("session_token_usage is unavailable")
-            module = importlib.util.module_from_spec(specification)
-            sys.modules["session_token_usage"] = module
-            specification.loader.exec_module(module)
+            module = _ce_load_module("session_token_usage", source, cache=True)
         module.note_tool_boundary(
             event.session_id,
             event.name,

@@ -94,6 +94,7 @@ _keep_assignment_flag = _PARSER._keep_assignment_flag
 _fold_command_syntax = _PARSER._fold_command_syntax
 _is_approve_invocation = _PARSER._is_approve_invocation
 _command_pieces = _PARSER._command_pieces
+strip_heredoc_bodies = _PARSER.strip_heredoc_bodies
 
 _load = _POLICY._load
 _rules = _POLICY._rules
@@ -115,6 +116,7 @@ _head_push_pairs = _POLICY._head_push_pairs
 head_destination_block = _POLICY.head_destination_block
 private_remote_block = _POLICY.private_remote_block
 _exemption_is_unsafe = _POLICY._exemption_is_unsafe
+strip_non_shell_heredocs = _POLICY.strip_non_shell_heredocs
 relayed_delete_block = _POLICY.relayed_delete_block
 secret_failures = _POLICY.secret_failures
 _STAGE = _POLICY._STAGE

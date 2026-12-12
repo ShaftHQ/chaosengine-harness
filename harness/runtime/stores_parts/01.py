@@ -686,11 +686,7 @@ def _corpus_split():
     import importlib.util
 
     split_path = Path(__file__).resolve().with_name("corpus_split.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_corpus_split_mine", split_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("corpus_split.py missing from installed core")
-    split = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(split)
+    split = _ce_load_module("chaos_engine_corpus_split_mine", split_path)
     return split
 
 
@@ -1779,11 +1775,7 @@ def _prune_palace_drawers(cwd: Path) -> None:
     import importlib.util
 
     path = Path(__file__).resolve().with_name("dependencies.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_dependencies_prune", path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_dependencies_prune", path)
     try:
         module.prune_mempalace_drawers(cwd)
     except (OSError, RuntimeError, sqlite3.Error):

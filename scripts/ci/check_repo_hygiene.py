@@ -990,6 +990,101 @@ def unencoded_file_io(root: Path) -> list[str]:
     return flagged
 
 
+def _sys_aliases(tree: ast.AST) -> set[str]:
+    names = {"sys"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "sys":
+                    names.add(alias.asname or alias.name)
+    return names
+
+
+def _is_sys_modules_attr(node: ast.AST, aliases: set[str]) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id in aliases
+        and node.attr == "modules"
+    )
+
+
+def _is_const_false(test: ast.AST) -> bool:
+    return isinstance(test, ast.Constant) and not bool(test.value)
+
+
+def _check_block_exec_modules(
+    stmts: list[ast.stmt],
+    aliases: set[str],
+    registered: bool,
+    out: list[int],
+    is_root: bool = False,
+) -> bool:
+    for stmt in stmts:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(stmt, ast.If):
+            if _is_const_false(stmt.test):
+                registered = _check_block_exec_modules(stmt.orelse, aliases, registered, out)
+                continue
+            r_then = _check_block_exec_modules(stmt.body, aliases, registered, out)
+            r_else = _check_block_exec_modules(stmt.orelse, aliases, registered, out) if stmt.orelse else registered
+            registered = r_then and r_else
+            continue
+        if isinstance(stmt, ast.Try):
+            r_try = _check_block_exec_modules(stmt.body, aliases, registered, out)
+            for h in stmt.handlers:
+                _check_block_exec_modules(h.body, aliases, registered, out)
+            r_else = _check_block_exec_modules(stmt.orelse, aliases, r_try, out) if stmt.orelse else r_try
+            if stmt.finalbody:
+                _check_block_exec_modules(stmt.finalbody, aliases, r_else, out)
+            registered = r_else
+            continue
+        if isinstance(stmt, (ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
+            r_body = _check_block_exec_modules(stmt.body, aliases, registered, out)
+            if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)) and stmt.orelse:
+                _check_block_exec_modules(stmt.orelse, aliases, r_body, out)
+            continue
+        if isinstance(stmt, ast.Assign) and any(
+            isinstance(t, ast.Subscript) and _is_sys_modules_attr(t.value, aliases) for t in stmt.targets
+        ):
+            registered = True
+            continue
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "setdefault" and _is_sys_modules_attr(node.func.value, aliases):
+                    registered = True
+                elif node.func.attr == "exec_module":
+                    if not registered:
+                        out.append(node.lineno)
+    return registered
+
+
+def bare_exec_module(root: Path) -> list[str]:
+    """AST check: every .exec_module() in harness/ must register sys.modules[...] before calling exec_module."""
+    root = Path(root)
+    base = root / "harness"
+    if not base.is_dir():
+        return []
+    flagged: list[str] = []
+    for path in sorted(base.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        try:
+            tree = ast.parse(_read(path), filename=str(path))
+        except SyntaxError:
+            continue
+        aliases = _sys_aliases(tree)
+        bad_lines: list[int] = []
+        _check_block_exec_modules(tree.body, aliases, False, bad_lines, is_root=True)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                _check_block_exec_modules(node.body, aliases, False, bad_lines)
+        for lineno in sorted(set(bad_lines)):
+            flagged.append(f"{_relative(root, path)}:{lineno}:exec_module")
+    return flagged
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=None)
@@ -1031,6 +1126,7 @@ def main(argv: list[str] | None = None) -> int:
         ("dead_modules", dead_modules),
         ("prose_pin_files", prose_pin_files),
         ("unencoded_file_io", unencoded_file_io),
+        ("bare_exec_module", bare_exec_module),
     ):
         for failure in check(root):
             exit_code = 1

@@ -17,6 +17,17 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 OFFICIAL_SELF_HEAL_HANDOFF_RELATIVE = ".chaos-engine-state/official-self-heal-handoff.md"
 COMPANION_HANDOFF_RELATIVE = ".chaos-engine-state/companion-handoff.md"
@@ -129,11 +140,7 @@ def inventory_table() -> list[dict[str, str]]:
 
 
 def _load_module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path)
     return module
 
 

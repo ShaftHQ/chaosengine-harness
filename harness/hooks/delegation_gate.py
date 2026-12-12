@@ -20,6 +20,29 @@ import sys
 import time
 from pathlib import Path, PurePosixPath
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 _ATOMIC_IO_MOD: object | None = None
 
@@ -28,11 +51,7 @@ def _get_atomic_io():
     if _ATOMIC_IO_MOD is not None:
         return _ATOMIC_IO_MOD
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
-    spec = importlib.util.spec_from_file_location("ce_atomic_io", helper)
-    if spec is None or spec.loader is None:
-        raise ImportError(helper)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_atomic_io", helper)
     _ATOMIC_IO_MOD = module
     return module
 
@@ -52,12 +71,9 @@ def _user_paths_dg():
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_dg", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    _USER_PATHS_DG_MOD = mod
-                    return mod
+                mod = _ce_load_module("_ce_user_paths_dg", cand)
+                _USER_PATHS_DG_MOD = mod
+                return mod
     return None
 
 
@@ -258,7 +274,32 @@ def project_root(start: Path) -> Path:
     return skill_root or state_or_git_root or current
 
 
-def receipt_path(root: Path) -> Path:
+def _env_session_id() -> str:
+    direct = os.environ.get("CHAOS_ENGINE_SESSION_ID", "").strip()
+    if direct:
+        return direct
+    resolved = os.environ.get("CHAOS_ENGINE_RESOLVED_IDENTITY", "").strip()
+    if ":" in resolved:
+        tier, _, sid = resolved.partition(":")
+        if tier in {"T0", "T1"} and sid.strip():
+            return sid.strip()
+    return ""
+
+
+def _safe_session_key(session_id: str | None) -> str:
+    raw = str(session_id or "").strip()
+    if not raw:
+        return ""
+    safe = re.sub(r"[^A-Za-z0-9._-]", "-", raw).strip(".-")[:64]
+    if not safe:
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+    return safe
+
+
+def receipt_path(root: Path, session_id: str = "") -> Path:
+    safe = _safe_session_key(session_id)
+    if safe:
+        return root / ".chaos-engine-state" / "sessions" / f"{safe}.delegation-receipt.json"
     return root / RECEIPT_NAME
 
 
@@ -267,7 +308,11 @@ def brief_ok(text: str) -> bool:
     return all(marker in folded for marker in BRIEF_MARKERS)
 
 
-def load_receipt(root: Path, now: float | None = None) -> dict | None:
+def load_receipt(root: Path, now: float | None = None, *, session_id: str = "") -> dict | None:
+    if session_id:
+        scoped = _read_receipt_file(receipt_path(root, session_id), root, now)
+        if scoped is not None:
+            return scoped
     return _read_receipt_file(receipt_path(root), root, now)
 
 
@@ -292,23 +337,41 @@ def _read_receipt_file(path: Path, root: Path, now: float | None) -> dict | None
 RECEIPTS_DIR = ".chaos-engine-state/delegation-receipts"
 
 
-def delegate_receipt_path(root: Path, rung: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9._-]", "-", str(rung))[:64] or "unknown"
-    return root / RECEIPTS_DIR / f"{safe}.json"
+def delegate_receipt_path(root: Path, rung: str, session_id: str = "") -> Path:
+    safe_rung = re.sub(r"[^A-Za-z0-9._-]", "-", str(rung))[:64] or "unknown"
+    safe_sid = _safe_session_key(session_id)
+    if safe_sid:
+        return root / RECEIPTS_DIR / safe_sid / f"{safe_rung}.json"
+    return root / RECEIPTS_DIR / f"{safe_rung}.json"
 
 
-def live_receipts(root: Path, now: float | None = None) -> list[dict]:
-    """One live receipt per delegate rung.
+def live_receipts(root: Path, now: float | None = None, *, session_id: str = "") -> list[dict]:
+    """One live receipt per delegate rung, scoped by *session_id* when present.
 
-    Delegate files win. The legacy primary file is read only when none exist,
-    so an expired delegate file cannot be revived by that shared copy.
+    Session-scoped files win over legacy root-level receipts. Delegate files
+    win over the primary receipt file so an expired delegate file cannot be
+    revived by that shared copy.
     """
+    safe_sid = _safe_session_key(session_id)
+    if safe_sid:
+        s_dir = root / RECEIPTS_DIR / safe_sid
+        s_paths = sorted(s_dir.glob("*.json")) if s_dir.is_dir() else []
+        if s_paths:
+            found: list[dict] = []
+            for path in s_paths:
+                item = _read_receipt_file(path, root, now)
+                if item is not None:
+                    found.append(item)
+            return found
+        s_primary = _read_receipt_file(receipt_path(root, session_id), root, now)
+        if s_primary is not None:
+            return [s_primary]
     directory = root / RECEIPTS_DIR
     paths = sorted(directory.glob("*.json")) if directory.is_dir() else []
     if not paths:
-        primary = load_receipt(root, now)
+        primary = _read_receipt_file(receipt_path(root), root, now)
         return [primary] if primary is not None else []
-    found: list[dict] = []
+    found = []
     for path in paths:
         item = _read_receipt_file(path, root, now)
         if item is not None:
@@ -919,10 +982,10 @@ def _direct_edit_block(
     In ``orchestrated`` mode, a direct receipt does not authorize an edit in another root.
     A repair receipt with rung=direct and files permits only paths in that list even in single mode.
     """
-    session_receipts = live_receipts(session_root, now)
+    session_receipts = live_receipts(session_root, now, session_id=session_id)
     targets = _edit_targets(tool_input)
     if not targets:
-        if not session_receipts and execution_mode(session_root) == "single":
+        if not session_receipts and execution_mode(session_root, session_id=session_id) == "single":
             return None
         return _edit_denial(session_receipts, None)
     for raw in targets:
@@ -931,13 +994,13 @@ def _direct_edit_block(
             continue
         edit_root = project_root(anchored)
         file_receipts = (
-            session_receipts if edit_root == session_root else live_receipts(edit_root, now)
+            session_receipts if edit_root == session_root else live_receipts(edit_root, now, session_id=session_id)
         )
         if _brief_path(raw, None) or any(
             _brief_path(raw, item) for item in (*file_receipts, *session_receipts)
         ):
             continue
-        if not file_receipts and execution_mode(edit_root) == "single":
+        if not file_receipts and execution_mode(edit_root, session_id=session_id) == "single":
             _log_direct(edit_root, [raw], session_id=session_id)
             continue
         denied = _edit_denial(file_receipts, raw)
@@ -973,10 +1036,10 @@ def review_subject(tool_input: object, cwd: Path) -> str:
     return "unscoped"
 
 
-def _review_cap(root: Path, now: float | None = None) -> int:
+def _review_cap(root: Path, now: float | None = None, *, session_id: str = "") -> int:
     """Default 2; explicit owner lift via receipt ``review_cap`` or ``CHAOS_ENGINE_REVIEW_CAP_LIFT``."""
     cap = REVIEW_CHAIN_CAP
-    receipt = load_receipt(root, now)
+    receipt = load_receipt(root, now, session_id=session_id)
     if receipt is not None:
         lifted = receipt.get("review_cap")
         if isinstance(lifted, int) and not isinstance(lifted, bool) and lifted > cap:
@@ -1061,11 +1124,17 @@ def _review_subjects(root: Path) -> dict[str, int] | str:
     return used
 
 
-def check_review_chain(tool_input: object, cwd: Path, now: float | None = None) -> str | None:
+def check_review_chain(
+    tool_input: object,
+    cwd: Path,
+    now: float | None = None,
+    *,
+    session_id: str = "",
+) -> str | None:
     """Check the review chain cap without incrementing ``review-rounds.json``."""
     root = project_root(cwd)
     subject = review_subject(tool_input, cwd)
-    cap = _review_cap(root, now)
+    cap = _review_cap(root, now, session_id=session_id)
     subjects = _review_subjects(root)
     if isinstance(subjects, str):
         return subjects
@@ -1124,9 +1193,10 @@ def _review_chain_block(
     *,
     commit: bool = True,
     now: float | None = None,
+    session_id: str = "",
 ) -> str | None:
     """Refuse a review past the cap. Count only when ``commit`` is true."""
-    denied = check_review_chain(tool_input, cwd, now=now)
+    denied = check_review_chain(tool_input, cwd, now=now, session_id=session_id)
     if denied is not None:
         return denied
     if not commit:
@@ -1190,8 +1260,14 @@ SESSION_MODE_NAME = ".chaos-engine-state/session-mode.json"
 EXECUTION_MODES = ("single", "orchestrated")
 
 
-def _raw_session_mode(root: Path) -> str:
-    path = root / SESSION_MODE_NAME
+def session_mode_path(root: Path, session_id: str = "") -> Path:
+    safe = _safe_session_key(session_id)
+    if safe:
+        return root / ".chaos-engine-state" / "sessions" / f"{safe}.execution-mode.json"
+    return root / SESSION_MODE_NAME
+
+
+def _read_mode_file(path: Path) -> str:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -1199,6 +1275,14 @@ def _raw_session_mode(root: Path) -> str:
     if not isinstance(payload, dict):
         return ""
     return str(payload.get("mode") or "").strip().casefold()
+
+
+def _raw_session_mode(root: Path, *, session_id: str = "") -> str:
+    if session_id:
+        scoped = _read_mode_file(session_mode_path(root, session_id))
+        if scoped:
+            return scoped
+    return _read_mode_file(root / SESSION_MODE_NAME)
 
 
 def _config_execution_mode(root: Path) -> str:
@@ -1220,12 +1304,12 @@ def _config_execution_mode(root: Path) -> str:
     return ""
 
 
-def execution_mode(root: Path) -> str:
+def execution_mode(root: Path, *, session_id: str = "") -> str:
     """Return ``single`` (default) or ``orchestrated`` for *root*."""
     env_mode = os.environ.get("CHAOS_ENGINE_EXECUTION_MODE", "").strip().casefold()
     if env_mode in {"single", "orchestrated"}:
         return env_mode
-    session_mode = _raw_session_mode(root)
+    session_mode = _raw_session_mode(root, session_id=session_id)
     if session_mode in {"orchestrated", "orchestrate-only"}:
         return "orchestrated"
     if session_mode == "single":
@@ -1236,19 +1320,19 @@ def execution_mode(root: Path) -> str:
     return "single"
 
 
-def set_execution_mode(root: Path, mode: str) -> Path:
+def set_execution_mode(root: Path, mode: str, *, session_id: str = "") -> Path:
     """Persist ``single``, ``orchestrated``, or ``orchestrate-only`` mode atomically."""
     normalized = str(mode or "").strip().casefold()
     if normalized not in {"single", "orchestrated", "orchestrate-only"}:
         raise ValueError(f"unsupported execution mode: {mode!r}")
-    target = project_root(root) / SESSION_MODE_NAME
+    target = session_mode_path(project_root(root), session_id)
     _atomic_write_text(target, json.dumps({"mode": normalized}) + "\n")
     return target
 
 
-def _orchestrate_only(root: Path) -> bool:
-    return _raw_session_mode(root) in {"orchestrate-only", "orchestrated"} or (
-        execution_mode(root) == "orchestrated"
+def _orchestrate_only(root: Path, *, session_id: str = "") -> bool:
+    return _raw_session_mode(root, session_id=session_id) in {"orchestrate-only", "orchestrated"} or (
+        execution_mode(root, session_id=session_id) == "orchestrated"
     )
 
 
@@ -1658,12 +1742,12 @@ def diff_budget_p95_ms(cwd: Path, samples: int = 20) -> float:
     return timings[rank - 1]
 
 
-def session_mode_line(cwd: Path) -> str:
+def session_mode_line(cwd: Path, *, session_id: str = "") -> str:
     root = project_root(cwd)
-    raw = _raw_session_mode(root)
+    raw = _raw_session_mode(root, session_id=session_id)
     if raw == "orchestrate-only":
         return "mode: orchestrate-only"
-    if execution_mode(root) == "orchestrated":
+    if execution_mode(root, session_id=session_id) == "orchestrated":
         return "mode: orchestrated"
     return ""
 
@@ -1699,10 +1783,10 @@ def stop_summary(cwd: Path, *, session_id: str = "") -> str:
         if session_id and str(row.get("session_id") or "") != session_id:
             continue
         rows.append(row)
-    if not rows and not _orchestrate_only(root):
+    if not rows and not _orchestrate_only(root, session_id=session_id):
         return ""
     lines: list[str] = []
-    mode_line = session_mode_line(root)
+    mode_line = session_mode_line(root, session_id=session_id)
     if mode_line:
         lines.append(mode_line)
     lines.append(f"direct edits: {len(rows)}")
@@ -1751,7 +1835,7 @@ def _orchestrate_script_denial(
     targets = _script_targets(blobs, cwd)
     if not targets:
         return None
-    if not _orchestrate_only(root):
+    if not _orchestrate_only(root, session_id=session_id):
         _log_direct(root, targets, session_id=session_id)
         return None
     return (
@@ -2285,12 +2369,12 @@ def writer_block(
     if kind == "review" or (kind == "host-writer" and _recorded_tier(cwd) == "small" and _readonly_same_host_reviewer(tool_input)):
         if denied := _subagent_pillars_denial(tool_input, commands, cwd, []):
             return denied
-        if rev_block := _review_chain_block(tool_input, cwd, commit=commit_review, now=now):
+        if rev_block := _review_chain_block(tool_input, cwd, commit=commit_review, now=now, session_id=session_id):
             return rev_block
         _maybe_open_subagent_step(tool_input, cwd, "review", session_id=session_id, call_id=call_id)
         return None
     root = project_root(cwd)
-    receipts = live_receipts(root, now)
+    receipts = live_receipts(root, now, session_id=session_id)
     if kind == "direct-edit" and _briefs_only(tool_input, receipts):
         return None
     if kind == "direct-edit":
@@ -2326,15 +2410,7 @@ def _load_runtime(relative: str):
             if candidate.is_file():
                 path = candidate
                 break
-    spec = importlib.util.spec_from_file_location(
-        "ce_" + relative.replace("/", "_").removesuffix(".py"),
-        path,
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError(relative)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _ce_load_module("ce_" + relative.replace("/", "_").removesuffix(".py"), path)
 
 
 def _payload_from_args(args: argparse.Namespace, root: Path) -> dict:
@@ -2431,20 +2507,23 @@ def load_outcome_rows(root: Path) -> list[dict]:
     return rows
 
 
-def _receipt_for_outcome(root: Path) -> tuple[dict | None, str]:
-    path = receipt_path(root)
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None, "no receipt"
-    loaded = load_receipt(root)
-    if loaded is not None:
-        return loaded, ""
-    recorded = raw.get("recorded_at") if isinstance(raw, dict) else None
-    if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
-        if time.time() - float(recorded) > TTL_SECONDS:
-            return None, "receipt is older than TTL"
-    return None, "no receipt"
+def _receipt_for_outcome(root: Path, *, session_id: str = "") -> tuple[dict | None, str]:
+    candidates = [receipt_path(root, session_id)] if _safe_session_key(session_id) else []
+    candidates.append(receipt_path(root))
+    expired = False
+    for path in candidates:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        loaded = _read_receipt_file(path, root, None)
+        if loaded is not None:
+            return loaded, ""
+        recorded = raw.get("recorded_at") if isinstance(raw, dict) else None
+        if isinstance(recorded, (int, float)) and not isinstance(recorded, bool):
+            if time.time() - float(recorded) > TTL_SECONDS:
+                expired = True
+    return None, "receipt is older than TTL" if expired else "no receipt"
 
 
 def resolve_prior(root: Path, prior: str) -> tuple[str, str | None]:
@@ -2479,11 +2558,7 @@ def _eval_suite():
     # This file is harness/hooks/delegation_gate.py. The suite stays at the repo root.
     base = here.parents[2] if here.parents[1].name == "harness" else here.parents[1]
     path = base / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_harness_eval_suite", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_harness_eval_suite", path)
     return module
 
 
@@ -2605,7 +2680,8 @@ def outcome(args: argparse.Namespace) -> int:
         if problem:
             print(f"delegation outcome: {problem}", file=sys.stderr)
             return 2
-    receipt, reason = _receipt_for_outcome(root)
+    sid = str(getattr(args, "session_id", "") or "").strip() or _env_session_id()
+    receipt, reason = _receipt_for_outcome(root, session_id=sid)
     if receipt is None:
         print(f"delegation outcome: {reason}", file=sys.stderr)
         return 2
@@ -2677,22 +2753,23 @@ def record(args: argparse.Namespace) -> int:
         status = qualify_report(load_outcome_rows(root), task_class).splitlines()[0]
         if status != "qualified":
             print(f"unqualified rung for task class {task_class}", file=sys.stderr)
+    sid = str(getattr(args, "session_id", "") or "").strip() or _env_session_id()
     text = json.dumps(payload, indent=2) + "\n"
-    path = receipt_path(root)
+    path = receipt_path(root, sid)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    delegate = delegate_receipt_path(root, str(payload["rung"]))
+    delegate = delegate_receipt_path(root, str(payload["rung"]), sid)
     delegate.parent.mkdir(parents=True, exist_ok=True)
     delegate.write_text(text, encoding="utf-8")
     if payload.get("plan_step"):
         role = "writer" if payload.get("rung") == "paid" else "free-writer"
         target = Path(str(payload.get("brief") or "")).name or str(payload.get("why") or "task")
-        _open_named(root, str(payload["plan_step"]), role, target[:80])
+        _open_named(root, str(payload["plan_step"]), role, target[:80], session_id=sid)
     print(path.as_posix())
     return 0
 
 
-def write_direct_receipt(root: Path, *, why: str = "single-mode direct edit") -> Path:
+def write_direct_receipt(root: Path, *, why: str = "single-mode direct edit", session_id: str = "") -> Path:
     """Atomically write a canonical ``rung=direct`` receipt via ``validate()``."""
     resolved_root = project_root(Path(root).resolve())
     payload = {
@@ -2713,14 +2790,15 @@ def write_direct_receipt(root: Path, *, why: str = "single-mode direct edit") ->
     if problem:
         raise ValueError(problem)
     text = json.dumps(payload, indent=2) + "\n"
-    path = receipt_path(resolved_root)
+    path = receipt_path(resolved_root, session_id)
     _atomic_write_text(path, text)
-    _atomic_write_text(delegate_receipt_path(resolved_root, "direct"), text)
+    _atomic_write_text(delegate_receipt_path(resolved_root, "direct", session_id), text)
     return path
 
 
 def _mode_command(args: argparse.Namespace) -> int:
-    target = set_execution_mode(Path(args.root).resolve(), args.value)
+    sid = str(getattr(args, "session_id", "") or "").strip() or _env_session_id()
+    target = set_execution_mode(Path(args.root).resolve(), args.value, session_id=sid)
     print(target.as_posix())
     return 0
 
@@ -2815,6 +2893,7 @@ def _record_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--follows-report", dest="follows_report", action="store_true")
     parser.add_argument("--review-cap", type=int, default=None)
     parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--session-id", dest="session_id", default="")
     parser.add_argument("--root", default=".")
 
 
@@ -2834,6 +2913,7 @@ def _outcome_parser(sub: argparse._SubParsersAction) -> None:
     parser.add_argument("--trial-set", dest="trial_set", default="")
     parser.add_argument("--trial", default="")
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--session-id", dest="session_id", default="")
     parser.add_argument("--root", default=".")
 
 
@@ -2845,12 +2925,14 @@ def _lint_parser(sub: argparse._SubParsersAction) -> None:
 def _qualify_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser("qualify")
     parser.add_argument("--task-class", dest="task_class", default="")
+    parser.add_argument("--session-id", dest="session_id", default="")
     parser.add_argument("--root", default=".")
 
 
 def _mode_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser("mode")
     parser.add_argument("value", choices=("single", "orchestrated", "orchestrate-only"))
+    parser.add_argument("--session-id", dest="session_id", default="")
     parser.add_argument("--root", default=".")
 
 

@@ -1612,5 +1612,44 @@ class TestIssue735MergedWorktreeIgnoredCacheCleanup(unittest.TestCase):
             subprocess.run(["git", "-C", str(wt), "commit", "-qm", "wip"], check=True)
             self.assertIn("not merged", dg._worktree_remove_reason(wt, forced=True))
 
+    def test_814_non_shell_heredoc_bodies_stripped_for_relayed_delete_and_bootstrap(self):
+        from rules.operation_boundary_pkg import policy
+        guard_mod = load("chaos_engine_guard_814", hooks_root(ROOT) / "guard.py")
+        gh_heredoc = (
+            "gh issue create --title 'bug' --body-file - <<'EOF'\n"
+            "Example --delete-code ABCD12 and > installer/bootstrap.py prose.\n"
+            "EOF\n"
+        )
+        self.assertIsNone(policy.relayed_delete_block(gh_heredoc))
+        self.assertFalse(guard_mod._command_writes_generated_bootstrap(gh_heredoc))
+
+        cat_prose = "cat <<'EOF'\n--code ABCD12 delete and > installer/bootstrap.py\nEOF\n"
+        self.assertIsNone(policy.relayed_delete_block(cat_prose))
+        self.assertFalse(guard_mod._command_writes_generated_bootstrap(cat_prose))
+
+        # Direct heredoc redirection to installer/bootstrap.py remains blocked.
+        self.assertTrue(
+            guard_mod._command_writes_generated_bootstrap("cat > installer/bootstrap.py <<'EOF'\nhi\nEOF\n")
+        )
+        # Shell-executed heredocs and script writers remain blocked for both relayed delete and bootstrap write.
+        for shell_cmd in (
+            "bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+            "bash<<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+            "env -u FOO sh <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+            "timeout 10 bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+            "(bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n)",
+            "{ bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n}",
+            "tee /tmp/x.sh <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+        ):
+            self.assertEqual("relayed-delete-code", policy.relayed_delete_block(shell_cmd), shell_cmd)
+        for boot_cmd in (
+            "bash <<'EOF'\ncat > installer/bootstrap.py\nEOF\n",
+            "bash<<'EOF'\ncat > installer/bootstrap.py\nEOF\n",
+            "env -u X sh <<'EOF'\n> installer/bootstrap.py\nEOF\n",
+            "timeout 5 bash <<'EOF'\n> installer/bootstrap.py\nEOF\n",
+            "cat <<EOF > /tmp/ok.txt\n$(cp x installer/bootstrap.py > installer/bootstrap.py)\nEOF\n",
+        ):
+            self.assertTrue(guard_mod._command_writes_generated_bootstrap(boot_cmd), boot_cmd)
+
 if __name__ == "__main__":
     unittest.main()

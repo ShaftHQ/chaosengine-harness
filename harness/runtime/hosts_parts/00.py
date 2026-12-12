@@ -25,20 +25,29 @@ import sys
 import time
 from pathlib import Path, PurePosixPath
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
 
 def _load_common():
     try:
         import runtime.common as module
     except ImportError:
-        spec = importlib.util.spec_from_file_location(
-            "runtime.common",
-            Path(__file__).resolve().parent / "common.py",
-        )
-        if spec is None or spec.loader is None:
-            raise ImportError("runtime/common.py is missing") from None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["runtime.common"] = module
-        spec.loader.exec_module(module)
+        module = _ce_load_module("runtime.common", Path(__file__).resolve().parent / "common.py", cache=True)
     return module
 
 
@@ -64,16 +73,10 @@ def _bind_java_pack() -> dict[str, object]:
     """Bind the java pack (maven_tools.py) into this controller's namespace."""
     runtime = Path(__file__).resolve().parent
     repo = _source_root()
-    spec = importlib.util.spec_from_file_location(
-        "chaos_engine_pack_binding", runtime / "pack_binding.py"
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError("ChaosEngine pack_binding.py cannot load")
-    binding = importlib.util.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(binding)
+        binding = _ce_load_module("chaos_engine_pack_binding", runtime / "pack_binding.py")
     finally:
         sys.dont_write_bytecode = previous
     try:
@@ -1186,14 +1189,10 @@ def _stores_status_module():
     if _STORES_STATUS is not None:
         return _STORES_STATUS
     path = Path(__file__).resolve().with_name("stores.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_hosts_stores_status", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_hosts_stores_status", path)
     except (OSError, ImportError, SyntaxError):
         return None
     finally:
@@ -1280,14 +1279,10 @@ _MEMPALACE_OPERATOR_BACKUP = re.compile(
 def _corrupt_palace_gate(palace: Path) -> dict[str, str] | None:
     """Load stores.corrupt_palace_gate. Doctor reports quarantine + rebuild, not hits."""
     path = Path(__file__).resolve().with_name("stores.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_stores_doctor_gate", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_stores_doctor_gate", path)
     finally:
         sys.dont_write_bytecode = previous
     return module.corrupt_palace_gate(palace)

@@ -18,6 +18,45 @@ import re
 import sys
 import time
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(pathlib.Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(pathlib.Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+    except ImportError:
+        import importlib.util
+
+        resolved = pathlib.Path(path).resolve()
+        spec = importlib.util.spec_from_file_location(module_name, resolved)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot load {resolved}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except Exception:
+            sys.modules.pop(spec.name, None)
+            raise
+        return mod
+
+
 HOOK_PAYLOAD_ENV = "CHAOS_ENGINE_HOOK_PAYLOAD"
 HOOK_PYTHON_POINTER = ".chaos-engine-state/hook-python"
 HOOK_PYTHON_FLOOR = (3, 14)
@@ -367,12 +406,8 @@ def _fast_budget_note(data: str, cwd: pathlib.Path) -> str | None:
         return ""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_fast_read_budget", budget_path)
-    if spec is None or spec.loader is None:
-        return ""
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_fast_read_budget", budget_path)
         payload = json.loads(data)
     except (OSError, json.JSONDecodeError, UnicodeError, ImportError, SyntaxError):
         return ""
@@ -397,12 +432,8 @@ def _fast_handled(data: str | None, cwd: pathlib.Path) -> bool:
         return False
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("_ce_launch_fast_path", path)
-    if spec is None or spec.loader is None:
-        return False
-    mod = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("_ce_launch_fast_path", path)
     except (OSError, SyntaxError, ImportError):
         return False
     handled = getattr(mod, "handled", None)
@@ -498,11 +529,7 @@ def _windows_hook_exit(argv: list[str], payload: bytes | None) -> int:
     import importlib.util
 
     sibling = pathlib.Path(__file__).resolve().with_name("win_hook.py")
-    spec = importlib.util.spec_from_file_location("ce_win_hook", sibling)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Windows hook handoff is missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_win_hook", sibling)
     return int(module.run(argv, payload))
 
 
@@ -615,23 +642,20 @@ def run_guard(base: pathlib.Path, path: pathlib.Path, data: str | None) -> None:
             try:
                 import importlib.util as _ilu
 
-                spec = _ilu.spec_from_file_location("_ce_hook_daemon_launch", daemon_path)
-                if spec is not None and spec.loader is not None:
-                    dmod = _ilu.module_from_spec(spec)
-                    spec.loader.exec_module(dmod)
-                    res = dmod.dispatch_via_daemon(
-                        data,
-                        cwd=pathlib.Path.cwd(),
-                        host=os.environ.get("CHAOS_ENGINE_HOST", ""),
-                        event=os.environ.get("CHAOS_ENGINE_HOOK_EVENT", ""),
-                    )
-                    if res is not None:
-                        code, out, err = res
-                        if out:
-                            sys.stdout.write(out)
-                        if err:
-                            sys.stderr.write(err)
-                        raise SystemExit(code)
+                dmod = _ce_load_module("_ce_hook_daemon_launch", daemon_path)
+                res = dmod.dispatch_via_daemon(
+                    data,
+                    cwd=pathlib.Path.cwd(),
+                    host=os.environ.get("CHAOS_ENGINE_HOST", ""),
+                    event=os.environ.get("CHAOS_ENGINE_HOOK_EVENT", ""),
+                )
+                if res is not None:
+                    code, out, err = res
+                    if out:
+                        sys.stdout.write(out)
+                    if err:
+                        sys.stderr.write(err)
+                    raise SystemExit(code)
             except SystemExit:
                 raise
             except Exception:
@@ -691,13 +715,7 @@ def _overlay_module():
             seen.add(key)
             continue
         seen.add(key)
-        spec = importlib.util.spec_from_file_location(
-            "chaos_engine_worktree_overlay_launch", path
-        )
-        if spec is None or spec.loader is None:
-            continue
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_worktree_overlay_launch", path)
         return module
     return None
 
@@ -773,13 +791,9 @@ def _load_runtime_helper(module_name: str):
     for cand in candidates:
         try:
             if cand.is_file() and not cand.is_symlink():
-                spec = importlib.util.spec_from_file_location(f"_ce_launch_{module_name}", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    sys.modules[spec.name] = mod
-                    spec.loader.exec_module(mod)
-                    _RUNTIME_MOD_CACHE[module_name] = mod
-                    return mod
+                mod = _ce_load_module(f"_ce_launch_{module_name}", cand)
+                _RUNTIME_MOD_CACHE[module_name] = mod
+                return mod
         except Exception:
             continue
     _RUNTIME_MOD_CACHE[module_name] = None

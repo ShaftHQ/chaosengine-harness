@@ -773,16 +773,10 @@ def consumer_mode_module():
     path = Path(__file__).resolve().with_name("consumer_mode.py")
     if not path.is_file():
         return None
-    import importlib.util as _ilu
-
-    spec = _ilu.spec_from_file_location("ce_consumer_mode_hosts", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = _ilu.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_consumer_mode_hosts", path)
     finally:
         sys.dont_write_bytecode = previous
     return module

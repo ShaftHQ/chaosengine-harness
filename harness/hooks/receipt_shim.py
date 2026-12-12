@@ -22,6 +22,29 @@ import sys
 import time
 from pathlib import Path
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SINK = ".chaos-engine-state/research-receipt.md"
 SHIM_HOSTS = ("cursor", "opencode", "antigravity")
 # Copilot cloud has no project hook file; its setup-steps job runs `ensure` (#6218).
@@ -108,11 +131,7 @@ def _load_surfaces():
     """
     root = Path(__file__).resolve().parents[1]
     path = root / "runtime" / "hook_surfaces.py"
-    spec = importlib.util.spec_from_file_location("ce_receipt_shim_surfaces", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"unable to load ChaosEngine hook surfaces: {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_receipt_shim_surfaces", path)
     return module
 
 
