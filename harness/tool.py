@@ -1469,6 +1469,7 @@ SCRIPT_TOOLS = {
     "intake": "intake.py",
     "guide-video": "guide_video.py",
     "credits": "credits.py",
+    "stage-gates": "stage_gates.py",
 }
 
 

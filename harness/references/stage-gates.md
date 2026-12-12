@@ -12,4 +12,4 @@ Why: defects are cheapest at their own stage ([shift left](https://learn.microso
 
 SG001 shape, SG002 every stage gated, SG003 final gate, SG004 expensive stage has an input/static/unit/smoke gate before it, SG005 fix hint, SG006 cost_s (early gates at most 300 s), SG007 every risk covered, SG008 blocker covered by 2+ layers, SG009 blocker/major caught before the final stage, SG010 layer and covers valid, SG011 unique ids, SG013 runnable or manual check.
 
-`stage_gates.py validate F --coverage` prints the risk map (one-layer rows are holes). `run F` stops at the first failure with stage, gate and fix hint, pauses at manual gates until `--ack`, logs to `.chaos-engine-state/logs/`.
+`tool.py stage-gates validate F --coverage` (or `stage_gates.py`) prints the risk map (one-layer rows are holes). `audit [ROOT] [--strict]` checks per-skill `qa.yaml` trees for missing `mechanical` items or single-layer stages. `run F` stops at the first failure with stage, gate and fix hint, pauses at manual gates until `--ack`, logs to `.chaos-engine-state/logs/`.
