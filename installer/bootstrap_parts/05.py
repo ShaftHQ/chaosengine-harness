@@ -681,7 +681,10 @@ def _wire_post_install_side_effects(installer, project: Path) -> None:
 
 
 def _complete_dependency_steps(reporter: InstallReporter, remaining, *, with_maven_tools: bool) -> None:
-    if with_maven_tools and "Install Maven Tools" in getattr(reporter, "_in_flight", ()):
+    if with_maven_tools and (
+        "Install Maven Tools" in getattr(reporter, "_in_flight", ())
+        or "Install Maven Tools" not in getattr(reporter, "completed_operations", ())
+    ):
         reporter.complete("Install Maven Tools", remaining=remaining("Install Maven Tools"))
     if "Provision dependencies" in getattr(reporter, "_in_flight", ()) or (
         reporter.current_operation == "Provision dependencies"

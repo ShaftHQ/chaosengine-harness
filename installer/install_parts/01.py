@@ -654,8 +654,11 @@ def _exit_on_signal(signum, _frame) -> None:
 
 
 def install_snapshot_trap() -> None:
-    """Register the exit trap and turn SIGTERM/SIGHUP into a clean SystemExit."""
+    """Register the exit trap and ensure SIGTERM/SIGHUP always clean live snapshots."""
     atexit.register(_cleanup_live_snapshots)
+    register_cleanup = globals().get("register_live_signal_cleanup")
+    if callable(register_cleanup):
+        register_cleanup(_cleanup_live_snapshots)
     for name in ("SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
         if number is not None and signal.getsignal(number) in (signal.SIG_DFL, None):

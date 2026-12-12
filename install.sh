@@ -1436,6 +1436,12 @@ if isinstance(cause, str) and cause.strip():
   fi
   if [ -n "$cause" ]; then
     echo "ChaosEngine bootstrap failed with exit ${status}: ${cause}" >&2
+  elif [ "$status" -eq 143 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (terminated by SIGTERM; install aborted externally or by a watchdog)" >&2
+  elif [ "$status" -eq 137 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (killed by SIGKILL; check OOM or session timeout)" >&2
+  elif [ "$status" -eq 130 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (interrupted by SIGINT)" >&2
   else
     echo "ChaosEngine bootstrap failed with exit ${status}" >&2
   fi

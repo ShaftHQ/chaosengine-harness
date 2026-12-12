@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -966,40 +967,53 @@ def _selected_hosts(hosts: list[str] | tuple[str, ...] | None) -> tuple[str, ...
 
 
 def _stop_user_hook_daemon(state_root: Path) -> None:
-    """Stop running user-scope hook_daemon workers before user-layer upgrade or uninstall (#720)."""
+    """Stop verified user-scope hook_daemon workers and reap stale PID/metadata files (#720, #818)."""
     if not state_root.is_dir():
         return
-    pids: list[int] = []
+    records: list[tuple[int | None, str, Path]] = []
     legacy_pid = state_root / "hook-daemon.pid"
     if legacy_pid.is_file():
+        pid_val: int | None = None
         try:
-            pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
+            pid_val = int(legacy_pid.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
             pass
+        records.append((pid_val, "", legacy_pid))
     for ep in sorted(state_root.glob("hook-daemon*.json")):
+        pid_val = None
+        token = ""
         try:
             doc = json.loads(ep.read_text(encoding="utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
-                pids.append(doc["pid"])
+            if isinstance(doc, dict) and isinstance(doc.get("pid"), int) and not isinstance(doc.get("pid"), bool):
+                pid_val = doc["pid"]
+                raw_tok = doc.get("startToken") or doc.get("start_token") or ""
+                token = str(raw_tok).strip() if isinstance(raw_tok, str) else ""
         except (OSError, ValueError, json.JSONDecodeError):
             pass
-    if not pids:
+        records.append((pid_val, token, ep))
+    if not records:
         return
     try:
         from runtime import proc_utils
-        terminate = proc_utils.terminate_process
     except Exception:
-        terminate = None
-    for pid in dict.fromkeys(p for p in pids if isinstance(p, int) and p > 0):
-        if terminate is not None:
-            terminate(pid, tree=True, timeout=1.5)
-        elif os.name != "nt":
-            import signal
-
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except OSError:
-                pass
+        proc_utils = None
+    for pid, start_token, pid_file in records:
+        if pid is None or pid <= 0:
+            with contextlib.suppress(OSError):
+                pid_file.unlink()
+            continue
+        if proc_utils is not None:
+            if not proc_utils.process_matches_daemon(pid, expected_start_token=start_token):
+                with contextlib.suppress(OSError):
+                    pid_file.unlink()
+                continue
+            proc_utils.terminate_process(pid, tree=True, timeout=1.5)
+            if not proc_utils.pid_alive(pid):
+                with contextlib.suppress(OSError):
+                    pid_file.unlink()
+        else:
+            # Fail closed without proc_utils: never signal an unverified PID, and avoid self/ppid.
+            continue
 
 
 def _selected_hook_hosts(

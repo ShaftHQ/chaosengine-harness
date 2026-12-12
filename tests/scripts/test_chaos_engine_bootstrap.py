@@ -1849,5 +1849,111 @@ def test_generator_rejects_a_hand_edit_448(tmp_path: Path, monkeypatch) -> None:
     assert builder.main(["--check"]) == 1 and target.read_bytes() == written + b"# edited\n"
 
 
+def test_stop_hook_daemon_skips_protected_and_reused_pids_818(tmp_path: Path) -> None:
+    import signal
+    from runtime import proc_utils, user_layer
+
+    # Synthetic /proc verification for ancestor, reused-PID cmdline mismatch, and startToken mismatch.
+    proc_root = tmp_path / "proc"
+    fake_pid = 999991
+    (proc_root / str(fake_pid)).mkdir(parents=True)
+    (proc_root / str(fake_pid) / "cmdline").write_bytes(b"python3\x00-m\x00some_other_service\x00")
+    assert proc_utils.is_protected_pid(os.getpid()) is True
+    assert proc_utils.is_protected_pid(os.getppid()) is True
+    assert not proc_utils.process_matches_daemon(fake_pid, proc_root=proc_root)
+
+    good_pid = 999992
+    (proc_root / str(good_pid)).mkdir(parents=True)
+    (proc_root / str(good_pid) / "cmdline").write_bytes(b"python3\x00-m\x00runtime.hook_daemon\x00")
+    with mock.patch.object(proc_utils, "pid_start_token", return_value="tok-actual"):
+        assert proc_utils.process_matches_daemon(good_pid, expected_start_token="tok-actual", proc_root=proc_root)
+        assert not proc_utils.process_matches_daemon(good_pid, expected_start_token="tok-stale", proc_root=proc_root)
+
+    # _stop_user_hook_daemon must unlink stale/protected PID files without signaling protected/unrelated PIDs.
+    user_state = tmp_path / "user-state"
+    user_state.mkdir()
+    (user_state / "hook-daemon.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (user_state / "hook-daemon-1.json").write_text(
+        json.dumps({"pid": 99999999, "startToken": "dead"}), encoding="utf-8"
+    )
+    with mock.patch.object(proc_utils, "terminate_process") as term_mock:
+        user_layer._stop_user_hook_daemon(user_state)
+    term_mock.assert_not_called()
+    assert not (user_state / "hook-daemon.pid").exists()
+    assert not (user_state / "hook-daemon-1.json").exists()
+
+    # Installer _stop_hook_daemon must also reap stale/self PID files safely without killing caller.
+    install_path = ROOT / "installer" / "install.py"
+    spec = importlib.util.spec_from_file_location("ce_install_818_stop", install_path)
+    install_mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = install_mod
+    spec.loader.exec_module(install_mod)
+    project = tmp_path / "proj"
+    proj_state = project / ".chaos-engine-state"
+    proj_state.mkdir(parents=True)
+    (proj_state / "hook-daemon.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (proj_state / "hook-daemon-99.json").write_text(json.dumps({"pid": 99999998}), encoding="utf-8")
+    with mock.patch.object(os, "kill", wraps=os.kill) as kill_spy:
+        install_mod._stop_hook_daemon(project, include_user=False)
+    for call_args in kill_spy.call_args_list:
+        assert call_args.args[0] not in {os.getpid(), os.getppid()} or call_args.args[1] != signal.SIGTERM
+    assert not (proj_state / "hook-daemon.pid").exists()
+    assert not (proj_state / "hook-daemon-99.json").exists()
+
+
+def test_sigterm_live_reporter_writes_trace_and_cleans_snapshots_818(tmp_path: Path) -> None:
+    if os.name == "nt":
+        return
+    import signal
+
+    project = tmp_path / "proj"
+    project.mkdir()
+    snap_dir = tmp_path / "snap-tmp"
+    snap_dir.mkdir()
+    child_code = f"""
+import importlib.util, os, signal, sys
+from pathlib import Path
+
+root = Path({str(ROOT)!r})
+for name, path in (
+    ("boot818", root / "installer" / "bootstrap.py"),
+    ("inst818", root / "installer" / "install.py"),
+):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+boot = sys.modules["boot818"]
+inst = sys.modules["inst818"]
+rep = boot.InstallReporter(stream=open(os.devnull, "w"))
+rep.announce(Path({str(project)!r}), "ShaftHQ/chaosengine-harness", "main")
+rep.start("Download source", remaining=("Install core",), detail="downloading tarball")
+boot._arm_live_reporter(rep)
+inst._LIVE_SNAPSHOTS.add(Path({str(snap_dir)!r}))
+boot.register_live_signal_cleanup(inst._cleanup_live_snapshots)
+inst.install_snapshot_trap()
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+    res = subprocess.run([sys.executable, "-c", child_code], capture_output=True, text=True, check=False)
+    assert res.returncode == -signal.SIGTERM
+    assert not snap_dir.exists()
+    trace_file = project / ".chaos-engine-state" / "install-trace.json"
+    assert trace_file.is_file()
+    payload = json.loads(trace_file.read_text(encoding="utf-8"))
+    result = payload["result"]
+    assert result["status"] == "interrupted"
+    assert result["signal"] == "SIGTERM"
+    assert result["exitCode"] == 143
+    assert result["activePhase"] == "Download source"
+    assert result["activeSubstep"] == "downloading tarball"
+    assert "SIGTERM" in result["cause"]
+    assert "Download source" in result["cause"]
+
+    # Verify install.sh distinguishes exit 143 when trace cause is absent.
+    sh_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert '"$status" -eq 143' in sh_text
+    assert "terminated by SIGTERM" in sh_text
+
+
 if __name__ == "__main__":
     unittest.main()

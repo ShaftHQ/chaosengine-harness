@@ -1142,6 +1142,13 @@ def ensure_maven_tools(
     tag = f"v{version}"
     existing = _await_maven_tools_cache(hosts, version, reporter)
     if existing is not None:
+        if reporter is not None and hasattr(reporter, "complete"):
+            completed = getattr(reporter, "completed_operations", ())
+            if not isinstance(completed, (list, tuple, set)) or "Install Maven Tools" not in completed:
+                rem = getattr(reporter, "remaining_operations", ())
+                kept_rem = tuple(op for op in rem if op != "Install Maven Tools") if isinstance(rem, tuple) else ()
+                with contextlib.suppress(Exception):
+                    reporter.complete("Install Maven Tools", remaining=kept_rem)
         return existing
     java = _maven_tools_build_java(
         hosts, specification, opener=opener, reporter=reporter, confirmer=confirmer,
