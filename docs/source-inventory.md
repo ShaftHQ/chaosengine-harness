@@ -91,7 +91,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | csv | stdlib | 51,60 | required | all | python | runtime | fails closed |
 | ctypes | stdlib | 124,143,172,236,241,242,274,313,328,329 | required | all | python | runtime | fails closed |
 | dataclasses | stdlib | 55,102,179,180,209,215,221 | required | all | python | runtime | fails closed |
-| datetime | stdlib | 4,45,82,87,98,137,143,147,151,158,164,172,186,187,191,192,218,224,244,253,259,290,311,320,328,329,335 | required | all | python | runtime | fails closed |
+| datetime | stdlib | 4,45,70,82,87,98,137,143,147,151,158,164,172,186,187,191,192,218,224,244,253,259,290,311,320,328,329,335 | required | all | python | runtime | fails closed |
 | difflib | stdlib | 17,20,33,44,109,296 | required | all | python | runtime | fails closed |
 | email | stdlib | 328,329 | required | all | python | runtime | fails closed |
 | errno | stdlib | 64,69,71,72,78,79,82,92,118,143,172,241,339 | required | all | python | runtime | fails closed |
