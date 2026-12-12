@@ -921,6 +921,14 @@ class ProjectRootReceiptTest(unittest.TestCase):
             nested.mkdir(parents=True)
             (nested / "SKILL.md").write_text("skill\n", encoding="utf-8")
             self.assertEqual((bare / "harness").resolve(), GATE.project_root(bare / "harness" / "runtime" / "x.py"), )
+            git_wt = Path(temporary) / "git-wt"
+            git_wt.mkdir(parents=True)
+            (git_wt / ".git").write_text("gitdir: /tmp/main/.git/worktrees/git-wt\n", encoding="utf-8")
+            (git_wt / "harness" / ".chaos-engine-state").mkdir(parents=True)
+            wt_skill = git_wt / "harness" / "skills" / "chaos-engine"
+            wt_skill.mkdir(parents=True)
+            (wt_skill / "SKILL.md").write_text("skill\n", encoding="utf-8")
+            self.assertEqual(git_wt.resolve(), GATE.project_root(git_wt / "harness" / "hooks" / "x.py"))
 
     def _ur(self,d):
      o=Path(d)/'user'
