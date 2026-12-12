@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Use when auditing a repository we own or designing executable security tests; an independent second pass confirms findings."
+description: "Use to audit owned repos or design security tests with proof."
 license: MIT
 ---
 

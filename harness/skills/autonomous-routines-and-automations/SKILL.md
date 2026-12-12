@@ -1,6 +1,6 @@
 ---
 name: autonomous-routines-and-automations
-description: "Use to design or audit scheduled/event routines via the five-part contract and crawl-walk-run."
+description: "Use to design or audit scheduled/event routines via 5-part spec."
 license: MIT
 permissions:
   - read

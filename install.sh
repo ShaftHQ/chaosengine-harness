@@ -282,6 +282,26 @@ interactive=
 verbose=
 yes_flag=
 forwarded_flags=
+_ce_quote_arg() {
+  case "$1" in
+    ""|*[!A-Za-z0-9_./:=,@+-]*)
+      printf "'%s'" "$(printf '%s' "$1" | sed 's/'\''/'\''\\'\'''\''/g')"
+      ;;
+    *)
+      printf '%s' "$1"
+      ;;
+  esac
+}
+_ce_append_flag() {
+  for _ce_item in "$@"; do
+    _ce_q=$(_ce_quote_arg "$_ce_item")
+    if [ -n "$forwarded_flags" ]; then
+      forwarded_flags="$forwarded_flags $_ce_q"
+    else
+      forwarded_flags="$_ce_q"
+    fi
+  done
+}
 pending_hosts=
 pending=
 from_bundle=
@@ -290,7 +310,7 @@ pending_from_bundle=
 pending_ca_bundle=
 for argument in "$@"; do
   if [ -n "$pending_hosts" ]; then
-    forwarded_flags="$forwarded_flags --hosts $argument"
+    _ce_append_flag --hosts "$argument"
     pending_hosts=
     continue
   fi
@@ -301,12 +321,12 @@ for argument in "$@"; do
   fi
   if [ -n "$pending_ca_bundle" ]; then
     ca_bundle_arg=$argument
-    forwarded_flags="$forwarded_flags --ca-bundle $argument"
+    _ce_append_flag --ca-bundle "$argument"
     pending_ca_bundle=
     continue
   fi
   if [ -n "$pending" ]; then
-    forwarded_flags="$forwarded_flags $pending $argument"
+    _ce_append_flag "$pending" "$argument"
     pending=
     continue
   fi
@@ -330,29 +350,29 @@ for argument in "$@"; do
       ;;
     --ca-bundle=*)
       ca_bundle_arg=${argument#--ca-bundle=}
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
     --version|--shaft-skills-version|--color|--config|--mode|--scope|--instructions-placement|--user-hosts)
       pending=$argument
       ;;
     --hosts=*|--version=*|--shaft-skills-version=*|--color=*|--config=*|--mode=*|--scope=*|--instructions-placement=*|--user-hosts=*)
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
     -n|--dry-run|--yes|--no-input|-q|--quiet|--json|--no-color|--ascii|--no-hyperlinks|--copy-prompt|--no-modify-path|--keep-edits|--offline|--force|--no-auto-addons|--skip-pack-post-install|--verbose|--interactive|--include-local|--allow-dirty|--force-replace-source-tree|--no-user-hooks|--no-optimize|--migrate-to-user)
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
     --without-memory|--without-mempalace|--without-graphify|--without-ponytail|--without-caveman)
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
     --with-maven-tools|--maven-tools-mode=docker)
       ;;
     # Optional add-ons (--with-<name> / --without-<name>): none is installed by
     # default; bootstrap.py validates names against the shipped manifests.
     --with-?*|--without-?*)
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
     verify|uninstall|restore-edits|rollback|repair|doctor)
-      forwarded_flags="$forwarded_flags $argument"
+      _ce_append_flag "$argument"
       ;;
   esac
 done
@@ -463,21 +483,29 @@ ce_tmp_root=$(resolve_ce_tmpdir)
 export TMPDIR="$ce_tmp_root"
 
 chaos_engine_python_accepts() {
-  # CEPY is a real 3.14+ interpreter. A test double exits 0 on -c and writes
-  # nothing. UTF-16 / non-CEPY python3 (Darwin store alias) is not selected.
+  # CEPY is a real 3.14+ interpreter. Reject zero-byte Python shims (e.g.
+  # Windows Store app execution aliases) and UTF-16 / non-CEPY output.
+  _ce_cmd_path=$(command -v "$1" 2>/dev/null || true)
+  if [ -n "$_ce_cmd_path" ] && [ -f "$_ce_cmd_path" ] && [ ! -s "$_ce_cmd_path" ]; then
+    return 1
+  fi
   _ce_nonce_file=${ce_tmp_root:-${TMPDIR:-/tmp}}/ce-py-nonce.$$
   status=0
   "$@" -c 'import sys; print("CEPY" if not (sys.version_info < (3, 14)) else "OLD")' >"$_ce_nonce_file" 2>/dev/null || status=$?
   if [ "$status" -ne 0 ]; then
+    rm -f "$_ce_nonce_file"
     return 1
   fi
   if [ ! -s "$_ce_nonce_file" ]; then
-    return 0
+    rm -f "$_ce_nonce_file"
+    return 1
   fi
   if od -An -tx1 "$_ce_nonce_file" | grep -q ' 00'; then
+    rm -f "$_ce_nonce_file"
     return 1
   fi
   nonce=$(cat "$_ce_nonce_file")
+  rm -f "$_ce_nonce_file"
   [ "$nonce" = "CEPY" ]
 }
 
@@ -862,7 +890,7 @@ on_interrupt() {
   ce_interrupted=1
   restore_project_bytes || true
   restore_rollback_bytes || true
-  rm -rf "${work:-}" "${ce_project_snap:-}"
+  rm -rf "${work:-}" "${ce_project_snap:-}" "${ce_tmp_root:-${TMPDIR:-/tmp}}/ce-py-nonce.$$"
   ce_project_snap=
   ce_snapshot_ready=
   ce_rollback_snap=
@@ -876,7 +904,7 @@ cleanup_install() {
     restore_project_bytes || true
     restore_rollback_bytes || true
   fi
-  rm -rf "${work:-}" "${ce_project_snap:-}"
+  rm -rf "${work:-}" "${ce_project_snap:-}" "${ce_tmp_root:-${TMPDIR:-/tmp}}/ce-py-nonce.$$"
   ce_project_snap=
   ce_snapshot_ready=
   ce_rollback_snap=
@@ -1386,14 +1414,13 @@ case "${CHAOS_ENGINE_MIGRATE_TO_USER:-}" in
   1|true|TRUE|yes|YES)
     case " $forwarded_flags " in
       *" --migrate-to-user "*) ;;
-      *) forwarded_flags="$forwarded_flags --migrate-to-user" ;;
+      *) _ce_append_flag --migrate-to-user ;;
     esac
     ;;
 esac
-# shellcheck disable=SC2086
-for forwarded_flag in $forwarded_flags; do
-  set -- "$@" "$forwarded_flag"
-done
+if [ -n "$forwarded_flags" ]; then
+  eval "set -- \"\$@\" $forwarded_flags"
+fi
 set +e
 "$@"
 status=$?

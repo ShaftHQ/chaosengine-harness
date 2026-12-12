@@ -1,6 +1,6 @@
 ---
 name: mcp-cli
-description: Use tool.py mcp to call one MCP server. A lease is opt-in only.
+description: "Use tool.py mcp to call one MCP server; leases are opt-in only."
 ---
 
 # mcp-cli

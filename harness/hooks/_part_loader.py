@@ -12,7 +12,21 @@ from types import ModuleType
 
 _MISSING = object()
 _TRACE_FLAGS = frozenset({"0", "1", "true", "false", "yes", "no", "on", "off"})
-_MTIME_CACHE: dict[str, tuple[Path, int, int, ModuleType]] = {}
+_MTIME_CACHE: dict[str, tuple[Path, tuple[tuple[str, int, int, int, int], ...], ModuleType]] = {}
+
+
+def _stat_sig(resolved: Path) -> tuple[tuple[str, int, int, int, int], ...]:
+    st = resolved.stat()
+    entries: list[tuple[str, int, int, int, int]] = [(resolved.name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)]
+    parts_dir = resolved.with_name(f"{resolved.stem}_parts")
+    if parts_dir.is_dir():
+        for part in sorted(parts_dir.glob("*.py")):
+            try:
+                pst = part.stat()
+                entries.append((part.name, pst.st_mtime_ns, pst.st_size, pst.st_ino, pst.st_ctime_ns))
+            except OSError:
+                continue
+    return tuple(entries)
 
 
 def _redact_trace(text: str) -> str:
@@ -45,33 +59,24 @@ def load_module(
     module_name: str,
     path: Path | str,
     *,
-    cache: bool = False,
-    check_mtime: bool = False,
+    cache: bool = True,
+    check_mtime: bool = True,
     cache_key: str | None = None,
 ) -> ModuleType:
-    """Load ``path`` into ``module_name`` with sys.modules registration and rollback."""
+    """Load ``path`` into ``module_name`` with sys.modules registration, mtime cache, and rollback."""
     resolved = Path(path).resolve()
     key = cache_key or module_name
-    mtime_ns = -1
-    file_size = -1
+    sig: tuple[tuple[str, int, int, int, int], ...] = ()
     if cache:
         if check_mtime:
             try:
-                st = resolved.stat()
-                mtime_ns = st.st_mtime_ns
-                file_size = st.st_size
+                sig = _stat_sig(resolved)
             except OSError as exc:
                 trace_load_error(module_name, resolved, exc)
                 raise
             hit = _MTIME_CACHE.get(key)
-            if (
-                hit is not None
-                and hit[0] == resolved
-                and hit[1] == mtime_ns
-                and hit[2] == file_size
-                and sys.modules.get(module_name) is hit[3]
-            ):
-                return hit[3]
+            if hit is not None and hit[0] == resolved and hit[1] == sig and sys.modules.get(module_name) is hit[2]:
+                return hit[2]
         else:
             cached = sys.modules.get(module_name)
             cached_file = getattr(cached, "__file__", None) if cached is not None else None
@@ -104,8 +109,8 @@ def load_module(
         raise
     finally:
         sys.dont_write_bytecode = prev_dont_write
-    if cache and check_mtime:
-        _MTIME_CACHE[key] = (resolved, mtime_ns, file_size, module)
+    if cache and check_mtime and sig:
+        _MTIME_CACHE[key] = (resolved, sig, module)
     return module
 
 
@@ -114,7 +119,7 @@ def load_optional(
     path: Path | str,
     *,
     cache: bool = True,
-    check_mtime: bool = False,
+    check_mtime: bool = True,
     cache_key: str | None = None,
 ) -> ModuleType | None:
     """Return loaded module or ``None`` if missing/failing (traced when CE_HOOK_TRACE is set)."""
@@ -129,7 +134,7 @@ def load_optional(
 
 def load_cached(module_name: str, path: Path | str) -> ModuleType:
     """Return the module for ``path``, compiling it once per process."""
-    return load_module(module_name, path, cache=True)
+    return load_module(module_name, path, cache=True, check_mtime=False)
 
 
 class _PartLoader(importlib.machinery.SourceFileLoader):

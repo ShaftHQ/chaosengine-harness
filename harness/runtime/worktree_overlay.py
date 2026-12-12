@@ -84,10 +84,10 @@ HOOK_HOSTS = (
     "cursor",
     "antigravity",
 )
-INSTRUCTION_ONLY_HOSTS = ("grok-bot", "openbot")
+INSTRUCTION_ONLY_HOSTS = tuple(h for h in getattr(_ce_load_module("ce_install_options_canonical", Path(__file__).resolve().with_name("install_options.py"), cache=True), "INSTRUCTION_ONLY_HOST_IDS", ("grok-bot", "openbot")) if h != "independent-bot") if Path(__file__).resolve().with_name("install_options.py").is_file() else ("grok-bot", "openbot")
 # Bots that auto-load nothing start from the bot entry; independent bots use the grok-bot path.
 BOT_ENTRY = "chaos-engine/references/bot-entry.md"
-BOT_HOSTS = ("grok-bot",)
+BOT_HOSTS = ("grok-bot", "openbot")
 HOSTS = (*HOOK_HOSTS, *INSTRUCTION_ONLY_HOSTS)
 HOST_FILES = {
     "claude": (".claude/settings.json", ".claude/skills/chaos-engine/SKILL.md", "CLAUDE.md"),

@@ -254,6 +254,7 @@
       "entry_point_args": [],
       "hooks": [
         "SessionStart",
+        "UserPromptSubmit",
         "PreToolUse",
         "PostToolUse",
         "Stop"
@@ -285,6 +286,7 @@
       "entry_point_args": [],
       "hooks": [
         "SessionStart",
+        "UserPromptSubmit",
         "PreToolUse",
         "PostToolUse",
         "Stop"
@@ -316,6 +318,7 @@
       "entry_point_args": [],
       "hooks": [
         "SessionStart",
+        "UserPromptSubmit",
         "PreToolUse",
         "PostToolUse",
         "Stop"
@@ -345,10 +348,11 @@
     {
       "id": "opencode",
       "name": "OpenCode",
-      "entry_point": "hooks/launch.js",
+      "entry_point": "hooks/launch.py",
       "entry_point_args": [],
       "hooks": [
         "SessionStart",
+        "UserPromptSubmit",
         "PreToolUse",
         "PostToolUse",
         "Stop"

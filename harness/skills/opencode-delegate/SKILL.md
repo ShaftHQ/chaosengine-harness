@@ -1,6 +1,6 @@
 ---
 name: opencode-delegate
-description: "Use when delegating one free local OpenCode writer pass instead of editing."
+description: "Use to delegate one free local OpenCode writer pass to edit."
 ---
 
 # OpenCode delegate

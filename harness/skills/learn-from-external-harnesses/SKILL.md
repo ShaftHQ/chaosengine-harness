@@ -1,6 +1,6 @@
 ---
 name: learn-from-external-harnesses
-description: "Use to scan, analyze, or learn from external repos, skill sets, or agent harnesses."
+description: "Use when scanning or learning from external repos or harnesses."
 ---
 # Learn from external harnesses
 

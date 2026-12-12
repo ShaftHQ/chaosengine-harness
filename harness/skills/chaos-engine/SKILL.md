@@ -1,8 +1,6 @@
 ---
 name: chaos-engine
-description: >-
-  Use at task start on every host: canonical ChaosEngine router for main
-  threads and delegates.
+description: "Use at task start: canonical ChaosEngine router for all hosts."
 license: MIT
 ---
 
@@ -10,38 +8,29 @@ license: MIT
 
 ## Iron laws
 
-[identity](../../identity.md). [ethics](../../companions/ethics-card.md). [style](../../companions/style-card.md). Irreversible: owner.
-
-Hosts: Claude Code, Codex, Grok CLI / Grok Build, GitHub Copilot CLI, OpenCode, Antigravity, Cursor, Gemini CLI.
+[identity](../../identity.md) · [ethics](../../companions/ethics-card.md) · [style](../../companions/style-card.md). Irreversible: owner.
 
 ## Triage
 
 |Tier|Frame|
 |-|-|
-|Trivial|1-line; No plan document.|
+|Trivial|1-line; no plan doc.|
 |Scoped|Short plan, 2 options.|
-|Big/Vague/Contract|Architect Rephrase→Respec→Replan→Confirm; `ce-plan/v1`.|
+|Big/Vague/Contract|Architect Rephrase->Respec->Replan->Confirm; `ce-plan/v1`.|
 
-Issue-first: read `gh issue view <N>`, verify steps vs live code.
-
-Sticky task tracker is enabled by default (`plan.pane_mode`: auto/split-only/window/off). 2+ steps: `tool.py plan new`, pin `.chaos-engine-state/active-checklist.md`.
-
-Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)). MemPalace: `tool.py retrieve --store mempalace`. Graphify: `tool.py brain explain`.
+Issue-first: `gh issue view <N>`, verify vs live code. 2+ steps: `tool.py plan new` (`plan.pane_mode`: auto/split-only/window/off), pin `.chaos-engine-state/active-checklist.md`. Run `tool.py retrieve` before broad search; record `retrieve: used|skipped(<reason>)` ([retrieve-first](../../references/retrieve-first.md)). MemPalace: `tool.py retrieve --store mempalace`. Graphify: `tool.py brain explain`.
 
 ## Implement
 
-All 5 pillars active: caveman=ultra, ponytail=ultra, radio silence, mempalace, graphify, memory (off: `stop caveman`, `stop ponytail`, `normal mode`, `verbose mode`, `stop radio silence`).
-Architect sets design boundary; Ponytail minimizes inside it; Caveman fragments stay between bots. Briefs, respec/replan, owner questions stay full prose. Authority: ethics/safety, fact-grounded push-back, owner on reversible trade-offs.
-
-Lean parity: refactor/delete superseded code first, consolidate tests, keep 8-host/cross-OS parity & budgets.
+Defaults active: Caveman=ultra, ponytail=ultra, radio silence, Memory, MemPalace, Graphify (off: `stop caveman|ponytail|radio silence`, `normal|verbose mode`). Architect sets boundary; Ponytail minimizes inside it; briefs/owner questions stay full prose. Lean parity: delete superseded code, consolidate tests, preserve host/OS parity & budgets.
 
 ### Delegation ladder
 
-Default `single` (`--direct`|`--orchestrated`). Opt-in `orchestrated` ([cycle](../../references/delivery-cycle.md)): free-first at highest available reasoning effort (`free=unreachable-declined`|`free=too-complex`->cheapest paid, lowest viable tier); epic skips free (`epic-skips-free`, `epic-no-second-free`); fixer `high` (`follows-adv-or-ci-report`); reviewer `high`, not xhigh (quota miss stays at `high`).
+Default `single` (`--direct`|`--orchestrated`). Opt-in `orchestrated` ([cycle](../../references/delivery-cycle.md)): free-first at highest effort (`free=unreachable-declined|too-complex`->cheapest paid); epic skips free (`epic-skips-free`, `epic-no-second-free`); fixer `high` (`follows-adv-or-ci-report`); reviewer `high`, not xhigh.
 
 ## Check and deliver
 
-Flow: Plan -> Goal -> branch `origin/<base>` (or worktree) -> commit/push -> Draft PR (`Closes #N`) -> fresh adversarial review -> Ready (`unpushed`: local review). Run `tool.py pre-done`/checks/shards pre-push; red CI: inspect every red job. PDCA cap is 3, not a quota. Do review 1 with the self-accept push. Reversible: one fresh-context adversarial review; hard-to-reverse: 2 sequential (Do not start both reviewers in one step). A second failed review ends the chain. The gate refuses another. Review with no product-file change is not a stall while delegate-log progress counts. A pending check is not success; stop at `blocking: unverifiable`. Learning Session after every final delivery. Do not read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate command or `--explain`. Two-Strike: 2 failed hotfixes lock edits until Architect RCA + `tool.py architect replan`.
+Flow: Plan->Goal->branch `origin/<base>` (or worktree)->commit/push->Draft PR (`Closes #N`)->fresh adversarial review->Ready (`unpushed`: local review). Run `tool.py pre-done`/checks/shards pre-push; inspect every red CI job. PDCA cap is 3. Review 1 with self-accept push; reversible: 1 review, hard-to-reverse: 2 sequential (never parallel); 2nd failed review ends chain. Pending check != success (`blocking: unverifiable`). Learning Session after final delivery. Never read `.chaos-engine/hooks/*.py` or `runtime/*.py` to satisfy a gate; run the gate or `--explain`. Two-Strike: 2 failed hotfixes lock edits until Architect RCA + `tool.py architect replan`.
 
 ## Route
 

@@ -307,19 +307,6 @@ def capture_message(project: Path, session_id: str, agent: str, event: dict) -> 
     if not chunks:
         return
     combined = "\n".join(chunks)
-    # BUG-07: persist full untruncated retrospectives to retro_ledger before generic 400-char thinking capture.
-    try:
-        import importlib.util as _ilu
-
-        rp = Path(__file__).resolve().parents[1] / "runtime" / "retro_parser.py"
-        rl = Path(__file__).resolve().parents[1] / "runtime" / "retro_ledger.py"
-        if rp.is_file() and rl.is_file():
-            mod_p = _ce_load_module("ce_retro_parser_ss", rp)
-            if mod_p.parse_retrospective(combined).get("valid_sections"):
-                mod_l = _ce_load_module("ce_retro_ledger_ss", rl)
-                mod_l.ingest_retrospective(project, combined, session_id=session_id)
-    except Exception:
-        pass
     append_note(project, session_id, agent=agent, kind="thinking", text=combined)
     for line in combined.splitlines():
         match = _KIND_LINE.match(line.strip())
@@ -668,8 +655,24 @@ def run_learning_session(project: Path, session_id: str, text: str, run=None) ->
     target.mkdir(parents=True, exist_ok=True)
     draft = target / "learning-draft.md"
     cleaned = str(text or "").strip()
-    if cleaned and cleaned.casefold() != "lesson" and not draft.is_file():
-        draft.write_text(f"- awaiting approval: {cleaned}\n", encoding="utf-8")
+    if cleaned and cleaned.casefold() != "lesson":
+        if not draft.is_file():
+            draft.write_text(f"- awaiting approval: {cleaned}\n", encoding="utf-8")
+        try:
+            rl = Path(__file__).resolve().parents[1] / "runtime" / "retro_ledger.py"
+            if rl.is_file():
+                mod_l = _ce_load_module("ce_retro_ledger_ss", rl)
+                mod_l.enqueue_pending_approval(
+                    project,
+                    cleaned,
+                    origin="learning_session",
+                    kind="explicit-awaiting-approval",
+                    portability="upstream-harness",
+                    rationale=f"learning-session:{session_id}",
+                    proof_anchor=str(session_id or ""),
+                )
+        except Exception:
+            pass
     elif not draft.is_file():
         # Preserve file existence with actionable pending pointer rather than empty placeholder.
         draft.write_text("- nothing actionable\n", encoding="utf-8")
