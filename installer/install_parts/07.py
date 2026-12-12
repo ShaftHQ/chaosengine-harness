@@ -1595,7 +1595,7 @@ def _install_user_scope(args) -> dict[str, object]:
     before = {path.name for path in project.iterdir()}
     raw_uhooks = getattr(args, "user_hooks", None)
     env_uhooks = os.environ.get("CHAOS_ENGINE_USER_HOOKS", "").strip()
-    user_hooks_arg = raw_uhooks if raw_uhooks else ([env_uhooks] if env_uhooks else None)
+    user_hooks_arg = raw_uhooks if raw_uhooks else ([env_uhooks] if env_uhooks else user_layer._UNSET)
     try:
         result = user_layer.install_user_layer(
             home=user_layer.user_home(),

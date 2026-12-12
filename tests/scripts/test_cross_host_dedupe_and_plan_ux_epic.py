@@ -196,7 +196,7 @@ def test_suite3_official_eight_host_schema_conformance(tmp_path: Path, monkeypat
     cursor_user = json.loads((home / ".cursor" / "hooks.json").read_text(encoding="utf-8"))
     assert cursor_user["version"] == 1
     assert "sessionEnd" in cursor_user["hooks"]
-    assert cursor_user["hooks"]["preToolUse"][0].get("failClosed") is True
+    assert cursor_user["hooks"]["preToolUse"][0].get("failClosed") is False
 
     cursor_project = hook_surfaces.cursor_hooks_document()
     assert cursor_project["version"] == 1

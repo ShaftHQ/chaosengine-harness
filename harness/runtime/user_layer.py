@@ -888,10 +888,19 @@ def probe_user_hooks(
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPYCACHEPREFIX": str(tmp / "pyc"),
         }
+        for win_key in ("SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "PATHEXT"):
+            val = os.environ.get(win_key, "")
+            if val:
+                base_env[win_key] = val
+        doctor_cmd = (
+            subprocess.list2cmdline([py, str(probe_tool), "doctor"])
+            if os.name == "nt"
+            else " ".join(shlex.quote(part) for part in (py, str(probe_tool), "doctor"))
+        )
         cases = (
             ("a_echo_with_id", {"hook_event_name": "PreToolUse", "session_id": "ce-probe-sess", "tool_name": "Shell", "tool_input": {"command": "echo ce-probe"}, "cwd": str(p_ws)}, False),
             ("b_echo_no_id", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "echo ce-probe"}, "cwd": str(p_ws)}, False),
-            ("c_doctor_no_id", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": f"{py} {probe_tool} doctor"}, "cwd": str(p_ws)}, False),
+            ("c_doctor_no_id", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": doctor_cmd}, "cwd": str(p_ws)}, False),
             ("d_delete_guard", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "rm -rf /"}, "cwd": str(p_ws)}, True),
         )
         for host in hosts:
@@ -1238,7 +1247,22 @@ def uninstall_user_layer(home: Path | None = None) -> dict[str, object]:
     if payload.is_dir():
         shutil.rmtree(payload)
     receipt_path.unlink()
-    return {"status": "uninstalled", "scope": "user"}
+    try:
+        from runtime import identity_audit as _id_audit
+
+        _id_audit.append_health_event(
+            state_root=state_dir(),
+            host="all",
+            event="UserUninstall",
+            tier="none",
+            source="cli.uninstall",
+            policy="uninstalled",
+            decision="allow",
+            code="CE_USER_UNINSTALLED",
+        )
+    except Exception:
+        pass
+    return {"status": "uninstalled", "scope": "user", "notice": "User-scope ChaosEngine hooks and payload removed (audited)."}
 
 
 def project_skill_wins(project: Path) -> Path:
@@ -1442,6 +1466,7 @@ def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) 
                 **summary,
                 "status": comp_status,
                 "identityState": id_state,
+                "taskImpact": "required" if id_state == "recovery-required" else "optional",
             }
     except Exception:
         pass
@@ -1463,6 +1488,7 @@ def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) 
             if drift_info:
                 components["origin-drift"] = {
                     "status": "advisory",
+                    "taskImpact": "optional",
                     "commit": drift_info["commit"],
                     "origin": drift_info["origin"],
                     **({"behind": drift_info["behind"]} if drift_info.get("behind") is not None else {}),

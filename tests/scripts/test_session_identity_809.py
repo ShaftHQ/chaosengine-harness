@@ -121,3 +121,19 @@ def test_host_adapter_manifest_has_identity_contract() -> None:
     assert by_id["cursor"]["identity"]["reliability"] == "unverified"
     assert by_id["grok"]["identity"]["reliability"] == "unverified"
     assert by_id["claude"]["identity"]["reliability"] == "verified"
+
+
+def test_env_conversation_socket_and_missing_cwd_resilience(tmp_path: Path, monkeypatch) -> None:
+    res_cur = session_identity.resolve_identity({}, host="cursor", env={"CURSOR_CONVERSATION_ID": "cur-env-809"}, state_root=tmp_path)
+    assert res_cur.tier == "T0"
+    assert res_cur.session_id == "cur-env-809"
+
+    res_sock = session_identity.resolve_identity(
+        {"cwd": str(tmp_path)}, host="cursor", env={"CURSOR_AGENT_SOCKET": "/tmp/cursor-sock-809"}, state_root=tmp_path,
+    )
+    assert res_sock.tier == "T1"
+    assert res_sock.strong is True
+    assert res_sock.session_id.startswith("d1-")
+
+    monkeypatch.setattr(session_identity.os, "getcwd", lambda: (_ for _ in ()).throw(FileNotFoundError("gone")))
+    assert session_identity._extract_workspace_path({}) == ""

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -27,12 +26,20 @@ _BAD_CHAR_RE = re.compile(r"[^A-Za-z0-9_.:-]+")
 _PAYLOAD_ID_FIELDS = ("session_id", "sessionId", "conversation_id", "conversationId")
 _AGENT_ID_FIELDS = ("agent_id", "agentId", "subagent_id", "subagentId")
 _HOST_ENV_FIELDS: dict[str, tuple[str, ...]] = {
+    "claude": ("CLAUDE_SESSION_ID",),
+    "cursor": ("CURSOR_CONVERSATION_ID",),
     "grok": ("GROK_SESSION_ID",),
-    "grok-bot": ("GROK_SESSION_ID",),
+    "grok-bot": ("GROK_SESSION_ID", "CURSOR_CONVERSATION_ID"),
     "codex": ("CODEX_THREAD_ID",),
     "opencode": ("OPENCODE_SESSION_ID",),
 }
-_ALL_ENV_MARKERS = ("GROK_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID")
+_ALL_ENV_MARKERS = (
+    "CLAUDE_SESSION_ID",
+    "CURSOR_CONVERSATION_ID",
+    "GROK_SESSION_ID",
+    "CODEX_THREAD_ID",
+    "OPENCODE_SESSION_ID",
+)
 
 _SHELL_COMMS = frozenset({
     "sh", "bash", "zsh", "dash", "fish", "ash", "ksh", "csh", "tcsh", "mksh",
@@ -40,17 +47,48 @@ _SHELL_COMMS = frozenset({
 })
 
 
-@dataclass(frozen=True)
 class Resolution:
     """Resolved hook session identity and diagnostic metadata."""
 
-    tier: str
-    session_id: str
-    source: str
-    raw_fields: tuple[str, ...] = ()
-    env_markers: tuple[str, ...] = ()
-    root_session_id: str = ""
-    agent_id: str = ""
+    __slots__ = (
+        "tier",
+        "session_id",
+        "source",
+        "raw_fields",
+        "env_markers",
+        "root_session_id",
+        "agent_id",
+    )
+
+    def __init__(
+        self,
+        tier: str,
+        session_id: str,
+        source: str,
+        raw_fields: tuple[str, ...] = (),
+        env_markers: tuple[str, ...] = (),
+        root_session_id: str = "",
+        agent_id: str = "",
+    ) -> None:
+        object.__setattr__(self, "tier", tier)
+        object.__setattr__(self, "session_id", session_id)
+        object.__setattr__(self, "source", source)
+        object.__setattr__(self, "raw_fields", raw_fields)
+        object.__setattr__(self, "env_markers", env_markers)
+        object.__setattr__(self, "root_session_id", root_session_id)
+        object.__setattr__(self, "agent_id", agent_id)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("Resolution is immutable")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Resolution):
+            return NotImplemented
+        return all(getattr(self, slot) == getattr(other, slot) for slot in self.__slots__)
+
+    def __repr__(self) -> str:
+        fields = ", ".join(f"{slot}={getattr(self, slot)!r}" for slot in self.__slots__)
+        return f"Resolution({fields})"
 
     @property
     def strong(self) -> bool:
@@ -192,7 +230,10 @@ def _extract_workspace_path(payload: Mapping[str, object]) -> str:
         for item in roots:
             if isinstance(item, str) and item.strip():
                 return os.path.realpath(item.strip())
-    return os.path.realpath(os.getcwd())
+    try:
+        return os.path.realpath(os.getcwd())
+    except OSError:
+        return ""
 
 
 def _resolve_t3_cached(
@@ -353,6 +394,21 @@ def resolve_identity(
                 root_session_id=sid,
             )
             return apply_subagent_scope(base, data)
+
+    raw_sock = str(env_map.get("CURSOR_AGENT_SOCKET") or "").strip()
+    if raw_sock:
+        ws_real = _extract_workspace_path(data)
+        sock_key = f"{raw_sock}\0{ws_real}"
+        sid = f"d1-{hashlib.sha256(sock_key.encode('utf-8')).hexdigest()[:32]}"
+        base = Resolution(
+            tier="T1",
+            session_id=sid,
+            source="env.CURSOR_AGENT_SOCKET",
+            raw_fields=raw_fields,
+            env_markers=env_markers,
+            root_session_id=sid,
+        )
+        return apply_subagent_scope(base, data)
 
     if allow_process_fallback and not str(env_map.get("CHAOS_ENGINE_DISABLE_T3") or "").strip():
         anc_pid, _ = _nearest_non_shell_ancestor()

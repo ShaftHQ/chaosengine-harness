@@ -166,19 +166,20 @@ def _verify_executable(exec_tok: str, data_root: Path) -> tuple[bool, bool]:
     managed_pys = [
         cand for cand in (
             data_root / "bin" / "python3",
+            data_root / "bin" / "python3.cmd",
             data_root / "bin" / "python",
+            data_root / "bin" / "python.cmd",
             data_root / "bin" / "python.exe",
             data_root / "python" / "signed-3.14" / "tools" / "python.exe",
         )
         if cand.exists()
     ]
     if managed_pys:
-        if p.is_symlink() and not any(m == p for m in managed_pys):
-            return False, False
-    if managed_pys:
         for cand in managed_pys:
             try:
-                if not cand.is_symlink() and resolved == cand.resolve():
+                # Allow the installer-created managed symlink itself (e.g. bin/python3),
+                # while rejecting untrusted external symlinks pointing at it.
+                if resolved == cand.resolve() and (not p.is_symlink() or p == cand):
                     return True, False
             except OSError:
                 continue

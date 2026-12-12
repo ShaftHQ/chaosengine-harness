@@ -109,7 +109,7 @@ def _verify_owner_confirmation(token: str | None) -> bool:
     env_expected = str(os.environ.get("CHAOS_ENGINE_OWNER_CONFIRM_TOKEN") or "").strip()
     if env_expected:
         return hmac.compare_digest(supplied, env_expected)
-    return len(supplied) >= 4
+    return False
 
 
 def _hooks_disable(host: str | None, *, token: str | None, as_json: bool) -> int:

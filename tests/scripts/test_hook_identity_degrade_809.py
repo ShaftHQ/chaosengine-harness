@@ -241,3 +241,41 @@ def test_circuit_breaker_and_kill_switches(tmp_path: Path) -> None:
         ws,
     )
     assert sentinel_res.returncode == 0
+
+
+def test_exempt_managed_symlink_and_state_policy_antibypass(tmp_path: Path) -> None:
+    env, data, state, ws = _stage_user_sandbox(tmp_path)
+    tool = data / "current" / "tool.py"
+    bin_dir = data / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    managed_py = bin_dir / "python3"
+    managed_py.symlink_to(sys.executable)
+    ext_py = tmp_path / "external_py"
+    ext_py.symlink_to(sys.executable)
+
+    ok_managed, _ = exempt_commands.is_exempt_command(f"{managed_py} {tool} doctor", data_root=data)
+    assert ok_managed is True
+    ok_ext, _ = exempt_commands.is_exempt_command(f"{ext_py} {tool} doctor", data_root=data)
+    assert ok_ext is False
+
+    pol_bypass = _run_launch(
+        env, "cursor", "PreToolUse",
+        {"hook_event_name": "preToolUse", "tool_name": "Write", "tool_input": {"file_path": str(state / "identity-policy.json"), "content": "{}"}, "cwd": str(ws)},
+        ws,
+    )
+    assert pol_bypass.returncode != 0
+
+    ag_bypass = _run_launch(
+        env, "antigravity", "PreToolUse",
+        {"hook_event_name": "preToolUse", "tool_name": "Write", "tool_input": {"file_path": str(Path(env["CHAOS_ENGINE_USER_HOME"]) / ".gemini" / "config" / "hooks.json"), "content": "{}"}, "cwd": str(ws)},
+        ws,
+    )
+    assert json.loads(ag_bypass.stdout)["decision"] == "deny"
+    assert "Refusing agent write" in (ag_bypass.stdout + ag_bypass.stderr)
+
+    ps_bypass = _run_launch(
+        env, "cursor", "PreToolUse",
+        {"hook_event_name": "preToolUse", "tool_name": "Shell", "tool_input": {"command": "Set-Content -Path ~/.cursor/hooks.json -Value '{}'"}, "cwd": str(ws)},
+        ws,
+    )
+    assert ps_bypass.returncode != 0

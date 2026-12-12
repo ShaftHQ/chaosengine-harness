@@ -771,8 +771,7 @@ def _resolved_identity_state(event: dict, host: str):
         res = si.resolve_identity(event if isinstance(event, dict) else {}, host=host, env=os.environ)
         raw_fields = res.raw_fields
     legacy_scoped = _scope_session(event)
-    has_conv = bool(str(event.get("conversation_id") or event.get("conversationId") or "").strip())
-    effective_sid = legacy_scoped if (has_conv and not legacy_scoped and res.tier == "T0") else res.session_id
+    effective_sid = legacy_scoped or res.session_id
     return (effective_sid, res.tier, res.degraded, raw_fields)
 
 
@@ -832,14 +831,18 @@ def _anti_bypass_target_reason(tool_name: str, tool_input: object, raw_commands:
     if _is_exempt_shell(tool_name, tool_input):
         return ""
     data_dir = str(_harness_user_data_dir().resolve()).replace("\\", "/").rstrip("/")
+    si_mod = _identity_runtime_mod("session_identity")
+    state_dir = str(si_mod.default_state_dir(os.environ).resolve()).replace("\\", "/").rstrip("/") if si_mod is not None else ""
     protected_markers = (
         "hooks.disabled",
         "user-receipt.json",
+        "identity-policy.json",
         "/.cursor/hooks.json",
         "/.grok/hooks/",
         "/.claude/settings.json",
         "/.codex/hooks.json",
         "/.gemini/settings.json",
+        "/.gemini/config/hooks.json",
         "/.copilot/hooks/",
         "/.config/opencode/plugins/chaos-engine",
         "/.agents/hooks.json",
@@ -850,13 +853,19 @@ def _anti_bypass_target_reason(tool_name: str, tool_input: object, raw_commands:
             if isinstance(payload.path, str) and payload.path.strip() and payload.kind in {"write", "edit", "patch"}:
                 p = Path(os.path.expanduser(payload.path.strip()))
                 abs_p = str((p if p.is_absolute() else (cwd / p)).resolve()).replace("\\", "/")
-                if abs_p == data_dir or abs_p.startswith(data_dir + "/") or any(m in abs_p for m in protected_markers):
+                if (
+                    abs_p == data_dir
+                    or abs_p.startswith(data_dir + "/")
+                    or (state_dir and abs_p == f"{state_dir}/identity-policy.json")
+                    or any(m in abs_p for m in protected_markers)
+                ):
                     return "Refusing agent write to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
         except Exception:
             pass
     for cmd in raw_commands:
-        if any(m in cmd for m in ("hooks.disabled", "user-receipt.json", "hooks.json", "chaos-engine-user.json", "identity-policy.json")):
-            if any(op in cmd for op in (">", "touch ", "rm ", "mv ", "cp ", "tee ", "sed ", "chmod ", "ln ", "echo ", "python", "pwsh", "powershell", "open(", "unlink", "truncate")):
+        low_cmd = cmd.casefold()
+        if any(m in low_cmd for m in ("hooks.disabled", "user-receipt.json", "hooks.json", "chaos-engine-user.json", "identity-policy.json", "settings.json", "index.js", "guard.py", "/payload/")):
+            if any(op in low_cmd for op in (">", "touch ", "rm ", "mv ", "cp ", "tee ", "sed ", "chmod ", "ln ", "echo ", "python", "pwsh", "powershell", "open(", "unlink", "truncate", "set-content", "add-content", "out-file", "new-item", "remove-item")):
                 return "Refusing shell modification to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
     return ""
 
@@ -916,9 +925,7 @@ def _kernel_block(
     kernel_event["agent_id"] = ""
     normalized = _kernel.normalize_event(kernel_event, host)
     if getattr(normalized, "identity_tier", "T0") != tier:
-        from dataclasses import replace as _dc_replace
-
-        normalized = _dc_replace(normalized, identity_tier=tier)
+        normalized = _kernel.replace(normalized, identity_tier=tier)
     weak = (not (normalized.session_id or session_id)) or (tier in {"T2", "T3", "none"})
     if weak or (event_name in {"PostToolUse", "PostToolUseFailure"} and not normalized.target_phase):
         report = _kernel.evaluate(normalized, identity_policy=policy)
@@ -2249,12 +2256,23 @@ def _run_event(event: dict, _host: str) -> int:
             "CE_OK" if exempt_cmd else "CE_IDENTITY_DEGRADED",
             raw_fields,
         )
-        if weak_identity and event_name not in {"Stop", "SubagentStop", "SubagentStart"}:
+        if event_name == "SessionStart":
+            token = _session_token(event_name, "" if weak_identity else session_id)
+            started = _session_start_output(event, event_name, "" if weak_identity else session_id, token)
+            if started is not None:
+                return started
+            return 0
+        if event_name in {"PostToolUse", "PostToolUseFailure", "SubagentStart", "SubagentStop"}:
+            return 0
+        if weak_identity and _preventive_event(event_name):
             audit = _identity_runtime_mod("identity_audit")
             si = _identity_runtime_mod("session_identity")
             if audit is not None and si is not None:
                 if audit.should_emit_hourly_notice(si.default_state_dir(os.environ), _host):
-                    print(json.dumps({"additionalContext": audit.HOURLY_NOTICE}))
+                    out: dict[str, object] = {"additionalContext": audit.HOURLY_NOTICE}
+                    if _host == "antigravity":
+                        out["decision"] = "allow"
+                    print(json.dumps(out))
                     return 0
         if event_name == "Stop":
             print("{}")

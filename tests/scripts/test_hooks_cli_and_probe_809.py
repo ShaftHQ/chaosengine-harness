@@ -209,3 +209,10 @@ def test_hooks_cli_status_disable_enable_and_promote(tmp_path: Path) -> None:
 
     en_ok = subprocess.run([py314, str(TOOL_PY), "hooks", "enable", "--host", "cursor", "--json"], env=env, capture_output=True, text=True, check=True)
     assert not (data / "hooks.disabled.cursor").exists()
+
+    # Owner code gate fails closed when neither hash file nor env token exists
+    no_secret_env = {**env, "CHAOS_ENGINE_HOOKS_DISABLE_OWNER_CODE": "1"}
+    no_secret_env.pop("CHAOS_ENGINE_OWNER_CONFIRM_TOKEN", None)
+    dis_closed = subprocess.run([py314, str(TOOL_PY), "hooks", "disable", "--host", "cursor", "--code", "abcd"], env=no_secret_env, capture_output=True, text=True)
+    assert dis_closed.returncode == 2
+    assert not (data / "hooks.disabled.cursor").exists()
