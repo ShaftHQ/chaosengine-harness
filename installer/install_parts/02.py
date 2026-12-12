@@ -103,30 +103,8 @@ def _stop_hook_daemon(
                 with contextlib.suppress(OSError):
                     pid_file.unlink()
             continue
-        protected = {os.getpid(), os.getppid()}
-        if os.name != "nt":
-            with contextlib.suppress(OSError):
-                protected.add(os.getpgrp())
-        if pid in protected:
-            with contextlib.suppress(OSError):
-                pid_file.unlink()
-            continue
-        if os.name != "nt":
-            cmdline_path = Path("/proc") / str(pid) / "cmdline"
-            cmdline = ""
-            if cmdline_path.is_file():
-                with contextlib.suppress(OSError):
-                    cmdline = cmdline_path.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="replace")
-            if not cmdline or not any(marker in cmdline for marker in ("hook_daemon", "chaos_engine", "chaos-engine")):
-                with contextlib.suppress(OSError):
-                    pid_file.unlink()
-                continue
-            if pid not in handled_pids:
-                handled_pids.add(pid)
-                import signal
-
-                with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-                    os.kill(pid, signal.SIGTERM)
+        # Fail closed when proc_utils cannot be loaded: never kill an unverified PID (#818).
+        continue
 
 
 def link_overlay_runtime(target: Path, link_path: Path) -> str:

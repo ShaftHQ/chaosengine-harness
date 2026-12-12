@@ -943,9 +943,29 @@ _RAIL_INDENT = "      "
 
 
 def register_live_signal_cleanup(callback) -> None:
-    """Register an idempotent cleanup callback to run when live signal trapping triggers."""
-    if callable(callback) and callback not in _LIVE_SIGNAL_CLEANUPS:
+    """Register an idempotent cleanup callback across bootstrap and dynamically loaded installer modules."""
+    if not callable(callback):
+        return
+    if callback not in _LIVE_SIGNAL_CLEANUPS:
         _LIVE_SIGNAL_CLEANUPS.append(callback)
+    shared = sys.__dict__.setdefault("_ce_live_signal_cleanups", [])
+    if callback not in shared:
+        shared.append(callback)
+
+
+def _signal_user_state_dir() -> Path:
+    override = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+    if override:
+        return Path(os.path.expandvars(os.path.expanduser(override)))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        root = Path(os.path.expandvars(os.path.expanduser(base))) if base else Path.home() / "AppData" / "Local"
+        return root / "chaos-engine" / "state"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "chaos-engine" / "state"
+    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
+    root = Path(os.path.expandvars(os.path.expanduser(xdg))) if xdg else Path.home() / ".local" / "state"
+    return root / "chaos-engine"
 
 
 def _record_signal_trace(signum: int) -> None:
@@ -974,9 +994,18 @@ def _record_signal_trace(signum: int) -> None:
             "cause": cause,
         }
         traces = list(getattr(reporter, "traces", ()) or ())
+        user_scope = bool(getattr(reporter, "user_scope", False))
         project_root = getattr(reporter, "project_root", None)
         trace_path = getattr(reporter, "trace_path", None)
         try:
+            if user_scope:
+                target = _signal_user_state_dir() / "install-trace.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps({"result": result, "trace": traces}, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                continue
             writer = globals().get("write_install_trace")
             if project_root and callable(writer):
                 writer(Path(project_root), result, traces)
@@ -1034,13 +1063,18 @@ def _on_live_exception(exc_type, exc, tb) -> None:
 def _on_live_signal(signum: int, frame) -> None:
     _record_signal_trace(signum)
     _shutdown_live_reporters()
-    for cleanup in list(_LIVE_SIGNAL_CLEANUPS):
+    shared = list(sys.__dict__.get("_ce_live_signal_cleanups") or ())
+    seen: list[object] = []
+    for cleanup in [*_LIVE_SIGNAL_CLEANUPS, *shared]:
+        if cleanup in seen:
+            continue
+        seen.append(cleanup)
         try:
             cleanup()
         except Exception:
             pass
     snap_cleanup = globals().get("_cleanup_live_snapshots")
-    if callable(snap_cleanup) and snap_cleanup not in _LIVE_SIGNAL_CLEANUPS:
+    if callable(snap_cleanup) and snap_cleanup not in seen:
         try:
             snap_cleanup()
         except Exception:

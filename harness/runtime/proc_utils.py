@@ -44,11 +44,70 @@ def _read_proc_stat(pid: int, *, proc_root: Path | None = None) -> list[str]:
     return stat[rparen + 2 :].split()
 
 
+def _win_process_creation_token(pid: int) -> str:
+    """Return Windows process creation FILETIME token via kernel32, or ''."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            creation = wintypes.FILETIME()
+            exit_t = wintypes.FILETIME()
+            kernel_t = wintypes.FILETIME()
+            user_t = wintypes.FILETIME()
+            if kernel32.GetProcessTimes(
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exit_t),
+                ctypes.byref(kernel_t),
+                ctypes.byref(user_t),
+            ):
+                stamp = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+                return f"win:{stamp}" if stamp > 0 else ""
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return ""
+    return ""
+
+
+def _win_process_image(pid: int) -> str:
+    """Return lowercase executable path for Windows *pid*, or ''."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ""
+        try:
+            size = wintypes.DWORD(32768)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return str(buf.value or "").strip()
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return ""
+    return ""
+
+
 def pid_start_token(pid: object, *, proc_root: Path | None = None) -> str:
     """Return kernel process start-time fingerprint when available (guards against PID recycling)."""
     number = _coerce_pid(pid)
     if number is None:
         return ""
+    if proc_root is None and os.name == "nt":
+        return _win_process_creation_token(number)
     fields = _read_proc_stat(number, proc_root=proc_root)
     if len(fields) >= 20 and fields[19].isdigit():
         return f"proc:{fields[19]}"
@@ -165,12 +224,18 @@ def process_matches_daemon(
         return False
     if expected_start_token:
         actual_token = pid_start_token(number, proc_root=proc_root)
-        if actual_token and actual_token != expected_start_token:
+        if actual_token != expected_start_token:
             return False
-    if os.name != "nt" or proc_root is not None:
-        cmdline = process_cmdline(number, proc_root=proc_root)
-        if not cmdline or not any(marker in cmdline for marker in markers):
+    if proc_root is None and os.name == "nt":
+        image = _win_process_image(number).casefold()
+        if not expected_start_token and "python" not in Path(image).name and "hook_daemon" not in image:
             return False
+        if image and "python" not in Path(image).name and "hook_daemon" not in image and "chaos" not in image:
+            return False
+        return True
+    cmdline = process_cmdline(number, proc_root=proc_root)
+    if not cmdline or not any(marker in cmdline for marker in markers):
+        return False
     return True
 
 

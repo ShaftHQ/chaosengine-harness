@@ -2443,9 +2443,29 @@ _RAIL_INDENT = "      "
 
 
 def register_live_signal_cleanup(callback) -> None:
-    """Register an idempotent cleanup callback to run when live signal trapping triggers."""
-    if callable(callback) and callback not in _LIVE_SIGNAL_CLEANUPS:
+    """Register an idempotent cleanup callback across bootstrap and dynamically loaded installer modules."""
+    if not callable(callback):
+        return
+    if callback not in _LIVE_SIGNAL_CLEANUPS:
         _LIVE_SIGNAL_CLEANUPS.append(callback)
+    shared = sys.__dict__.setdefault("_ce_live_signal_cleanups", [])
+    if callback not in shared:
+        shared.append(callback)
+
+
+def _signal_user_state_dir() -> Path:
+    override = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+    if override:
+        return Path(os.path.expandvars(os.path.expanduser(override)))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        root = Path(os.path.expandvars(os.path.expanduser(base))) if base else Path.home() / "AppData" / "Local"
+        return root / "chaos-engine" / "state"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "chaos-engine" / "state"
+    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
+    root = Path(os.path.expandvars(os.path.expanduser(xdg))) if xdg else Path.home() / ".local" / "state"
+    return root / "chaos-engine"
 
 
 def _record_signal_trace(signum: int) -> None:
@@ -2474,9 +2494,18 @@ def _record_signal_trace(signum: int) -> None:
             "cause": cause,
         }
         traces = list(getattr(reporter, "traces", ()) or ())
+        user_scope = bool(getattr(reporter, "user_scope", False))
         project_root = getattr(reporter, "project_root", None)
         trace_path = getattr(reporter, "trace_path", None)
         try:
+            if user_scope:
+                target = _signal_user_state_dir() / "install-trace.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps({"result": result, "trace": traces}, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                continue
             writer = globals().get("write_install_trace")
             if project_root and callable(writer):
                 writer(Path(project_root), result, traces)
@@ -2534,13 +2563,18 @@ def _on_live_exception(exc_type, exc, tb) -> None:
 def _on_live_signal(signum: int, frame) -> None:
     _record_signal_trace(signum)
     _shutdown_live_reporters()
-    for cleanup in list(_LIVE_SIGNAL_CLEANUPS):
+    shared = list(sys.__dict__.get("_ce_live_signal_cleanups") or ())
+    seen: list[object] = []
+    for cleanup in [*_LIVE_SIGNAL_CLEANUPS, *shared]:
+        if cleanup in seen:
+            continue
+        seen.append(cleanup)
         try:
             cleanup()
         except Exception:
             pass
     snap_cleanup = globals().get("_cleanup_live_snapshots")
-    if callable(snap_cleanup) and snap_cleanup not in _LIVE_SIGNAL_CLEANUPS:
+    if callable(snap_cleanup) and snap_cleanup not in seen:
         try:
             snap_cleanup()
         except Exception:
@@ -2693,6 +2727,7 @@ class InstallReporter:
         self.commit_full: str | None = None
         self._commit_logged = False
         self._log_header_sent = False
+        self.user_scope: bool = False
 
     def _stderr_is_tty(self) -> bool:
         if self._env.get("TERM") == "dumb":
@@ -2709,6 +2744,7 @@ class InstallReporter:
         self.project_root = str(Path(project).resolve())
         self.trace_path = install_trace_path(Path(project).resolve())
         self.source_label = f"{repository}@{branch}"
+        _arm_live_reporter(self)
         if self._env.get("CHAOS_ENGINE_QUIET") == "1":
             return
         if self.cursor:
@@ -2812,6 +2848,7 @@ class InstallReporter:
                 self._in_flight.append(operation)
             self._current_started = now
             self.detail = detail
+            _arm_live_reporter(self)
             if self._env.get("CHAOS_ENGINE_QUIET") == "1":
                 return
             if not self.cursor:
@@ -7885,6 +7922,7 @@ def _run_core_install(
     )
     root_layout = bool(getattr(download_source, "last_root_layout", False))
     user_scope = _install_args_user_scope(install_args)
+    reporter.user_scope = bool(user_scope)
     if not user_scope:
         _prepare_shaft_addons(project, source, opener, requested=addons_requested, removed=addons_removed)
     source_url = source_tree_url(repository, commit, root_layout=root_layout)
@@ -8051,18 +8089,18 @@ def _wire_post_install_side_effects(installer, project: Path) -> None:
 
 
 def _complete_dependency_steps(reporter: InstallReporter, remaining, *, with_maven_tools: bool) -> None:
+    if "Provision dependencies" in getattr(reporter, "_in_flight", ()) or (
+        reporter.current_operation == "Provision dependencies"
+    ):
+        prov_rem = tuple(remaining("Provision dependencies"))
+        if with_maven_tools and "Install Maven Tools" in getattr(reporter, "completed_operations", ()):
+            prov_rem = tuple(op for op in prov_rem if op != "Install Maven Tools")
+        reporter.complete("Provision dependencies", remaining=prov_rem)
     if with_maven_tools and (
         "Install Maven Tools" in getattr(reporter, "_in_flight", ())
         or "Install Maven Tools" not in getattr(reporter, "completed_operations", ())
     ):
         reporter.complete("Install Maven Tools", remaining=remaining("Install Maven Tools"))
-    if "Provision dependencies" in getattr(reporter, "_in_flight", ()) or (
-        reporter.current_operation == "Provision dependencies"
-    ):
-        reporter.complete(
-            "Provision dependencies",
-            remaining=remaining("Provision dependencies"),
-        )
     if "Install core" in getattr(reporter, "_in_flight", ()) or (
         reporter.current_operation == "Install core"
     ):

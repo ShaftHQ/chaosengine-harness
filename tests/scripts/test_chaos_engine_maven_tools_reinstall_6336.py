@@ -348,8 +348,8 @@ class UpstreamSourceBuild6339Test(unittest.TestCase):
         stream = io.StringIO()
         reporter = boot.InstallReporter(stream=stream, environ={"CHAOS_ENGINE_QUIET": "1"})
         reporter.start(
-            "Provision dependencies",
-            remaining=("Install Maven Tools", "Activate clients", "Verify installation"),
+            "Install Maven Tools",
+            remaining=("Activate clients", "Verify installation"),
         )
         hosts = mock.MagicMock()
         hosts.MAVEN_TOOLS_MCP_VERSION = "3.2.2"
@@ -367,14 +367,20 @@ class UpstreamSourceBuild6339Test(unittest.TestCase):
         self.assertNotIn("Install Maven Tools", reporter.remaining_operations)
         self.assertEqual(("Activate clients", "Verify installation"), reporter.remaining_operations)
 
-        # Fallback completion in bootstrap _complete_dependency_steps when step was not in _in_flight.
+        # Fallback completion in bootstrap _complete_dependency_steps keeps order and removes Install Maven Tools from remaining.
         rep2 = boot.InstallReporter(stream=io.StringIO(), environ={"CHAOS_ENGINE_QUIET": "1"})
         order = ("Provision dependencies", "Install Maven Tools", "Activate clients")
         remaining = lambda op: order[order.index(op) + 1 :]
         rep2.start("Provision dependencies", remaining=remaining("Provision dependencies"))
+        with (
+            mock.patch.object(java_installer, "load_installed_controller", return_value=hosts),
+            mock.patch.object(java_installer, "load_dependency_controller", return_value=deps),
+            mock.patch.object(java_installer, "_await_maven_tools_cache", return_value=cached),
+        ):
+            java_installer.ensure_maven_tools(ROOT, spec, reporter=rep2)
         boot._complete_dependency_steps(rep2, remaining, with_maven_tools=True)
-        self.assertIn("Install Maven Tools", rep2.completed_operations)
-        self.assertIn("Provision dependencies", rep2.completed_operations)
+        self.assertEqual(["Provision dependencies", "Install Maven Tools"], rep2.completed_operations)
+        self.assertEqual(("Activate clients",), rep2.remaining_operations)
 
 
 if __name__ == "__main__":

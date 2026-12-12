@@ -998,7 +998,7 @@ def _stop_user_hook_daemon(state_root: Path) -> None:
     except Exception:
         proc_utils = None
     for pid, start_token, pid_file in records:
-        if pid is None or pid <= 0:
+        if pid is None or pid <= 1:
             with contextlib.suppress(OSError):
                 pid_file.unlink()
             continue
