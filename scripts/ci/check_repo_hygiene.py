@@ -59,7 +59,10 @@ BUNDLE_CAP = 9500
 # 2026-12-11 (#780, #782-#792): Measured census 16911369 B after pruning verification (0 dead_modules,
 # 0 consolidated redundant test files); +256 KiB covers #788 multitab plan-TUI, #787 retro Wave 1-4,
 # #780/#782 L2 cards, #783-#786/#789-#792 fixes, and source inventory/bootstrap.
-SIZE_CAP = 15 * 1024 * 1024 + 1356 * 1024
+# 2026-12-11 (#797-#799, #801-#802, #805): Measured census 17098837 B after pruning verification
+# (0 dead_modules, 0 consolidated redundant test files; tests appended to existing suites); +256 KiB
+# covers intake session-slug binding, hook scoping, thermal mine guard, mobile/ADO cards, and bootstrap.
+SIZE_CAP = 15 * 1024 * 1024 + 1612 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

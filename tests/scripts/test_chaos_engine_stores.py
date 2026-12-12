@@ -542,6 +542,39 @@ class SharedStoreTest(unittest.TestCase):
         self.assertIn("OnCalendar=daily", text)
         self.assertFalse((self.home / ".mempalace").exists())
 
+    def test_uninstall_schedule_removes_timer_only_after_last_project_807(self):
+        import json, unittest.mock
+
+        reg = self.sandbox / "reg-807"
+        reg.mkdir(parents=True, exist_ok=True)
+        proj_a = self.sandbox / "proj-a"
+        proj_b = self.sandbox / "proj-b"
+        for p in (proj_a, proj_b):
+            (p / ".chaos-engine").mkdir(parents=True, exist_ok=True)
+            (p / ".chaos-engine" / "tool.py").write_text("# tool\n", encoding="utf-8")
+        (reg / "shared.json").write_text(
+            json.dumps({"origin": "https://example.invalid/repo.git", "roots": [str(proj_a.resolve()), str(proj_b.resolve())]}),
+            encoding="utf-8",
+        )
+        with unittest.mock.patch.dict("os.environ", {"CHAOS_ENGINE_STORE_REGISTRY": str(reg)}):
+            timer = self.stores.install_schedule(proj_a, home=self.home)
+            self.assertTrue(self.stores.schedule_installed(self.home))
+            (proj_a / ".chaos-engine" / "tool.py").unlink()
+            kept = self.stores.uninstall_schedule(proj_a, home=self.home)
+            self.assertEqual([], kept)
+            self.assertTrue(timer.is_file())
+            (proj_b / ".chaos-engine" / "tool.py").unlink()
+            removed = self.stores.uninstall_schedule(proj_b, home=self.home)
+            self.assertTrue(removed)
+            self.assertFalse(self.stores.schedule_installed(self.home))
+        macos_home = self.sandbox / "mac-home"
+        plist = macos_home / "Library/LaunchAgents/com.chaosengine.stores.refresh.plist"
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        plist.write_text("<plist/>", encoding="utf-8")
+        self.assertTrue(self.stores.schedule_installed(macos_home))
+        self.assertEqual([plist.resolve()], self.stores.uninstall_schedule(home=macos_home, force=True))
+        self.assertFalse(self.stores.schedule_installed(macos_home))
+
     def test_mcp_args_and_cli_resolver_use_the_same_palace(self):
         import importlib.util
 

@@ -1736,6 +1736,7 @@ def uninstall(
                 verify_install(backup)
             if restore_project_bytes:
                 _restore_pre_install_bytes(project)
+            _uninstall_store_schedule(project)
             return
         preserve_owned_edits(project)
         manifest = _manifest_for_removal(target, allow_content_edits=allow_content_edits)
@@ -1757,6 +1758,7 @@ def uninstall(
                 _ce_safe_rmtree(old_backup)
             if restore_project_bytes:
                 _restore_pre_install_bytes(project)
+            _uninstall_store_schedule(project)
             return
         journal = write_journal(project, "uninstall", str(manifest["source"]["commit"]))  # type: ignore[index]
         target.replace(removed)
@@ -1778,6 +1780,7 @@ def uninstall(
         journal.unlink()
         if restore_project_bytes:
             _restore_pre_install_bytes(project)
+        _uninstall_store_schedule(project)
 
 
 def preflight_uninstall(project: Path, *, allow_content_edits: bool = False) -> None:

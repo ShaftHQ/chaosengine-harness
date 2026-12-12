@@ -74,6 +74,8 @@ macOS or Linux:
 curl -fsSL "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.sh" | bash -s -- --scope project
 ```
 
+A project-scope install (`--scope project` or `--scope both`) also adds a daily per-user store-refresh timer (`--no-store-schedule` / `-NoStoreSchedule` turns it off; `uninstall` removes it when the last scheduled project is removed).
+
 ## Flags
 
 <details>

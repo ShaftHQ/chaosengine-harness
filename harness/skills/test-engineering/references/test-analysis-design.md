@@ -1,6 +1,6 @@
 # Test analysis and design
 
-Load this for new tests, a test plan, or analysis of acceptance criteria, an ADR, or a diff. The technique menu and the negative-check rule stay in [test-design.md](../../../references/test-design.md). RED-GREEN-REFACTOR stays in [tdd.md](../../../references/execution-workflows.md#tdd) and [tdd-failure-modes.md](../../../references/execution-workflows.md#tdd-failure-modes). An AI subject also loads `profiles/ai-sut/README.md` (source profile, not in the portable payload).
+For new tests, plans, or AC/ADR/diff analysis. Menu: [test-design.md](../../../references/test-design.md). TDD: [tdd.md](../../../references/execution-workflows.md#tdd), [tdd-failure-modes.md](../../../references/execution-workflows.md#tdd-failure-modes). AI SUT: `profiles/ai-sut/README.md`.
 
 ## Shift-left
 
@@ -22,8 +22,6 @@ Load this for new tests, a test plan, or analysis of acceptance criteria, an ADR
 `bva_depth_gate` returns `insufficient-bva-depth` at level 8 or higher when the check has neither 3-value points nor a `decision-table` or `state-transition` technique.
 
 ## Technique rules
-
-These add precision to the menu. They do not restate it.
 
 - 2-value boundary analysis: the on-point and one off-point. Enough below level 8.
 - 3-value boundary analysis: the off-point and the inner neighbor, `min-1` with `min+1`, or `max-1` with `max+1`. Two or more distinct boundary points also satisfy the level-8 gate.
@@ -48,6 +46,7 @@ Agile Testing Quadrants: Q1 is unit and component depth from the table above; Q2
 - A mock of the subject, rather than of an external boundary.
 - Happy-path-only coverage of an input-bearing condition.
 - A smoke test with no assertion (`assertion_signal_gate`).
+- Mobile UI tautologies: SwiftUI `isEnabled()` without tap non-navigation, `isDisplayed()` behind bottom chrome (`rowClearOfNav`), `SkipException` on missing landmarks, or Android truncation vs iOS validation drift.
 - A check tied to the wall clock, order, or a live network with no quarantine cause.
 
 ## Quality and ISTQB depth

@@ -49,6 +49,50 @@ class WriteBlockTests(unittest.TestCase):
             project = Path(tmp)
             self.assertEqual("", architect_intake.write_block("Edit", project, "nope"))
 
+    def test_session_uuid12_slug_and_bound_task_unblock_intake_805(self):
+        import json, os, tempfile
+        from runtime import plan_model
+        full_sid = "16de236a-46fe-454d-82d7-bdc6e361ac06"
+        other_sid = "99999999-1111-2222-3333-444444444444"
+        short_task = "session-16de236a-46f"
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            tdir = project / ".chaos-engine-state" / "tasks"
+            tdir.mkdir(parents=True)
+            prev = os.environ.get("CHAOS_ENGINE_TASKS_DIR")
+            os.environ["CHAOS_ENGINE_TASKS_DIR"] = str(tdir)
+            try:
+                architect_intake.mark(project, full_sid)
+                plan_doc = {
+                    "schema": "ce-plan/v1",
+                    "task": short_task,
+                    "goal": "ship fix",
+                    "revision": 1,
+                    "steps": [{"id": "s1", "title": "patch", "status": "pending"}],
+                    "approval": {"state": "awaiting", "ref": "owner-confirmed", "approvedRevision": 0},
+                }
+                (tdir / f"{short_task}.plan.json").write_text(json.dumps(plan_doc), encoding="utf-8")
+                denial = architect_intake.write_block("Write", project, full_sid)
+                self.assertTrue(denial.startswith(architect_intake.DENY))
+                self.assertIn(short_task, denial)
+                plan_doc["approval"] = {"state": "approved", "ref": "owner-confirmed", "approvedRevision": 1}
+                (tdir / f"{short_task}.plan.json").write_text(json.dumps(plan_doc), encoding="utf-8")
+                self.assertTrue(architect_intake.approved_for_session(full_sid, project=project))
+                self.assertEqual("", architect_intake.write_block("Write", project, full_sid))
+                self.assertFalse(architect_intake.approved_for_session(other_sid, project=project))
+                (tdir / f"{short_task}.plan.json").unlink()
+                custom = dict(plan_doc, task="custom-control-v2")
+                (tdir / "custom-control-v2.plan.json").write_text(json.dumps(custom), encoding="utf-8")
+                self.assertFalse(architect_intake.approved_for_session(full_sid, project=project))
+                plan_model.bind_active_task("custom-control-v2", session_id=full_sid, terminal_key="tty-805", root=project)
+                self.assertTrue(architect_intake.approved_for_session(full_sid, project=project))
+                self.assertFalse(architect_intake.approved_for_session(other_sid, project=project))
+            finally:
+                if prev is None:
+                    os.environ.pop("CHAOS_ENGINE_TASKS_DIR", None)
+                else:
+                    os.environ["CHAOS_ENGINE_TASKS_DIR"] = prev
+
 
 class SkillByteCapTests(unittest.TestCase):
     def _size(self, rel):

@@ -201,5 +201,34 @@ class ShimRetirementTripwire6912Test(unittest.TestCase):
             "delete mempalace_fast_mine.py and its wiring; otherwise add the version to SUPPORTED_VERSIONS",
         )
 
+class ThermalAndConcurrencyGuard801Test(unittest.TestCase):
+    def test_worker_cap_nice_and_thermal_backoff(self) -> None:
+        shim = _load("mempalace_fast_mine")
+        self.assertEqual(4, shim.default_mine_workers(16))
+        self.assertEqual(1, shim.default_mine_workers(2))
+        workers, rest = shim.parse_shim_args(["--backend", "sqlite_exact", "--workers", "3", "mine"])
+        self.assertEqual(3, workers)
+        self.assertEqual(["--backend", "sqlite_exact", "mine"], rest)
+        env: dict[str, str] = {}
+        with unittest.mock.patch("os.nice", side_effect=[0, 10]) as nice_mock:
+            info = shim.apply_low_priority_and_worker_caps(2, nice_target=10, environ=env)
+        self.assertEqual(2, info["workers"])
+        self.assertEqual("2", env["OMP_NUM_THREADS"])
+        self.assertEqual("false", env["TOKENIZERS_PARALLELISM"])
+        self.assertEqual(2, nice_mock.call_count)
+        with tempfile.TemporaryDirectory() as td:
+            hw = Path(td) / "hwmon0"
+            hw.mkdir()
+            (hw / "name").write_text("k10temp\n", encoding="utf-8")
+            (hw / "temp1_label").write_text("Tctl\n", encoding="utf-8")
+            (hw / "temp1_input").write_text("91400\n", encoding="utf-8")
+            self.assertAlmostEqual(91.4, shim.read_cpu_temp_c(Path(td)) or 0.0, places=1)
+        temps = iter([91.2, 84.0, 77.5])
+        slept: list[float] = []
+        polls = shim.thermal_guard_wait(pause_c=88.0, resume_c=78.0, sleep_fn=slept.append, temp_fn=lambda: next(temps))
+        self.assertEqual(2, polls)
+        self.assertEqual([2.0, 2.0], slept)
+
+
 if __name__ == "__main__":
     unittest.main()

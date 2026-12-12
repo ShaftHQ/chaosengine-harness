@@ -517,7 +517,9 @@ def _install_with_existing_receipt(
                 account_commands=account_commands,
                 maven_docker=maven_docker,
                 project=project,
-            )
+            ),
+            project=project,
+            before=migration_before,
         )
         for relative in LIVE_PERSISTENT_PATHS:
             wanted[relative] = current[relative]
@@ -657,7 +659,9 @@ def install(
             account_commands=account_commands,
             maven_docker=maven_docker,
             project=project,
-        )
+        ),
+        project=project,
+        before=before,
     )
     if existing_anchors and existing_anchors[0].name.startswith((REMOVING_ANCHOR_PREFIX, STATE_REMOVING_ANCHOR_PREFIX)):
         raise ValueError("ChaosEngine host removal recovery is required")

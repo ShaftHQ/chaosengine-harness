@@ -42,6 +42,13 @@ A deep link that only launches is not a test. The assertion is the test.
 
 Route mobile security checks through the `security-audit` skill: OWASP MASVS v2.1.0 and MASTG. This note names the standard. It does not turn those controls into attack steps.
 
+## Anti-tautology mobile assertions
+
+- **SwiftUI visual-disable (`enabled="true"`):** Never assert `isEnabled()` alone on visually dimmed SwiftUI controls; verify tap non-navigation (landmark unchanged + validation state).
+- **Bottom-chrome occlusion (`rowClearOfNav`):** `isDisplayed()` passes behind sticky bottom bars/sheets; verify `elementBottomY <= navBarTopY` before tap/assert, scrolling until clear.
+- **Landmarks fail with `AssertionError`, never `SkipException`:** Missing screen landmarks in page objects are navigation failures (`AssertionError`); reserve skips strictly for pre-driver env/config blocks.
+- **Input-validation divergence:** Assert Android `InputFilter` silent max-length truncation vs iOS non-truncating inline validation blocks explicitly.
+
 ## Lifecycle
 
 Background, foreground, and kill-relaunch keep or clear the state the scenario names. Cross offline and a slow network, then assert recovery. Interrupts, permissions, and biometrics are steps. Prefer W3C Actions (`PointerInput`) over deprecated TouchAction for gestures; switch hybrid WebView contexts only via `getContextHandles()` with matching chromedriver (`appium:chromedriverExecutableDir`). Attach concise failure bundles (screenshot + logcat/syslog) via [allure-reporting.md](../../test-engineering/references/allure-reporting.md). Choose devices by product risk. OWASP MASVS: secure storage, TLS, no secrets in logs. Attack steps stay in `security-audit`.

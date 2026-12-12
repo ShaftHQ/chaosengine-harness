@@ -57,6 +57,8 @@ Windows PowerShell:
 & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/ShaftHQ/chaosengine-harness/main/install.ps1"))) -Scope project
 ```
 
+A project-scope install also adds a daily per-user store-refresh timer; `--no-store-schedule` (`-NoStoreSchedule`) turns it off, and `uninstall` removes it.
+
 **Ask Your AI Agent to Install ChaosEngine:** hand the agent this repository URL and [llms.txt](llms.txt). That page is the self-contained install guide. Reproducible terminal recording: [install-doctor-demo.tape](docs/assets/install-doctor-demo.tape).
 
 Defaults on: `caveman=ultra`, `ponytail=ultra`, radio silence, **MemPalace**, **Graphify**, and the **sticky tracker** (`plan.pane_mode=auto`). A user install and a project install coexist; **project wins automatically**.

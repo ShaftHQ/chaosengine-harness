@@ -23,7 +23,7 @@ def _run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 class VideoRestoreRelightTests(unittest.TestCase):
     def test_spdx_firewall_allows_commercial_safe_and_denies_nc_gpl(self) -> None:
-        allow_res = _run("audit-licenses", "--tools", "lightcraft", "filmcraft", "effectcraft", "photocraft", "marigold", "mediapipe", "ic-light", "ben2", "vitmatte", "oidn", "real-esrgan", "libplacebo", "deepfilternet3")
+        allow_res = _run("audit-licenses", "--tools", "lightcraft", "filmcraft", "effectcraft", "photocraft", "marigold", "mediapipe", "ic-light", "ben2", "vitmatte", "pymatting", "oidn", "real-esrgan", "libplacebo", "nara-wpe", "mossformer2", "clearervoice", "deepfilternet3")
         data = json.loads(allow_res.stdout)
         self.assertEqual("ALLOW", data["status"])
         self.assertEqual([], data["denied"])
@@ -54,9 +54,22 @@ class VideoRestoreRelightTests(unittest.TestCase):
             self.assertEqual(3, len(rig["lights"]))
             self.assertTrue(rig_out.is_file())
 
-        plan = json.loads(_run("plan-pipeline", "--vram-gb", "6").stdout)
+        plan = json.loads(_run("plan-pipeline", "--vram-gb", "6", "--stack", "both").stdout)
         self.assertEqual(12, len(plan["stages"]))
+        self.assertEqual(10, len(plan["voice_isolation_stages"]))
+        self.assertEqual(["native", "artcraft"], plan["backends"])
+        self.assertEqual(0.0, plan["outer_rim_glow"])
+        self.assertEqual("50% 100%", plan["bottom_anchor_origin"])
+        self.assertGreaterEqual(plan["ssim_parity_floor"], 0.97)
         self.assertTrue(plan["under_5gb_cap"])
+        raw_ok = json.loads(_run("check-raw-lock", "--source", "inputs/raw_cam_a.mp4").stdout)
+        self.assertTrue(raw_ok["ok"])
+        raw_bad = _run("check-raw-lock", "--source", "output/draft_v1.mp4", check=False)
+        self.assertEqual(2, raw_bad.returncode)
+        raw_win = _run("check-raw-lock", "--source", "output\\draft_v1.mp4", check=False)
+        self.assertEqual(2, raw_win.returncode)
+        raw_empty = _run("check-raw-lock", "--source", "", check=False)
+        self.assertEqual(2, raw_empty.returncode)
         self.assertTrue(plan["fits_budget"])
         self.assertLess(plan["peak_vram_gb"], 5.0)
 

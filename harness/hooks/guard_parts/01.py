@@ -69,6 +69,8 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
         return "ChaosEngine refused gh pr merge: review comments are still open."
     checks = snapshot.get("checks")
     if not isinstance(checks, list) or not checks:
+        if isinstance(checks, list) and state == "CLEAN" and snapshot.get("repoHasWorkflows") is False:
+            return ""
         return "ChaosEngine refused gh pr merge: CI checks have not finished."
     required_present = any(
         isinstance(check, Mapping) and check.get("isRequired") is True for check in checks
@@ -366,7 +368,9 @@ def live_merge_probe(
                 for rule in rules
             )
     query = (
-        "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
+        "query { repository(owner: \"%s\", name: \"%s\") { "
+        "workflowsDir: object(expression: \"HEAD:.github/workflows\") { __typename ... on Tree { entries { name } } } "
+        "pullRequest(number: %d) "
         "{ files(first: 100) { pageInfo { hasNextPage endCursor } nodes { path } } "
         "reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { isResolved } } } } }"
         % (owner, name, int(number))
@@ -376,8 +380,19 @@ def live_merge_probe(
         return {"error": graph_error}
     if not isinstance(graph, dict) or graph.get("errors"):
         return {"error": "review threads could not be read."}
+    repo_has_workflows: bool | None = None
     try:
-        pull = graph["data"]["repository"]["pullRequest"]
+        repo_node = graph["data"]["repository"]
+        if isinstance(repo_node, dict) and "workflowsDir" in repo_node:
+            wf_obj = repo_node.get("workflowsDir")
+            if wf_obj is None:
+                repo_has_workflows = False
+            elif isinstance(wf_obj, dict) and isinstance(wf_obj.get("entries"), list):
+                repo_has_workflows = any(
+                    isinstance(e, dict) and str(e.get("name") or "").casefold().endswith((".yml", ".yaml"))
+                    for e in wf_obj["entries"]
+                )
+        pull = repo_node["pullRequest"]
         threads = pull["reviewThreads"]
         page = threads["pageInfo"]
         nodes = threads["nodes"]
@@ -439,6 +454,14 @@ def live_merge_probe(
         combined_files = view_files
         if view_files:
             files_complete = len(view_files) < 100
+    if repo_has_workflows is False:
+        if not files_complete:
+            repo_has_workflows = None
+        elif any(
+            f.startswith(".github/workflows/") and f.casefold().endswith((".yml", ".yaml"))
+            for f in combined_files
+        ):
+            repo_has_workflows = True
     snapshot = {
         "number": int(number),
         "url": str(payload.get("url") or "").strip(),
@@ -452,6 +475,7 @@ def live_merge_probe(
         "headRefOid": str(payload.get("headRefOid") or "").strip(),
         "files": combined_files,
         "filesComplete": files_complete,
+        **({"repoHasWorkflows": repo_has_workflows} if repo_has_workflows is not None else {}),
     }
     if cwd is not None:
         snapshot["stateDir"] = str(Path(cwd) / ".chaos-engine-state")

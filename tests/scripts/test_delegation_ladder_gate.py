@@ -1059,3 +1059,28 @@ def test_readonly_research_and_antigravity_role_do_not_require_paid_writer():
         "prompt": "Inspect backlog tickets and return ship/defer decisions for Proposed Fix #750. Do not edit, write, or create any file.",
     }
     assert dg.classify("invoke_subagent", role_only, ()) is None
+
+    second_research = {
+        "TypeName": "general",
+        "Role": "Read-Only Research Subagent",
+        "prompt": (
+            f"Read-only research pass #2. Do not edit or modify repository files. "
+            f"Investigate how to fix the timeout and check whether to update config.py. "
+            f"{dg.ESSENTIAL_SUBAGENT_PILLARS}"
+        ),
+    }
+    assert dg.classify("invoke_subagent", second_research, ()) is None
+    assert dg.writer_block("invoke_subagent", second_research, (), ROOT) is None
+
+    spoof_worker = {
+        "subagent_type": "implementer",
+        "readonly": True,
+        "prompt": f"Edit src/app.py and commit. {dg.ESSENTIAL_SUBAGENT_PILLARS}",
+    }
+    assert dg.classify("Agent", spoof_worker, ()) == "host-writer"
+
+    mixed_research = {
+        "Role": "Read-Only Research Subagent",
+        "prompt": f"Do not edit tests. Now edit src/app.py and write the fix. {dg.ESSENTIAL_SUBAGENT_PILLARS}",
+    }
+    assert dg.classify("invoke_subagent", mixed_research, ()) == "host-writer"

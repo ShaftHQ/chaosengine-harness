@@ -363,6 +363,23 @@ def _install_store_schedule(project: Path) -> None:
         return
 
 
+def _uninstall_store_schedule(project: Path) -> None:
+    """Remove the daily store-refresh timer when uninstalling the last scheduled project (#807)."""
+    if os.environ.get("CHAOS_ENGINE_STORE_SCHEDULE", "1").strip().casefold() in {
+        "0", "false", "no", "off",
+    }:
+        return
+    argv = " ".join(sys.argv)
+    if "unittest" in argv or "tests/scripts" in argv:
+        return
+    try:
+        fn = _load_stores_module().get("uninstall_schedule")
+        if callable(fn):
+            fn(project)
+    except (OSError, RuntimeError, ValueError):
+        return
+
+
 def account_dependency_records_healthy(records: object) -> bool:
     """True when every required account tool is healthy.
 

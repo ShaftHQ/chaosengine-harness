@@ -61,6 +61,7 @@ This does not replace a partition or a boundary on an input. It adds the case th
 ## Oracle
 
 A changed test names one oracle: specified, derived, metamorphic, differential, or human.
+Mobile UI oracles prove viewport geometry (clear of bottom chrome) + tap/navigation outcome rather than raw `enabled`/`isDisplayed` attributes, and fail with `AssertionError` (never `SkipException`) on missing landmarks.
 Three reruns that disagree are flake (`rerun-to-flake` in `runtime/sdlc_flows.py`).
 Completion reports keep a requirement, check, and result row.
 
