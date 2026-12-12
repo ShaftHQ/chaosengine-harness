@@ -142,6 +142,24 @@ class DocsDriftTest(unittest.TestCase):
             found,
         )
 
+    def test_scan_env_reads_skips_venv_and_external_symlinks(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as temporary, tempfile.TemporaryDirectory() as ext:
+            root = Path(temporary)
+            (root / ".venv" / "bin").mkdir(parents=True)
+            ext_py = Path(ext) / "ext.py"
+            ext_py.write_text('import os\nos.environ.get("CHAOS_ENGINE_EXT_ONLY")\n', encoding="utf-8")
+            try:
+                os.symlink(ext_py, root / ".venv" / "bin" / "python.py")
+                os.symlink(ext_py, root / "dangling_ext.py")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            (root / ".venv" / "lib.py").write_text('import os\nos.environ.get("CHAOS_ENGINE_VENV_ONLY")\n', encoding="utf-8")
+            found = self.drift.scan_env_reads(root)
+        self.assertEqual({}, found)
+
 
 if __name__ == "__main__":
     unittest.main()

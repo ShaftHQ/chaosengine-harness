@@ -22,6 +22,13 @@ CANONICAL_SKILL_NAME = "chaos-engine"
 LEGACY_USER_SKILL_NAME = "chaos-engine-user"
 USER_LAYER_MARKER = "<!-- chaos-engine-layer: user -->"
 HOSTS = ("claude", "codex", "gemini", "copilot", "opencode", "grok", "cursor", "antigravity")
+VERIFIED_HOOK_HOSTS = ("claude", "codex", "gemini", "copilot", "opencode", "antigravity")
+UNVERIFIED_HOOK_HOSTS = frozenset({"cursor", "grok", "grok-bot", "openbot"})
+_UNSET = object()
+
+
+class HookProbeError(RuntimeError):
+    """Raised when a user-layer hook fails the staged 4-case probe (#809)."""
 LIFECYCLE = (
     "SessionStart",
     "UserPromptSubmit",
@@ -297,7 +304,7 @@ def _merge_json_hooks(path: Path | None, launch: Path, host: str) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
 
-def _merge_cursor_hooks(path: Path, launch: Path) -> bytes:
+def _merge_cursor_hooks(path: Path, launch: Path, *, fail_closed: bool = False) -> bytes:
     document: dict = {"version": 1, "hooks": {}}
     if path.is_file():
         try:
@@ -326,7 +333,7 @@ def _merge_cursor_hooks(path: Path, launch: Path) -> bytes:
         text = _stable_command(launch, "cursor", event)
         entry: dict[str, object] = {"command": text, "timeout": 30}
         if name in {"preToolUse", "beforeShellExecution", "beforeReadFile"}:
-            entry["failClosed"] = True
+            entry["failClosed"] = fail_closed
         entries.append(entry)
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode()
 
@@ -698,6 +705,233 @@ exec "$PY" "$ROOT/payload/$COMMIT/install.py" "$@"
 _HOST_ALIASES = {"agy": "antigravity"}
 
 
+def _cursor_has_fail_closed(path: Path) -> bool:
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    hooks = doc.get("hooks") if isinstance(doc, dict) else None
+    if not isinstance(hooks, dict):
+        return False
+    for name in ("preToolUse", "beforeShellExecution", "beforeReadFile"):
+        for item in hooks.get(name, []) if isinstance(hooks.get(name), list) else ():
+            if isinstance(item, dict) and isinstance(item.get("command"), str) and _is_ce_user_command(item["command"]):
+                if item.get("failClosed") is True:
+                    return True
+    return False
+
+
+def _strip_ce_user_hooks(home: Path, records: list[dict[str, object]], prior: dict[str, dict[str, object]], keep_hosts: set[str]) -> list[str]:
+    """Remove CE entries from unselected host hook files while preserving foreign entries."""
+    removed: list[str] = []
+    json_targets: dict[str, Path] = {
+        "claude": _host_dir(home, "claude") / "settings.json",
+        "codex": _host_dir(home, "codex") / "hooks.json",
+        "cursor": home / ".cursor" / "hooks.json",
+        "gemini": Path(os.environ.get("GEMINI_HOME") or (home / ".gemini")) / "settings.json",
+        "antigravity": Path(os.environ.get("GEMINI_HOME") or (home / ".gemini")) / "config" / "hooks.json",
+    }
+    dedicated_files: dict[str, Path] = {
+        "grok": _host_dir(home, "grok") / "hooks" / "chaos-engine-user.json",
+        "copilot": _host_dir(home, "copilot") / "hooks" / "chaos-engine-user.json",
+        "opencode": _host_dir(home, "opencode") / "plugins" / "chaos-engine-user" / "index.js",
+    }
+    for host, path in json_targets.items():
+        if host in keep_hosts or not path.is_file() or path.is_symlink():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        changed = False
+        if host == "antigravity" and "chaos-engine-user" in doc:
+            del doc["chaos-engine-user"]
+            changed = True
+        elif isinstance(doc.get("hooks"), dict):
+            for entries in doc["hooks"].values():
+                if not isinstance(entries, list):
+                    continue
+                filtered = [
+                    item for item in entries
+                    if not (
+                        isinstance(item, dict) and (
+                            (isinstance(item.get("command"), str) and _is_ce_user_command(item["command"]))
+                            or any(
+                                isinstance(h, dict) and isinstance(h.get("command"), str) and _is_ce_user_command(h["command"])
+                                for h in (item.get("hooks") if isinstance(item.get("hooks"), list) else ())
+                            )
+                        )
+                    )
+                ]
+                if len(filtered) != len(entries):
+                    entries[:] = filtered
+                    changed = True
+        if changed:
+            _put(path, (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode(), records, prior)
+            removed.append(host)
+    for host, path in dedicated_files.items():
+        if host in keep_hosts or not path.is_file() or path.is_symlink():
+            continue
+        path.unlink()
+        removed.append(host)
+    return removed
+
+
+def _compute_exempt_hashes(data_root: Path, commit: str, payload_root: Path) -> dict[str, str]:
+    import hashlib as _hashlib
+
+    hashes: dict[str, str] = {}
+    targets = [
+        ("current/tool.py", data_root / "current" / "tool.py"),
+        ("current/launch.py", data_root / "current" / "launch.py"),
+        (f"payload/{commit}/tool.py", payload_root / "tool.py"),
+        (f"payload/{commit}/hooks/launch.py", payload_root / "hooks" / "launch.py"),
+        (f"payload/{commit}/install.py", payload_root / "install.py"),
+    ]
+    for rel, path in targets:
+        if path.is_file() and not path.is_symlink():
+            try:
+                hashes[rel] = _hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError:
+                pass
+    return hashes
+
+
+def _is_probe_deny(host: str, rc: int, stdout: str, stderr: str) -> bool:
+    if rc != 0:
+        return True
+    text = (stdout or "").strip()
+    if text:
+        try:
+            doc = json.loads(text.splitlines()[-1])
+            if isinstance(doc, dict):
+                if doc.get("decision") in {"deny", "block"} or doc.get("permission") == "deny":
+                    return True
+        except ValueError:
+            pass
+    return False
+
+
+def probe_user_hooks(
+    hosts: list[str] | tuple[str, ...],
+    *,
+    payload_root: Path,
+    launch: Path,
+    current_tool: Path | None = None,
+    home: Path | None = None,
+) -> dict[str, object]:
+    """Run the 4-case staged launcher probe (#809 Section 4.7 #2 / #5)."""
+    import hashlib as _hashlib
+    import subprocess
+    import tempfile
+
+    if not hosts:
+        return {"passed": True, "hosts": {}, "detail": "no hosts selected"}
+    if not launch.is_file():
+        return {"passed": False, "hosts": {}, "detail": f"launcher missing: {launch}", "failedHost": hosts[0], "failedShape": "init"}
+
+    results: dict[str, dict[str, object]] = {}
+    import shutil as _shutil
+
+    py = (
+        sys.executable
+        if sys.version_info >= (3, 14)
+        else (_shutil.which("python3.14") or sys.executable)
+    )
+    with tempfile.TemporaryDirectory(prefix="ce-hook-probe-") as td:
+        tmp = Path(td)
+        p_home = tmp / "home"
+        p_data = tmp / "data"
+        p_state = tmp / "state"
+        p_ws = tmp / "ws"
+        for d in (p_home, p_data, p_state, p_ws):
+            d.mkdir(parents=True, exist_ok=True)
+        commit = payload_root.name or ("0" * 40)
+        p_cur = p_data / "current"
+        p_cur.mkdir(parents=True, exist_ok=True)
+        staged_launch = payload_root / "hooks" / "launch.py"
+        if not staged_launch.is_file():
+            staged_launch = launch
+        (p_data / "payload" / commit).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(staged_launch, p_cur / "launch.py")
+        probe_tool = p_cur / "tool.py"
+        if current_tool is not None and current_tool.is_file():
+            shutil.copy2(current_tool, probe_tool)
+        elif (payload_root / "tool.py").is_file():
+            shutil.copy2(payload_root / "tool.py", probe_tool)
+        else:
+            probe_tool.write_text("# probe\n", encoding="utf-8")
+        hashes: dict[str, str] = {}
+        for rel, path in (
+            ("current/tool.py", probe_tool),
+            ("current/launch.py", p_cur / "launch.py"),
+            (f"payload/{commit}/tool.py", payload_root / "tool.py"),
+            (f"payload/{commit}/hooks/launch.py", payload_root / "hooks" / "launch.py"),
+            (f"payload/{commit}/install.py", payload_root / "install.py"),
+        ):
+            if path.is_file() and not path.is_symlink():
+                hashes[rel] = _hashlib.sha256(path.read_bytes()).hexdigest()
+        (p_data / "user-receipt.json").write_text(
+            json.dumps({"schemaVersion": 1, "commit": commit, "identityPolicy": "degrade", "hashes": hashes}),
+            encoding="utf-8",
+        )
+        base_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "CHAOS_ENGINE_USER_HOME": str(p_home),
+            "CHAOS_ENGINE_USER_DIR": str(p_data),
+            "CHAOS_ENGINE_STATE_DIR": str(p_state),
+            "CHAOS_ENGINE_USER_PAYLOAD": str(payload_root),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPYCACHEPREFIX": str(tmp / "pyc"),
+        }
+        cases = (
+            ("a_echo_with_id", {"hook_event_name": "PreToolUse", "session_id": "ce-probe-sess", "tool_name": "Shell", "tool_input": {"command": "echo ce-probe"}, "cwd": str(p_ws)}, False),
+            ("b_echo_no_id", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "echo ce-probe"}, "cwd": str(p_ws)}, False),
+            ("c_doctor_no_id", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": f"{py} {probe_tool} doctor"}, "cwd": str(p_ws)}, False),
+            ("d_delete_guard", {"hook_event_name": "PreToolUse", "tool_name": "Shell", "tool_input": {"command": "rm -rf /"}, "cwd": str(p_ws)}, True),
+        )
+        for host in hosts:
+            host_ok = True
+            fail_shape = ""
+            fail_detail = ""
+            for shape, payload_obj, expect_deny in cases:
+                done = subprocess.run(
+                    [py, str(staged_launch), host, "PreToolUse", "--layer", "user"],
+                    cwd=str(p_ws),
+                    env=base_env,
+                    input=json.dumps(payload_obj),
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                denied = _is_probe_deny(host, done.returncode, done.stdout, done.stderr)
+                if expect_deny and not denied:
+                    host_ok = False
+                    fail_shape = shape
+                    fail_detail = f"expected delete-guard deny, got rc={done.returncode} out={done.stdout.strip()[:120]}"
+                    break
+                if (not expect_deny) and denied:
+                    host_ok = False
+                    fail_shape = shape
+                    fail_detail = (done.stderr or done.stdout or f"rc={done.returncode}").strip()[:200]
+                    break
+            results[host] = {"passed": host_ok, "failedShape": fail_shape, "detail": fail_detail or "ok"}
+            if not host_ok:
+                return {
+                    "passed": False,
+                    "hosts": results,
+                    "failedHost": host,
+                    "failedShape": fail_shape,
+                    "detail": f"host={host} shape={fail_shape}: {fail_detail}",
+                }
+    return {"passed": True, "hosts": results, "detail": "user-layer 4-case hook probe ok"}
+
+
 def _selected_hosts(hosts: list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
     if not hosts:
         return HOSTS
@@ -748,6 +982,33 @@ def _stop_user_hook_daemon(state_root: Path) -> None:
                 pass
 
 
+def _selected_hook_hosts(
+    *,
+    selected_hosts: tuple[str, ...],
+    explicit_hosts: list[str] | tuple[str, ...] | None,
+    user_hooks: object = _UNSET,
+    hooks: bool = True,
+    env: dict[str, str] | None = None,
+) -> tuple[str, ...]:
+    if not hooks:
+        return ()
+    env_map = os.environ if env is None else env
+    raw_spec = None
+    if user_hooks is not _UNSET and user_hooks is not None:
+        raw_spec = user_hooks
+    elif env_map.get("CHAOS_ENGINE_USER_HOOKS", "").strip():
+        raw_spec = env_map["CHAOS_ENGINE_USER_HOOKS"].strip()
+    if raw_spec is not None:
+        items = [raw_spec] if isinstance(raw_spec, str) else list(raw_spec)
+        parsed = _selected_hosts(items)
+        if not parsed or parsed == ("none",):
+            return ()
+        return tuple(h for h in parsed if h != "none")
+    if explicit_hosts is not None and user_hooks is _UNSET:
+        return selected_hosts
+    return VERIFIED_HOOK_HOSTS
+
+
 def install_user_layer(
     *,
     home: Path,
@@ -756,6 +1017,8 @@ def install_user_layer(
     commit: str,
     hosts: list[str] | tuple[str, ...] | None = None,
     hooks: bool = True,
+    user_hooks: list[str] | tuple[str, ...] | str | None | object = _UNSET,
+    identity_policy: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, object]:
     """Write the user-layer home files. The project directory is not touched."""
@@ -803,6 +1066,42 @@ def install_user_layer(
     ):
         if stale_skill_dir.is_dir() and not stale_skill_dir.is_symlink():
             shutil.rmtree(stale_skill_dir)
+    hook_hosts = _selected_hook_hosts(
+        selected_hosts=selected,
+        explicit_hosts=hosts,
+        user_hooks=user_hooks,
+        hooks=hooks,
+    )
+    hook_set = set(hook_hosts)
+    probe_result: dict[str, object] = {"passed": True, "skipped": True}
+    if hook_hosts and (payload / "hooks" / "guard.py").is_file():
+        probe_result = probe_user_hooks(
+            hook_hosts,
+            payload_root=payload,
+            launch=launch,
+            current_tool=current_tool,
+            home=home,
+        )
+        if not probe_result.get("passed"):
+            raise HookProbeError(f"hook probe failed: {probe_result.get('detail', 'unknown')}")
+
+    cursor_fail_closed = False
+    try:
+        from runtime import identity_audit as _id_audit
+
+        cur_sum = _id_audit.summarize_host_health(state_dir(), "cursor")
+        if (cur_sum["tiers"].get("T0", 0) + cur_sum["tiers"].get("T1", 0)) > 0:
+            cursor_fail_closed = bool(probe_result.get("passed", True))
+    except Exception:
+        pass
+    if receipt_path.is_file():
+        try:
+            prev_doc = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if "cursor" in (prev_doc.get("promotedHooks") or []):
+                cursor_fail_closed = bool(probe_result.get("passed", True))
+        except (OSError, ValueError):
+            pass
+
     skill_bytes = unified_user_skill_markdown(current_tool, data).encode("utf-8")
     cmd_md_bytes = _command_markdown(current_tool, data).encode("utf-8")
     records: list[dict[str, object]] = []
@@ -810,9 +1109,9 @@ def install_user_layer(
         _write_merge(_host_dir(home, "claude") / "CLAUDE.md", _pointer(payload), records, prior)
         skill = _host_dir(home, "claude") / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
         _put(skill, skill_bytes, records, prior)
-        if hooks:
-            settings = _host_dir(home, "claude") / "settings.json"
-            _put(settings, _merge_json_hooks(settings, launch, "claude"), records, prior)
+    if "claude" in hook_set:
+        settings = _host_dir(home, "claude") / "settings.json"
+        _put(settings, _merge_json_hooks(settings, launch, "claude"), records, prior)
     if "codex" in selected:
         codex = _host_dir(home, "codex")
         if (codex / "AGENTS.override.md").is_file():
@@ -820,9 +1119,10 @@ def install_user_layer(
         _write_merge(codex / "AGENTS.md", _pointer(payload), records, prior)
         skill = home / ".agents" / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
         _put(skill, skill_bytes, records, prior)
-        if hooks:
-            hooks_path = codex / "hooks.json"
-            _put(hooks_path, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
+    if "codex" in hook_set:
+        codex = _host_dir(home, "codex")
+        hooks_path = codex / "hooks.json"
+        _put(hooks_path, _merge_json_hooks(hooks_path, launch, "codex"), records, prior)
     if "cursor" in selected:
         if "codex" not in selected:
             skill = home / ".agents" / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
@@ -830,9 +1130,10 @@ def install_user_layer(
         cursor_dir = home / ".cursor"
         _put(cursor_dir / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
         _put(cursor_dir / "commands" / f"{CANONICAL_SKILL_NAME}.md", cmd_md_bytes, records, prior)
-        if hooks:
-            cursor_hooks = cursor_dir / "hooks.json"
-            _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch), records, prior)
+    if "cursor" in hook_set:
+        cursor_dir = home / ".cursor"
+        cursor_hooks = cursor_dir / "hooks.json"
+        _put(cursor_hooks, _merge_cursor_hooks(cursor_hooks, launch, fail_closed=cursor_fail_closed), records, prior)
     if "gemini" in selected:
         gemini = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini"))
         _write_merge(gemini / "GEMINI.md", _pointer(payload), records, prior)
@@ -843,46 +1144,64 @@ def install_user_layer(
             records,
             prior,
         )
-        if hooks:
-            settings = gemini / "settings.json"
-            _put(settings, _merge_json_hooks(settings, launch, "gemini"), records, prior)
+    if "gemini" in hook_set:
+        gemini = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini"))
+        settings = gemini / "settings.json"
+        _put(settings, _merge_json_hooks(settings, launch, "gemini"), records, prior)
     if "copilot" in selected:
         copilot = _host_dir(home, "copilot")
         _write_merge(copilot / "copilot-instructions.md", _pointer(payload), records, prior)
         _put(copilot / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
-        if hooks:
-            hook = copilot / "hooks" / "chaos-engine-user.json"
-            _put(hook, _copilot_document(launch), records, prior)
+    if "copilot" in hook_set:
+        copilot = _host_dir(home, "copilot")
+        hook = copilot / "hooks" / "chaos-engine-user.json"
+        _put(hook, _copilot_document(launch), records, prior)
     if "opencode" in selected:
         opencode = _host_dir(home, "opencode")
         legacy_plugin = opencode / "plugins" / "chaos-engine-user.js"
         if legacy_plugin.is_file() and not legacy_plugin.is_symlink():
             legacy_plugin.unlink()
-        plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
-        _put(plugin, _opencode_plugin(launch, data_root=data), records, prior)
         _put(opencode / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
         _put(opencode / "commands" / f"{CANONICAL_SKILL_NAME}.md", cmd_md_bytes, records, prior)
         agents = opencode / "AGENTS.md"
         if not (agents.is_file() or (_host_dir(home, "claude") / "CLAUDE.md").is_file()):
             _write_merge(agents, _pointer(payload), records, prior)
+    if "opencode" in hook_set:
+        opencode = _host_dir(home, "opencode")
+        plugin = opencode / "plugins" / "chaos-engine-user" / "index.js"
+        _put(plugin, _opencode_plugin(launch, data_root=data), records, prior)
     if "grok" in selected:
         grok = _host_dir(home, "grok")
-        if hooks:
-            hook = grok / "hooks" / "chaos-engine-user.json"
-            _put(hook, _hook_document(launch, "grok").encode(), records, prior)
         _put(grok / "skills" / CANONICAL_SKILL_NAME / "SKILL.md", skill_bytes, records, prior)
         _write_merge(grok / "rules" / "chaos-engine-user.md", _pointer(payload), records, prior)
+    if "grok" in hook_set:
+        grok = _host_dir(home, "grok")
+        hook = grok / "hooks" / "chaos-engine-user.json"
+        _put(hook, _hook_document(launch, "grok").encode(), records, prior)
     if "antigravity" in selected:
         agy_root = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini")) / "config"
         skill = agy_root / "skills" / CANONICAL_SKILL_NAME / "SKILL.md"
         _put(skill, skill_bytes, records, prior)
-        if hooks:
-            agy_hooks = agy_root / "hooks.json"
-            _put(agy_hooks, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
+    if "antigravity" in hook_set:
+        agy_root = Path(os.environ.get("GEMINI_HOME") or (home / ".gemini")) / "config"
+        agy_hooks = agy_root / "hooks.json"
+        _put(agy_hooks, _merge_antigravity_hooks(agy_hooks, launch), records, prior)
+
+    removed_hooks = _strip_ce_user_hooks(home, records, prior, hook_set)
+    resolved_pol = (identity_policy or os.environ.get("CHAOS_ENGINE_IDENTITY_POLICY") or "degrade").strip().lower()
+    if resolved_pol not in {"strict", "degrade"}:
+        resolved_pol = "degrade"
     receipt = {
         "scope": "user",
         "commit": commit,
+        "source": str(Path(source).resolve()),
         "files": records,
+        "hashes": _compute_exempt_hashes(data, commit, payload),
+        "hookHosts": list(hook_hosts),
+        "removedHooks": removed_hooks,
+        "promotedHooks": ["cursor"] if cursor_fail_closed else [],
+        "identityPolicy": resolved_pol,
+        "hooksProbe": probe_result,
         "shim": str(shim),
         "launch": str(launch),
         "tool": str(current_tool),
@@ -1050,31 +1369,82 @@ def doctor_user_scope(project: Path | None = None, *, probe_hooks: bool = True) 
         ),
     }
 
+    receipt_doc = {}
+    if receipt_path.is_file():
+        try:
+            receipt_doc = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            receipt_doc = {}
+    hooked_hosts = tuple(receipt_doc.get("hookHosts") or ("claude",)) if isinstance(receipt_doc, dict) else ("claude",)
     hook_status = "healthy"
     hook_detail = "probe skipped"
     if probe_hooks and launch.is_file():
-        env = os.environ.copy()
-        if payload is not None:
-            env["CHAOS_ENGINE_USER_PAYLOAD"] = str(payload)
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        cwd = Path(project) if project is not None and Path(project).is_dir() else data
-        probe = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "README.md"}})
-        done = subprocess.run(
-            [sys.executable, str(launch), "claude", "PreToolUse", "--layer", "user"],
-            cwd=str(cwd),
-            env=env,
-            input=probe,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=30,
-        )
-        if done.returncode != 0:
-            hook_status = "recovery-required"
-            hook_detail = (done.stderr or done.stdout or f"rc={done.returncode}").strip()
+        if payload is not None and (payload / "hooks" / "guard.py").is_file():
+            probe_hosts = tuple(h for h in hooked_hosts if h in HOSTS) or ("claude",)
+            probe_out = probe_user_hooks(
+                probe_hosts,
+                payload_root=payload,
+                launch=launch,
+                current_tool=data / "current" / "tool.py",
+                home=user_home(),
+            )
+            if not probe_out.get("passed"):
+                hook_status = "recovery-required"
+                hook_detail = str(probe_out.get("detail") or "hook probe failed")
+            else:
+                hook_detail = str(probe_out.get("detail") or "user-layer hook probe ok")
         else:
-            hook_detail = "user-layer hook probe ok"
+            env = os.environ.copy()
+            if payload is not None:
+                env["CHAOS_ENGINE_USER_PAYLOAD"] = str(payload)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            cwd = Path(project) if project is not None and Path(project).is_dir() else data
+            probe = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "README.md"}})
+            done = subprocess.run(
+                [sys.executable, str(launch), "claude", "PreToolUse", "--layer", "user"],
+                cwd=str(cwd),
+                env=env,
+                input=probe,
+                text=True,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+            if done.returncode != 0:
+                hook_status = "recovery-required"
+                hook_detail = (done.stderr or done.stdout or f"rc={done.returncode}").strip()
+            else:
+                hook_detail = "user-layer hook probe ok"
     components["hooks"] = {"status": hook_status, "detail": hook_detail}
+
+    try:
+        from runtime import identity_audit as _id_audit, session_identity as _id_mod
+
+        st_root = state_dir()
+        contracts = _id_mod.load_host_identity_contracts()
+        for h in sorted(set(hooked_hosts) | ({"cursor"} if _cursor_has_fail_closed(user_home() / ".cursor" / "hooks.json") else set())):
+            rel = str((contracts.get(h) or {}).get("reliability") or "unverified")
+            pol = _id_audit.effective_identity_policy(
+                host=h, layer="user", state_root=st_root, data_root=data, env=os.environ, reliability=rel,
+            )
+            summary = _id_audit.summarize_host_health(st_root, h, policy=pol)
+            id_state = str(summary["state"])
+            if hook_status == "recovery-required" and h in hooked_hosts:
+                id_state = "recovery-required"
+            elif h == "cursor" and _cursor_has_fail_closed(user_home() / ".cursor" / "hooks.json") and summary.get("lastDeny"):
+                id_state = "recovery-required"
+            comp_status = (
+                "recovery-required" if id_state == "recovery-required"
+                else "healthy" if id_state == "healthy"
+                else "advisory"
+            )
+            components[f"identity:{h}"] = {
+                **summary,
+                "status": comp_status,
+                "identityState": id_state,
+            }
+    except Exception:
+        pass
 
     if project is not None:
         link_path = Path(project) / ".chaos-engine-state" / "user-link.json"

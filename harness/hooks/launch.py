@@ -741,10 +741,97 @@ def seed_delegate_hooks_if_guard_missing(start: pathlib.Path) -> None:
         return
 
 
-def append_hook_trace(host: str, data: str | None, event: str | None) -> None:
+_RUNTIME_MOD_CACHE: dict[str, object] = {}
+
+
+def _load_runtime_helper(module_name: str):
+    if module_name in _RUNTIME_MOD_CACHE:
+        return _RUNTIME_MOD_CACHE[module_name]
+    import importlib.util
+
+    here = pathlib.Path(__file__).resolve()
+    candidates: list[pathlib.Path] = [here.parents[1] / "runtime" / f"{module_name}.py"]
+    raw_payload = os.environ.get("CHAOS_ENGINE_USER_PAYLOAD", "").strip()
+    if raw_payload:
+        candidates.append(pathlib.Path(raw_payload) / "runtime" / f"{module_name}.py")
+    data_root = _user_data_dir()
+    receipt_path = data_root / "user-receipt.json"
+    if receipt_path.is_file() and not receipt_path.is_symlink():
+        try:
+            rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+            commit = str((rec if isinstance(rec, dict) else {}).get("commit") or "").strip()
+            if commit:
+                candidates.append(data_root / "payload" / commit / "runtime" / f"{module_name}.py")
+        except (OSError, ValueError):
+            pass
+    try:
+        cwd = pathlib.Path.cwd()
+        candidates.append(cwd / "harness" / "runtime" / f"{module_name}.py")
+        candidates.append(cwd / ".chaos-engine" / "runtime" / f"{module_name}.py")
+    except OSError:
+        pass
+    for cand in candidates:
+        try:
+            if cand.is_file() and not cand.is_symlink():
+                spec = importlib.util.spec_from_file_location(f"_ce_launch_{module_name}", cand)
+                if spec is not None and spec.loader is not None:
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules[spec.name] = mod
+                    spec.loader.exec_module(mod)
+                    _RUNTIME_MOD_CACHE[module_name] = mod
+                    return mod
+        except Exception:
+            continue
+    _RUNTIME_MOD_CACHE[module_name] = None
+    return None
+
+
+def _hooks_kill_switched(host: str) -> str:
+    env_flag = os.environ.get("CHAOS_ENGINE_HOOKS", "").strip().lower()
+    if env_flag in {"off", "0", "false"}:
+        return "env.CHAOS_ENGINE_HOOKS"
+    data_root = _user_data_dir()
+    if (data_root / "hooks.disabled").is_file():
+        return "sentinel.hooks.disabled"
+    norm = _HOST_ALIASES.get(host, host).strip().lower()
+    if norm and (data_root / f"hooks.disabled.{norm}").is_file():
+        return f"sentinel.hooks.disabled.{norm}"
+    return ""
+
+
+def _resolve_and_export_identity(host: str, data: str | None, layer: str | None):
+    si = _load_runtime_helper("session_identity")
+    if si is None:
+        return None
+    try:
+        payload = json.loads(data or "{}")
+    except ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    state_root = si.default_state_dir(os.environ)
+    res = si.resolve_identity(payload, host=host, env=os.environ, state_root=state_root)
+    os.environ["CHAOS_ENGINE_RESOLVED_IDENTITY"] = res.encoded
+    audit = _load_runtime_helper("identity_audit")
+    if audit is not None:
+        contracts = si.load_host_identity_contracts()
+        rel = str((contracts.get(host) or {}).get("reliability") or "") or None
+        policy = audit.effective_identity_policy(
+            host=host,
+            layer=layer or "project",
+            state_root=state_root,
+            data_root=_user_data_dir(),
+            env=os.environ,
+            reliability=rel,
+        )
+        os.environ["CHAOS_ENGINE_EFFECTIVE_IDENTITY_POLICY"] = policy
+    return res
+
+
+def append_hook_trace(host: str, data: str | None, event: str | None, resolved=None) -> None:
     """Append one content-free line when CE_HOOK_TRACE is a file path.
 
-    The line is host, native event, session id, tool-call id, and pid.
+    The line is host, native event, session id, tool-call id, pid, tier, and source.
     Prompt text and tool arguments are never written. A write error is ignored.
     """
     path = os.environ.get("CE_HOOK_TRACE", "").strip()
@@ -759,7 +846,9 @@ def append_hook_trace(host: str, data: str | None, event: str | None) -> None:
     session = _payload_session_id(payload)
     tool_call = _payload_tool_call_id(payload)
     native = payload.get("hook_event_name") or payload.get("hookEventName") or event or ""
-    line = f"{host}\t{native}\t{session}\t{tool_call}\t{os.getpid()}\n"
+    tier = getattr(resolved, "tier", "") or ("T0" if session else "none")
+    source = getattr(resolved, "source", "") or ("payload" if session else "none")
+    line = f"{host}\t{native}\t{session}\t{tool_call}\t{os.getpid()}\t{tier}\t{source}\n"
     try:
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(line)
@@ -1117,7 +1206,26 @@ def main(argv: list[str]) -> None:
         if inferred_event:
             event = inferred_event
             os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
-    append_hook_trace(host, data, event)
+    resolved_identity = _resolve_and_export_identity(host, data, layer)
+    append_hook_trace(host, data, event, resolved=resolved_identity)
+    kill_reason = _hooks_kill_switched(host)
+    if kill_reason:
+        audit = _load_runtime_helper("identity_audit")
+        si = _load_runtime_helper("session_identity")
+        if audit is not None and si is not None:
+            audit.append_health_event(
+                state_root=si.default_state_dir(os.environ),
+                host=host,
+                event=event or "",
+                tier=getattr(resolved_identity, "tier", "none"),
+                source=kill_reason,
+                policy=os.environ.get("CHAOS_ENGINE_EFFECTIVE_IDENTITY_POLICY", "degrade"),
+                decision="allow",
+                code="CE_HOOKS_DISABLED",
+                raw_fields=getattr(resolved_identity, "raw_fields", ()),
+                env_markers=getattr(resolved_identity, "env_markers", ()),
+            )
+        _early_exit_ok(host, event)
     if _foreign_host_guard(host, os.environ, data):
         _early_exit_ok(host, event)
     start = usable_cwd()

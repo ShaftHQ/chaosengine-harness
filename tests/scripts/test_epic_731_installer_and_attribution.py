@@ -210,6 +210,62 @@ class TestEpic731CreditsAndAttribution(unittest.TestCase):
         self.assertNotIn("u7", logins)  # PR 193 excluded
         self.assertFalse(any("page=3" in c for c in calls))
 
+    def test_collect_issue_credits_uses_chunked_graphql_and_caches_rest_pages(self):
+        import unittest.mock
+        from runtime import credits
+
+        gql_calls: list[str] = []
+
+        def fake_subproc(argv, **_kw):
+            if "graphql" in argv:
+                q = argv[-1]
+                gql_calls.append(q)
+                import re as _re
+                nums = [int(m.group(1)) for m in _re.finditer(r"i(\d+):", q)]
+                repo_node = {
+                    f"i{n}": {
+                        "__typename": "Issue",
+                        "number": n,
+                        "title": f"Issue {n}",
+                        "body": "",
+                        "author": {"login": "MohabMohie", "__typename": "User", "databaseId": 19201898, "name": "Mohab Mohie"},
+                        "comments": {"nodes": []},
+                    }
+                    for n in nums
+                }
+                return subprocess.CompletedProcess(argv, 0, json.dumps({"data": {"repository": repo_node}}), "")
+            raise AssertionError(f"unexpected REST fallback call: {argv}")
+
+        targets = list(range(800, 830))  # 30 >= BULK_ISSUE_THRESHOLD -> 2 GraphQL chunks
+        with unittest.mock.patch("subprocess.run", side_effect=fake_subproc):
+            doc = credits.collect_issue_credits("ShaftHQ/chaosengine-harness", targets, root=ROOT)
+        self.assertEqual(2, len(gql_calls))
+        self.assertEqual(["MohabMohie"], [c["login"] for c in doc["contributors"]])
+
+        rest_calls: list[str] = []
+
+        def fake_rest(argv, **_kw):
+            ep = argv[-1]
+            rest_calls.append(ep)
+            if "issues?state=all" in ep:
+                return subprocess.CompletedProcess(
+                    argv,
+                    0,
+                    json.dumps([
+                        {"number": 644, "title": "Epic", "body": "Consolidates #636", "user": {"login": "MohabMohie", "id": 19201898, "type": "User"}},
+                        {"number": 636, "title": "Child", "body": "", "user": {"login": "Abdelrahman984", "id": 136010526, "type": "User"}},
+                    ]),
+                    "",
+                )
+            if "issues/comments" in ep:
+                return subprocess.CompletedProcess(argv, 0, "[]", "")
+            return subprocess.CompletedProcess(argv, 1, "", "err")
+
+        doc2 = credits.collect_issue_credits("ShaftHQ/chaosengine-harness", [644], root=ROOT, runner=fake_rest)
+        self.assertEqual({"MohabMohie", "Abdelrahman984"}, {c["login"] for c in doc2["contributors"]})
+        self.assertEqual(1, sum("issues?state=all" in c for c in rest_calls))
+        self.assertEqual(1, sum("issues/comments" in c for c in rest_calls))
+
     def test_rewrite_attribution_dag_preserves_trees_timezones_and_github_committer_729(self):
         prune = _load(ROOT / "scripts" / "maint" / "prune_parent_repo_history.py", "ce_prune_731")
         mm = prune.parse_mailmap(

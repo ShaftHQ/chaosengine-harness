@@ -726,6 +726,166 @@ def _pre_rebase_block(event: dict, event_name: str, tool_name: str, commands: tu
     return None
 
 
+_ID_RUNTIME_CACHE: dict[str, object] = {}
+
+
+def _identity_runtime_mod(name: str):
+    if name in _ID_RUNTIME_CACHE:
+        return _ID_RUNTIME_CACHE[name]
+    import importlib.util
+
+    here = Path(__file__).resolve()
+    candidates = (
+        here.parents[2] / "runtime" / f"{name}.py",
+        here.parents[1] / "runtime" / f"{name}.py",
+        here.parents[1] / f"{name}.py",
+    )
+    for cand in candidates:
+        if cand.is_file() and not cand.is_symlink():
+            spec = importlib.util.spec_from_file_location(f"chaos_engine_{name}", cand)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = mod
+                spec.loader.exec_module(mod)
+                _ID_RUNTIME_CACHE[name] = mod
+                return mod
+    mod = _load_sibling(name)
+    _ID_RUNTIME_CACHE[name] = mod
+    return mod
+
+
+def _resolved_identity_state(event: dict, host: str):
+    si = _identity_runtime_mod("session_identity")
+    if si is None:
+        raw_root = str(event.get("session_id") or event.get("sessionId") or "").strip()
+        scoped = _scope_session(event)
+        return (scoped, "T0" if raw_root else "none", not raw_root, ())
+    res = None
+    env_raw = os.environ.get("CHAOS_ENGINE_RESOLVED_IDENTITY", "").strip()
+    parsed = si.parse_resolved_env(env_raw) if env_raw else None
+    raw_explicit = str(event.get("session_id") or event.get("sessionId") or event.get("conversation_id") or event.get("conversationId") or "").strip()
+    if parsed is not None and (not raw_explicit or parsed.root_session_id == raw_explicit or parsed.session_id.startswith(f"{raw_explicit}:agent:")):
+        res = parsed
+        raw_fields = tuple(sorted(str(k) for k in event.keys())) if isinstance(event, dict) else ()
+    else:
+        res = si.resolve_identity(event if isinstance(event, dict) else {}, host=host, env=os.environ)
+        raw_fields = res.raw_fields
+    legacy_scoped = _scope_session(event)
+    has_conv = bool(str(event.get("conversation_id") or event.get("conversationId") or "").strip())
+    effective_sid = legacy_scoped if (has_conv and not legacy_scoped and res.tier == "T0") else res.session_id
+    return (effective_sid, res.tier, res.degraded, raw_fields)
+
+
+def _is_exempt_shell(tool_name: str, tool_input: object) -> bool:
+    exempt_mod = _identity_runtime_mod("exempt_commands")
+    if exempt_mod is None:
+        return False
+    return bool(exempt_mod.is_exempt_tool_call(tool_name, tool_input))
+
+
+def _harness_user_data_dir() -> Path:
+    override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
+    if override:
+        return Path(os.path.expanduser(override))
+    home_override = os.environ.get("CHAOS_ENGINE_USER_HOME", "").strip()
+    home = Path(os.path.expanduser(home_override)) if home_override else Path.home()
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        return (Path(os.path.expanduser(base)) if base else home / "AppData" / "Local") / "chaos-engine"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "chaos-engine"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    return (Path(os.path.expanduser(xdg)) if xdg else home / ".local" / "share") / "chaos-engine"
+
+
+def _effective_guard_policy(host: str) -> str:
+    explicit = os.environ.get("CHAOS_ENGINE_EFFECTIVE_IDENTITY_POLICY", "").strip().lower()
+    if explicit in {"strict", "degrade"}:
+        return explicit
+    audit = _identity_runtime_mod("identity_audit")
+    si = _identity_runtime_mod("session_identity")
+    if audit is not None and si is not None:
+        layer = os.environ.get("CHAOS_ENGINE_HOOK_LAYER", "project").strip().lower()
+        return audit.effective_identity_policy(
+            host=host,
+            layer=layer,
+            state_root=si.default_state_dir(os.environ),
+            data_root=_harness_user_data_dir(),
+            env=os.environ,
+        )
+    return "degrade" if os.environ.get("CHAOS_ENGINE_HOOK_LAYER") == "user" else "strict"
+
+
+def _degraded_required_gate_name(event_name: str, tool_name: str, tool_input: object, commands: tuple[str, ...]) -> str:
+    if not _preventive_event(event_name):
+        return ""
+    for cand in commands:
+        if git_push_command(cand):
+            return "delivery-push"
+        if pull_request_merge_target(cand) is not None or gh_pr_command(cand):
+            if "create" in cand or "merge" in cand:
+                return "delivery-pr"
+    return ""
+
+
+def _anti_bypass_target_reason(tool_name: str, tool_input: object, raw_commands: tuple[str, ...], cwd: Path) -> str:
+    if _is_exempt_shell(tool_name, tool_input):
+        return ""
+    data_dir = str(_harness_user_data_dir().resolve()).replace("\\", "/").rstrip("/")
+    protected_markers = (
+        "hooks.disabled",
+        "user-receipt.json",
+        "/.cursor/hooks.json",
+        "/.grok/hooks/",
+        "/.claude/settings.json",
+        "/.codex/hooks.json",
+        "/.gemini/settings.json",
+        "/.copilot/hooks/",
+        "/.config/opencode/plugins/chaos-engine",
+        "/.agents/hooks.json",
+    )
+    if isinstance(tool_input, dict):
+        try:
+            payload = _kernel.extract_file_payload(tool_name, tool_input)
+            if isinstance(payload.path, str) and payload.path.strip() and payload.kind in {"write", "edit", "patch"}:
+                p = Path(os.path.expanduser(payload.path.strip()))
+                abs_p = str((p if p.is_absolute() else (cwd / p)).resolve()).replace("\\", "/")
+                if abs_p == data_dir or abs_p.startswith(data_dir + "/") or any(m in abs_p for m in protected_markers):
+                    return "Refusing agent write to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
+        except Exception:
+            pass
+    for cmd in raw_commands:
+        if any(m in cmd for m in ("hooks.disabled", "user-receipt.json", "hooks.json", "chaos-engine-user.json", "identity-policy.json")):
+            if any(op in cmd for op in (">", "touch ", "rm ", "mv ", "cp ", "tee ", "sed ", "chmod ", "ln ", "echo ", "python", "pwsh", "powershell", "open(", "unlink", "truncate")):
+                return "Refusing shell modification to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
+    return ""
+
+
+def _record_identity_health(host: str, event_name: str, tier: str, policy: str, decision: str, code: str, raw_fields: tuple[str, ...], gate: str = "") -> bool:
+    audit = _identity_runtime_mod("identity_audit")
+    si = _identity_runtime_mod("session_identity")
+    if audit is None or si is None:
+        return False
+    state_root = si.default_state_dir(os.environ)
+    env_markers = tuple(m for m in ("GROK_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID") if os.environ.get(m, "").strip())
+    audit.append_health_event(
+        state_root=state_root,
+        host=host,
+        event=event_name,
+        tier=tier,
+        source=os.environ.get("CHAOS_ENGINE_RESOLVED_IDENTITY", "").partition(":")[0] or tier,
+        policy=policy,
+        decision=decision,
+        code=code,
+        raw_fields=raw_fields,
+        env_markers=env_markers,
+        gate=gate,
+    )
+    if decision == "deny" and code.startswith("CE_SESSION_REQUIRED"):
+        return audit.maybe_trip_circuit_breaker(state_root=state_root, host=host, policy=policy, tier=tier)
+    return False
+
+
 def _scope_session(event: dict) -> str:
     root_session_id = str(event.get("session_id") or event.get("sessionId") or "")
     agent = (
@@ -737,18 +897,40 @@ def _scope_session(event: dict) -> str:
     return reflection.scope_session_id(root_session_id, agent)
 
 
-def _kernel_block(event: dict, event_name: str, tool_name: str, tool_input: object, commands: tuple, session_id: str, host: str):
+def _kernel_block(
+    event: dict,
+    event_name: str,
+    tool_name: str,
+    tool_input: object,
+    commands: tuple,
+    session_id: str,
+    host: str,
+    *,
+    tier: str = "T0",
+    policy: str = "strict",
+    exempt: bool = False,
+    raw_fields: tuple[str, ...] = (),
+):
     kernel_event = dict(event)
     kernel_event["session_id"] = session_id
     kernel_event["agent_id"] = ""
     normalized = _kernel.normalize_event(kernel_event, host)
-    if event_name in {"PostToolUse", "PostToolUseFailure"} and not normalized.target_phase:
-        report = _kernel.evaluate(normalized)
+    if getattr(normalized, "identity_tier", "T0") != tier:
+        from dataclasses import replace as _dc_replace
+
+        normalized = _dc_replace(normalized, identity_tier=tier)
+    weak = (not (normalized.session_id or session_id)) or (tier in {"T2", "T3", "none"})
+    if weak or (event_name in {"PostToolUse", "PostToolUseFailure"} and not normalized.target_phase):
+        report = _kernel.evaluate(normalized, identity_policy=policy)
     else:
         journal = _kernel.EffectJournal(reflection.ledger_path(session_id).with_suffix(".kernel-v3.jsonl"))
-        report = _kernel.evaluate_session(normalized, journal)
+        report = _kernel.evaluate_session(normalized, journal, identity_policy=policy)
     if report.decision == "deny":
+        if report.diagnostic_code == "CE_SESSION_REQUIRED":
+            _record_identity_health(host, event_name, tier, policy, "deny", "CE_SESSION_REQUIRED", raw_fields)
         return _deny(event, event_name, tool_name, report.reason), normalized
+    if weak or exempt:
+        return None, normalized
     if justification is not None:
         target_proj = _target_project_for_event(event, tool_input, commands)
         read_reason = justification.file_read_block_reason(
@@ -1966,59 +2148,126 @@ def _architect_pretool_block(
 
 def _run_event(event: dict, _host: str) -> int:
     tool_input, tool_name, functions_source, functions_direct, commands, event_name = _parse_hook_event(event)
-    if event_name == "PostToolUse":
+    session_id, id_tier, weak_identity, raw_fields = _resolved_identity_state(event, _host)
+    id_policy = _effective_guard_policy(_host)
+    exempt_cmd = _is_exempt_shell(tool_name, tool_input)
+    degrade_weak = weak_identity and id_policy == "degrade"
+
+    if event_name == "PostToolUse" and not weak_identity:
         _finish_delegation_diff(event, tool_name, tool_input, commands)
-    architect_denied = _architect_pretool_block(event, event_name, tool_name, tool_input, commands)
-    if architect_denied is not None:
-        return architect_denied
-    ethics_reason = _ethics_pretool_reason(event, commands, tool_input)
-    if ethics_reason:
-        return _deny(event, event_name, tool_name, ethics_reason)
+    if not weak_identity and not exempt_cmd:
+        architect_denied = _architect_pretool_block(event, event_name, tool_name, tool_input, commands)
+        if architect_denied is not None:
+            return architect_denied
+    if not exempt_cmd:
+        ethics_reason = _ethics_pretool_reason(event, commands, tool_input)
+        if ethics_reason:
+            if degrade_weak:
+                audit = _identity_runtime_mod("identity_audit")
+                _record_identity_health(_host, event_name, id_tier, id_policy, "deny", "CE_SESSION_REQUIRED_FOR_GATE", raw_fields, gate="ethics-receipt")
+                if audit is not None:
+                    data_dir = _harness_user_data_dir()
+                    msg = audit.format_gate_block_message(
+                        gate="ethics-receipt",
+                        host=(os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() if _host == "unknown" else _host),
+                        python_bin=sys.executable,
+                        tool_path=str(data_dir / "current" / "tool.py"),
+                        data_dir=str(data_dir),
+                    )
+                    return _deny(event, event_name, tool_name, msg)
+            return _deny(event, event_name, tool_name, ethics_reason)
     blocked = _stash_block(event, event_name, tool_name, commands)
     if blocked is not None:
         return blocked
     pre_rebase = _pre_rebase_block(event, event_name, tool_name, commands)
     if pre_rebase is not None:
         return pre_rebase
-    # #219: preventive test-quality deny. Runs before the delegation receipt and
-    # the lifecycle kernel so a bad test edit is the reason the host sees.
-    # Non-test paths and a missing rules/quality_gate_tests.py fall through.
-    # Inline allow tokens are the bypass.
     quality = _test_quality_block(event, event_name, tool_name, tool_input, _host)
     if quality is not None:
         return quality
-    decompose_reason = _decompose_first_block(event, event_name, tool_name, tool_input)
-    if decompose_reason:
-        return _deny(event, event_name, tool_name, decompose_reason)
-    delegation_reason = _delegation_block(event, event_name, tool_name, tool_input, commands)
-    if delegation_reason:
-        return _deny(event, event_name, tool_name, delegation_reason)
-    session_id = _scope_session(event)
+    if not weak_identity and not exempt_cmd:
+        decompose_reason = _decompose_first_block(event, event_name, tool_name, tool_input)
+        if decompose_reason:
+            return _deny(event, event_name, tool_name, decompose_reason)
+        delegation_reason = _delegation_block(event, event_name, tool_name, tool_input, commands)
+        if delegation_reason:
+            return _deny(event, event_name, tool_name, delegation_reason)
     kernel_blocked, _normalized = _kernel_block(
-        event, event_name, tool_name, tool_input, commands, session_id, _host
+        event,
+        event_name,
+        tool_name,
+        tool_input,
+        commands,
+        session_id,
+        _host,
+        tier=id_tier,
+        policy=id_policy,
+        exempt=exempt_cmd,
+        raw_fields=raw_fields,
     )
     if kernel_blocked is not None:
         return kernel_blocked
     large_read = _large_read_reason(event, tool_name, tool_input)
     if large_read:
         return _deny(event, event_name, tool_name, large_read)
+    receipt_command, mutation, guard_reason = _command_guard_state(
+        event, event_name, commands, tool_name, tool_input, functions_source, functions_direct, session_id, identity_weak=(weak_identity or exempt_cmd)
+    )
+    if guard_reason:
+        return _deny(event, event_name, tool_name, guard_reason)
+    open_pr_block, open_pr_note = _open_pr_pretool(event, event_name, commands, skip_session_gates=(weak_identity or exempt_cmd))
+    if open_pr_block:
+        if "not valid UTF-8" in open_pr_block:
+            print(open_pr_block, file=sys.stderr)
+            return 2
+        return _deny(event, event_name, tool_name, open_pr_block)
+    if degrade_weak and not exempt_cmd:
+        gate_name = _degraded_required_gate_name(event_name, tool_name, tool_input, commands)
+        if gate_name:
+            _record_identity_health(_host, event_name, id_tier, id_policy, "deny", "CE_SESSION_REQUIRED_FOR_GATE", raw_fields, gate=gate_name)
+            audit = _identity_runtime_mod("identity_audit")
+            data_dir = _harness_user_data_dir()
+            msg = (
+                audit.format_gate_block_message(
+                    gate=gate_name,
+                    host=(os.environ.get("CHAOS_ENGINE_HOST", "").strip().lower() if _host == "unknown" else _host),
+                    python_bin=sys.executable,
+                    tool_path=str(data_dir / "current" / "tool.py"),
+                    data_dir=str(data_dir),
+                )
+                if audit is not None
+                else f"ChaosEngine blocked this action (CE_SESSION_REQUIRED_FOR_GATE, gate={gate_name})."
+            )
+            return _deny(event, event_name, tool_name, msg)
+    if weak_identity or exempt_cmd:
+        _record_identity_health(
+            _host,
+            event_name,
+            id_tier,
+            id_policy,
+            "allow",
+            "CE_OK" if exempt_cmd else "CE_IDENTITY_DEGRADED",
+            raw_fields,
+        )
+        if weak_identity and event_name not in {"Stop", "SubagentStop", "SubagentStart"}:
+            audit = _identity_runtime_mod("identity_audit")
+            si = _identity_runtime_mod("session_identity")
+            if audit is not None and si is not None:
+                if audit.should_emit_hourly_notice(si.default_state_dir(os.environ), _host):
+                    print(json.dumps({"additionalContext": audit.HOURLY_NOTICE}))
+                    return 0
+        if event_name == "Stop":
+            print("{}")
+        elif _preventive_event(event_name) and _host == "antigravity":
+            print(json.dumps({"decision": "allow"}))
+        return 0
+    _record_identity_health(_host, event_name, id_tier, id_policy, "allow", "CE_OK", raw_fields)
     token = _session_token(event_name, session_id)
     injected = _prompt_entry(event, event_name, session_id, _host)
     if injected is not None:
         return injected
     if _record_failed_result(event, event_name, commands, tool_name, session_id):
         return 0
-    receipt_command, mutation, guard_reason = _command_guard_state(
-        event, event_name, commands, tool_name, tool_input, functions_source, functions_direct, session_id
-    )
-    if guard_reason:
-        return _deny(event, event_name, tool_name, guard_reason)
-    open_pr_block, open_pr_note = _open_pr_pretool(event, event_name, commands)
-    if open_pr_block:
-        if "not valid UTF-8" in open_pr_block:
-            print(open_pr_block, file=sys.stderr)
-            return 2
-        return _deny(event, event_name, tool_name, open_pr_block)
     review_commit_error = _delegation_commit_review(event, event_name, tool_name, tool_input, commands)
     if review_commit_error:
         return _deny(event, event_name, tool_name, review_commit_error)
@@ -2288,6 +2537,7 @@ def _guarded_event(event: dict, host: str) -> int:
             delete_guard_reason(commands, cwd)
             or direct_memory_write_reason(str(event.get("tool_name", "")), tool_input, raw_commands)
             or _scope_freeze_guard_reason(str(event.get("tool_name", "")), tool_input, cwd)
+            or _anti_bypass_target_reason(str(event.get("tool_name", "")), tool_input, raw_commands, cwd)
         )
         if reason:
             native = str(event.get("hook_event_name") or event.get("hookEventName") or "")

@@ -461,6 +461,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_DISABLE_T3",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "1",
+      "optin": "opt-in",
+      "effect": "Set non-empty to disable process-fingerprint T3 identity fallback.",
+      "read_at": [
+        "runtime/session_identity.py:322"
+      ],
+      "since": "unknown"
+    },
+    {
       "name": "CHAOS_ENGINE_DISABLE_THERMAL_GUARD",
       "class": "internal",
       "type": "str",
@@ -498,6 +511,19 @@
         "bootstrap.py:5405",
         "bootstrap.py:6553",
         "packs/shaft/sync.py:432"
+      ],
+      "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_EFFECTIVE_IDENTITY_POLICY",
+      "class": "internal",
+      "type": "str",
+      "default": "strict",
+      "values": "strict, degrade",
+      "optin": "value",
+      "effect": "Internal resolved identity policy propagated from launch.py to kernel/guard.",
+      "read_at": [
+        "hooks/launch.py:820"
       ],
       "since": "unknown"
     },
@@ -650,6 +676,32 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_HOOKS",
+      "class": "user",
+      "type": "str",
+      "default": "unset",
+      "values": "off",
+      "optin": "opt-out",
+      "effect": "Set to off to disable all ChaosEngine user-layer hooks immediately.",
+      "read_at": [
+        "hooks/launch.py:786"
+      ],
+      "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_HOOKS_DISABLE_OWNER_CODE",
+      "class": "user",
+      "type": "bool",
+      "default": "0",
+      "values": "0, 1",
+      "optin": "opt-in",
+      "effect": "Require owner confirmation token before `tool.py hooks disable` runs.",
+      "read_at": [
+        "runtime/hooks_cli.py:92"
+      ],
+      "since": "unknown"
+    },
+    {
       "name": "CHAOS_ENGINE_HOOK_EVENT",
       "class": "internal",
       "type": "str",
@@ -664,6 +716,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_HOOK_LATENCY_N",
+      "class": "maint",
+      "type": "str",
+      "default": "30",
+      "values": "",
+      "optin": "value",
+      "effect": "Sample count for scripts/ci/hook_latency.py.",
+      "read_at": [
+        "scripts/ci/hook_latency.py:209"
+      ],
+      "since": "2026-12-05"
+    },
+    {
       "name": "CHAOS_ENGINE_HOOK_LAYER",
       "class": "internal",
       "type": "str",
@@ -676,19 +741,6 @@
         "hooks/lifecycle.py:759"
       ],
       "since": "2026-12-06"
-    },
-    {
-      "name": "CHAOS_ENGINE_HOOK_LATENCY_N",
-      "class": "maint",
-      "type": "str",
-      "default": "30",
-      "values": "",
-      "optin": "value",
-      "effect": "Sample count for scripts/ci/hook_latency.py.",
-      "read_at": [
-        "scripts/ci/hook_latency.py:209"
-      ],
-      "since": "2026-12-05"
     },
     {
       "name": "CHAOS_ENGINE_HOOK_PAYLOAD",
@@ -733,16 +785,15 @@
       "since": "unknown"
     },
     {
-      "name": "CHAOS_ENGINE_INSTALL_URL",
-      "class": "maint",
+      "name": "CHAOS_ENGINE_IDENTITY_POLICY",
+      "class": "user",
       "type": "str",
-      "default": "unset",
-      "values": "",
+      "default": "degrade",
+      "values": "degrade, strict",
       "optin": "value",
-      "effect": "unknown \u2014 see read site",
+      "effect": "Weak-identity hook policy: degrade (user-scope default) or strict.",
       "read_at": [
-        "install.sh:105",
-        "install.sh:106"
+        "runtime/identity_audit.py:157"
       ],
       "since": "unknown"
     },
@@ -758,6 +809,20 @@
         "installer/install_parts/03.py:1160"
       ],
       "since": "2026-12-07"
+    },
+    {
+      "name": "CHAOS_ENGINE_INSTALL_URL",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "unknown \u2014 see read site",
+      "read_at": [
+        "install.sh:105",
+        "install.sh:106"
+      ],
+      "since": "unknown"
     },
     {
       "name": "CHAOS_ENGINE_JOB",
@@ -1012,6 +1077,19 @@
       "since": "1.20261201.0"
     },
     {
+      "name": "CHAOS_ENGINE_OWNER_CONFIRM_TOKEN",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Owner confirmation token used when hooks.disable_requires_owner_code is enabled.",
+      "read_at": [
+        "runtime/hooks_cli.py:110"
+      ],
+      "since": "unknown"
+    },
+    {
       "name": "CHAOS_ENGINE_OWNER_FINISH_GOAL",
       "class": "user",
       "type": "str",
@@ -1025,6 +1103,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_PLAN_MUX",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Active in-terminal frozen-pane PTY multiplexer session token set for child shells (#756).",
+      "read_at": [
+        "harness/runtime/plan_pane.py:121"
+      ],
+      "since": "1.20261210.0"
+    },
+    {
       "name": "CHAOS_ENGINE_PLAN_TASK",
       "class": "user",
       "type": "str",
@@ -1036,6 +1127,19 @@
         "hooks/delegation_gate.py:1646"
       ],
       "since": "2026-12-07"
+    },
+    {
+      "name": "CHAOS_ENGINE_PLAN_TERMINAL_KEY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Explicit terminal-tab or pane isolation key scoping active plan bindings and watch sentinels.",
+      "read_at": [
+        "harness/runtime/plan_pane.py:217"
+      ],
+      "since": "1.20261210.0"
     },
     {
       "name": "CHAOS_ENGINE_PLATFORM",
@@ -1101,6 +1205,19 @@
         "runtime/dependencies_parts/00.py:76"
       ],
       "since": "1.20261201.0"
+    },
+    {
+      "name": "CHAOS_ENGINE_PROJECT_DIR",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "filesystem path",
+      "optin": "value",
+      "effect": "Preserves caller project root when tool.py retrieve delegates to the shared user-layer payload (#701).",
+      "read_at": [
+        "runtime/repo_layout.py:255"
+      ],
+      "since": "1.20261209.1"
     },
     {
       "name": "CHAOS_ENGINE_PROTECTED_CHECKOUTS",
@@ -1225,6 +1342,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_RESOLVED_IDENTITY",
+      "class": "internal",
+      "type": "str",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Internal resolved session identity <tier>:<id> from launch.py.",
+      "read_at": [
+        "hooks/launch.py:806"
+      ],
+      "since": "unknown"
+    },
+    {
       "name": "CHAOS_ENGINE_RESOLVE_ONLY",
       "class": "internal",
       "type": "str",
@@ -1303,6 +1433,20 @@
         "runtime/session_logs.py:19"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_SHAFT_AUTO_TOOLS",
+      "class": "user",
+      "type": "bool",
+      "default": "unset",
+      "values": "1|0",
+      "optin": "value",
+      "effect": "When 1, allow automatic SHAFT agentic tool provisioning (shaft-cli and shaft-mcp) in non-interactive/CI installs; when 0, skip it.",
+      "read_at": [
+        "packs/shaft/sync.py:685",
+        "packs/shaft/sync.py:756"
+      ],
+      "since": "1.20261206.15"
     },
     {
       "name": "CHAOS_ENGINE_SHAFT_FIXTURE_ORIGIN",
@@ -1384,6 +1528,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_STORE_MAX_WALL_SECONDS",
+      "class": "user",
+      "type": "int",
+      "default": "7200",
+      "values": "seconds >= 1",
+      "optin": "value",
+      "effect": "Upper wall-clock safety ceiling for long-running active MemPalace/Graphify refreshes (#697).",
+      "read_at": [
+        "runtime/stores_parts/00.py:1492"
+      ],
+      "since": "1.20261209.1"
+    },
+    {
       "name": "CHAOS_ENGINE_STORE_REGISTRY",
       "class": "maint",
       "type": "str",
@@ -1395,6 +1552,19 @@
         "runtime/stores.py:238"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CHAOS_ENGINE_STORE_WALL_SECONDS",
+      "class": "user",
+      "type": "int",
+      "default": "900",
+      "values": "seconds >= 1",
+      "optin": "value",
+      "effect": "Base wall-clock budget extended while a store refresh/mine command makes forward progress (#697).",
+      "read_at": [
+        "runtime/stores_parts/00.py:1487"
+      ],
+      "since": "1.20261209.1"
     },
     {
       "name": "CHAOS_ENGINE_TASKS_DIR",
@@ -1477,6 +1647,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_TOOL_PY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "path",
+      "optin": "value",
+      "effect": "Explicit user-scope tool.py CLI entrypoint path emitted by hooks and store hints (#748).",
+      "read_at": [
+        "harness/runtime/user_paths.py:304"
+      ],
+      "since": "1.20261210.0"
+    },
+    {
       "name": "CHAOS_ENGINE_UPSTREAM_REPO",
       "class": "user",
       "type": "str",
@@ -1504,6 +1687,19 @@
       "since": "unknown"
     },
     {
+      "name": "CHAOS_ENGINE_USER_HOOKS",
+      "class": "user",
+      "type": "csv",
+      "default": "unset",
+      "values": "",
+      "optin": "value",
+      "effect": "Hosts to wire hooks for at user scope, or none.",
+      "read_at": [
+        "runtime/user_layer.py:890"
+      ],
+      "since": "unknown"
+    },
+    {
       "name": "CHAOS_ENGINE_USER_LAUNCH",
       "class": "user",
       "type": "str",
@@ -1515,6 +1711,19 @@
         "runtime/user_layer.py:240"
       ],
       "since": "2026-12-07"
+    },
+    {
+      "name": "CHAOS_ENGINE_USER_OVERLAY",
+      "class": "maint",
+      "type": "str",
+      "default": "unset",
+      "values": "path",
+      "optin": "value",
+      "effect": "Overrides the project-relative user-overlay directory in tests and isolated probes (#753).",
+      "read_at": [
+        "harness/runtime/user_overlay.py:53"
+      ],
+      "since": "1.20261210.0"
     },
     {
       "name": "CHAOS_ENGINE_USER_PATHS",
@@ -1688,109 +1897,30 @@
       "since": "unknown"
     },
     {
-      "name": "CHAOS_ENGINE_SHAFT_AUTO_TOOLS",
-      "class": "user",
-      "type": "bool",
-      "default": "unset",
-      "values": "1|0",
-      "optin": "value",
-      "effect": "When 1, allow automatic SHAFT agentic tool provisioning (shaft-cli and shaft-mcp) in non-interactive/CI installs; when 0, skip it.",
-      "read_at": [
-        "packs/shaft/sync.py:685",
-        "packs/shaft/sync.py:756"
-      ],
-      "since": "1.20261206.15"
-    },
-    {
-      "name": "CHAOS_ENGINE_PROJECT_DIR",
+      "name": "CODEX_THREAD_ID",
       "class": "internal",
       "type": "str",
       "default": "unset",
-      "values": "filesystem path",
+      "values": "",
       "optin": "value",
-      "effect": "Preserves caller project root when tool.py retrieve delegates to the shared user-layer payload (#701).",
+      "effect": "Codex host thread identifier used as T0 session identity.",
       "read_at": [
-        "runtime/repo_layout.py:255"
+        "runtime/session_identity.py:30"
       ],
-      "since": "1.20261209.1"
+      "since": "unknown"
     },
     {
-      "name": "CHAOS_ENGINE_STORE_WALL_SECONDS",
-      "class": "user",
-      "type": "int",
-      "default": "900",
-      "values": "seconds >= 1",
-      "optin": "value",
-      "effect": "Base wall-clock budget extended while a store refresh/mine command makes forward progress (#697).",
-      "read_at": [
-        "runtime/stores_parts/00.py:1487"
-      ],
-      "since": "1.20261209.1"
-    },
-    {
-      "name": "CHAOS_ENGINE_STORE_MAX_WALL_SECONDS",
-      "class": "user",
-      "type": "int",
-      "default": "7200",
-      "values": "seconds >= 1",
-      "optin": "value",
-      "effect": "Upper wall-clock safety ceiling for long-running active MemPalace/Graphify refreshes (#697).",
-      "read_at": [
-        "runtime/stores_parts/00.py:1492"
-      ],
-      "since": "1.20261209.1"
-    },
-    {
-      "name": "CHAOS_ENGINE_TOOL_PY",
-      "class": "maint",
-      "type": "str",
-      "default": "unset",
-      "values": "path",
-      "optin": "value",
-      "effect": "Explicit user-scope tool.py CLI entrypoint path emitted by hooks and store hints (#748).",
-      "read_at": [
-        "harness/runtime/user_paths.py:304"
-      ],
-      "since": "1.20261210.0"
-    },
-    {
-      "name": "CHAOS_ENGINE_USER_OVERLAY",
-      "class": "maint",
-      "type": "str",
-      "default": "unset",
-      "values": "path",
-      "optin": "value",
-      "effect": "Overrides the project-relative user-overlay directory in tests and isolated probes (#753).",
-      "read_at": [
-        "harness/runtime/user_overlay.py:53"
-      ],
-      "since": "1.20261210.0"
-    },
-    {
-      "name": "CHAOS_ENGINE_PLAN_MUX",
-      "class": "maint",
+      "name": "OPENCODE_SESSION_ID",
+      "class": "internal",
       "type": "str",
       "default": "unset",
       "values": "",
       "optin": "value",
-      "effect": "Active in-terminal frozen-pane PTY multiplexer session token set for child shells (#756).",
+      "effect": "OpenCode host session identifier used as T0 session identity.",
       "read_at": [
-        "harness/runtime/plan_pane.py:121"
+        "runtime/session_identity.py:31"
       ],
-      "since": "1.20261210.0"
-    },
-    {
-      "name": "CHAOS_ENGINE_PLAN_TERMINAL_KEY",
-      "class": "maint",
-      "type": "str",
-      "default": "unset",
-      "values": "",
-      "optin": "value",
-      "effect": "Explicit terminal-tab or pane isolation key scoping active plan bindings and watch sentinels.",
-      "read_at": [
-        "harness/runtime/plan_pane.py:217"
-      ],
-      "since": "1.20261210.0"
+      "since": "unknown"
     }
   ]
 }

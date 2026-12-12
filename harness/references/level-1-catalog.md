@@ -89,6 +89,7 @@ sorted. Each row is a name, ≤2-line Use-when, and a path — no workflow dumps
 | Research receipt | Before implementation mutation; triage scales depth | [`research-receipt.md`](research-receipt.md) |
 | Retrieve-first | A store can shorten discovery; one bounded attempt | [`retrieve-first.md`](retrieve-first.md) |
 | Script-first | Multi-hop mechanical transforms belong in a script, not a tool chain | [`script-first.md`](harness-learn.md#script-first) |
+| Secure-by-design | Zero-trust mTLS/OIDC pairing, sealed CI/CD, ANR-proof mobile resilience, agentic CLI turn detection, mobile terminal UX | repo-only `../addons/secure-by-design/SKILL.md` |
 | Security audit | Audit a repository we own; load the body on demand | [`../skills/security-audit/SKILL.md`](../skills/security-audit/SKILL.md) |
 | Self-improve | Learning Session dual-track harness + product observations | [`../skills/self-improve/SKILL.md`](../skills/self-improve/SKILL.md) |
 | Self-improve master plan | Next-wave self-improve roadmap + Top 10 (post-Learning Session Stop gate); profile may extend under `profiles/<product>/references/` | [`self-improve-master-plan.md`](harness-learn.md#chaosengine-self-improve-master-plan) |

@@ -1575,7 +1575,9 @@ def _unpushed_mode_reason(event: dict, commands: tuple[str, ...], cwd: Path) -> 
     return ""
 
 
-def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ...]) -> str:
+def _safety_pretool_reason(
+    event: dict, event_name: str, commands: tuple[str, ...], *, skip_session_gates: bool = False,
+) -> str:
     """Specialized denies before entry_gate.check_pretool.
 
     Order: secret_guard, delete_guard, unpushed, bootstrap_parts, red_head_ci_analyst,
@@ -1592,9 +1594,10 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     deleted = delete_guard_reason(commands, cwd)
     if deleted:
         return deleted
-    unpushed = _unpushed_mode_reason(event, commands, cwd)
-    if unpushed:
-        return unpushed
+    if not skip_session_gates:
+        unpushed = _unpushed_mode_reason(event, commands, cwd)
+        if unpushed:
+            return unpushed
     bundle = generated_bundle_edit_reason(tool_name, tool_input, commands, root=cwd)
     if bundle:
         return bundle
@@ -1607,23 +1610,24 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     quality = _quality_gate_reason(event, event_name, tool_name, tool_input)
     if quality:
         return quality
-    intake = _architect_intake()
-    if intake is not None:
-        planned = intake.write_block(
-            tool_name,
-            cwd,
-            _event_session_id(event),
-            tool_input=tool_input,
-            commands=commands,
-        )
-        if planned:
-            return planned
-    approved = _plan_approval_reason()
-    if approved:
-        return approved
-    ledger = _decompose_first_block(event, event_name, tool_name, tool_input)
-    if ledger:
-        return ledger
+    if not skip_session_gates:
+        intake = _architect_intake()
+        if intake is not None:
+            planned = intake.write_block(
+                tool_name,
+                cwd,
+                _event_session_id(event),
+                tool_input=tool_input,
+                commands=commands,
+            )
+            if planned:
+                return planned
+        approved = _plan_approval_reason()
+        if approved:
+            return approved
+        ledger = _decompose_first_block(event, event_name, tool_name, tool_input)
+        if ledger:
+            return ledger
     if _open_pr_action(commands):
         _cap, problem = _open_pr_cap(cwd)
         if problem:
@@ -1631,15 +1635,18 @@ def _safety_pretool_reason(event: dict, event_name: str, commands: tuple[str, ..
     return ""
 
 
-def _open_pr_pretool(event: dict, event_name: str, commands: tuple[str, ...]) -> tuple[str, str | None]:
+def _open_pr_pretool(
+    event: dict, event_name: str, commands: tuple[str, ...], *, skip_session_gates: bool = False,
+) -> tuple[str, str | None]:
     """Return ``(deny reason, advisory)``. The advisory does not deny the command."""
-    safety = _safety_pretool_reason(event, event_name, commands)
+    safety = _safety_pretool_reason(event, event_name, commands, skip_session_gates=skip_session_gates)
     if safety:
         return safety, None
-    gated = entry_gate_pretool_reason(event, event_name)
-    if gated:
-        return gated, None
-    note_entrypoint_ack(event, event_name, commands)
+    if not skip_session_gates:
+        gated = entry_gate_pretool_reason(event, event_name)
+        if gated:
+            return gated, None
+        note_entrypoint_ack(event, event_name, commands)
     if not _preventive_event(event_name) or not _open_pr_action(commands):
         return "", None
     cwd = Path(str(event.get("cwd") or Path.cwd()))

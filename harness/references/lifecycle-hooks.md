@@ -227,3 +227,29 @@ to `stop_hook_active`.
 See [`hooks/guard.py`](../hooks/guard.py). The source repository pins the
 contract with `tests.scripts.test_chaos_engine_hook`. Adopters receive the
 same hook file through install.
+
+
+## Session-identity tiers and resilience
+
+ChaosEngine resolves hook session identity through a deterministic ladder (`runtime/session_identity.py`) and exports `CHAOS_ENGINE_RESOLVED_IDENTITY=<tier>:<id>` from `hooks/launch.py`:
+
+| Tier | Classification | Sources |
+| --- | --- | --- |
+| `T0` | Strong | Host payload (`session_id`, `sessionId`, `conversation_id`, `conversationId`) or host env (`GROK_SESSION_ID`, `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`) |
+| `T1` | Strong | Canonical `transcript_path` (`d1-<sha256>`) |
+| `T2` | Weak | Turn-scoped Cursor `generation_id` (`d2-<sha256>`) |
+| `T3` | Weak | Process + workspace fingerprint cached 12h with zero prompt/arg content (`a1-<sha256>`) |
+| `none` | Weak | No identity available (`scope_session_id("", agent_id)` returns `""`) |
+
+### Identity policy (`identity.policy`)
+
+- **User scope (`--layer user`):** defaults to `degrade`. Weak identity disables the lifecycle journal and session-keyed gates (`research-before-mutation`, `justification`, `architect`/`delegation`/`ethics` receipts, `plan` binding, `TodoWrite` mirror, `token_usage`) while keeping stateless guards (`delete_guard`, `direct_memory_write`, `scope_freeze`, `stash`, `rebase`, `test_quality`, `large_read`, anti-bypass) and `Stop` always ON. Receipt-gated actions (`git push`, PR create/merge) still fail with `CE_SESSION_REQUIRED_FOR_GATE`.
+- **Project scope:** defaults to `strict` for hosts whose `schemas/host-adapter.v1.json` `identity.reliability` is `verified`, and `degrade` for `unverified`/`none`.
+- **Exempt harness CLI commands:** `doctor`, `status`, `hooks status|probe|disable|enable`, `uninstall --scope user`, `repair`, and pinned `install --scope user` are permitted without strong identity once `runtime/exempt_commands.py` verifies syntax (no shell metacharacters or env prefixes), trusted binary/shim, non-symlink script path, and SHA-256 hash against `user-receipt.json`.
+- **Circuit breaker & unverified hooks:** `--user-hooks <csv|none>` (`CHAOS_ENGINE_USER_HOOKS`) opts in per host (`cursor` starts with `failClosed: false` until promoted after strong identity). After 3+ weak-identity denies within 60 seconds under `strict`, the launcher automatically shifts that host to `degrade` (`CE_CIRCUIT_BREAKER`).
+
+### Recovery from lockout
+
+1. Run `<python> <tool.py> hooks disable --host <host>` (or remove the host hook file's ChaosEngine entries referencing `hooks/launch.py`).
+2. Create sentinel `<data_dir>/hooks.disabled.<host>` (or `<data_dir>/hooks.disabled`), or set `CHAOS_ENGINE_HOOKS=off` before launching the host.
+3. Undo with `<python> <tool.py> hooks enable --host <host>`, and inspect telemetry with `<python> <tool.py> doctor` / `tool.py hooks status`.

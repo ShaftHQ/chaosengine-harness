@@ -1179,20 +1179,27 @@ BUNDLE_MANIFEST = "chaos-engine-bundle.json"
 
 def build_bundle(source: Path, commit: str, output: Path) -> Path:
     """Zip the portable source tree with a sha256 manifest for offline installs (#6415)."""
+    source = Path(source).resolve()
     source_files(source)  # same source validation as install
+    output = Path(output).resolve()
     files: dict[str, str] = {}
     output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(source.rglob("*")):
-            relative = path.relative_to(source)
-            if not path.is_file() or is_generated_python_cache(relative):
-                continue
-            if is_origin_only(relative) or is_nested_install_artifact(relative):
-                continue
-            reject_link_or_reparse(path)
-            files[relative.as_posix()] = file_sha256(path)
-            archive.write(path, relative.as_posix())
-        archive.writestr(BUNDLE_MANIFEST, json.dumps({"commit": commit, "files": files}, indent=2, sort_keys=True))
+    with tempfile.TemporaryDirectory(prefix="ce-bundle-") as tmp_dir:
+        staged_zip = Path(tmp_dir) / output.name
+        with zipfile.ZipFile(staged_zip, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(source.rglob("*")):
+                relative = path.relative_to(source)
+                if not path.is_file() or is_generated_python_cache(relative):
+                    continue
+                if is_origin_only(relative) or is_nested_install_artifact(relative):
+                    continue
+                if relative.parts[:1] == ("dist",) or path.resolve() == output:
+                    continue
+                reject_link_or_reparse(path)
+                files[relative.as_posix()] = file_sha256(path)
+                archive.write(path, relative.as_posix())
+            archive.writestr(BUNDLE_MANIFEST, json.dumps({"commit": commit, "files": files}, indent=2, sort_keys=True))
+        shutil.move(str(staged_zip), str(output))
     return output
 
 
@@ -1586,15 +1593,24 @@ def _install_user_scope(args) -> dict[str, object]:
     project = Path(args.project)
     project.mkdir(parents=True, exist_ok=True)
     before = {path.name for path in project.iterdir()}
-    result = user_layer.install_user_layer(
-        home=user_layer.user_home(),
-        project=project,
-        source=Path(getattr(args, "source", None) or checkout_root()),
-        commit=_user_layer_commit(args),
-        hosts=getattr(args, "user_hosts", None),
-        hooks=not getattr(args, "no_user_hooks", False),
-        dry_run=bool(getattr(args, "dry_run", False)),
-    )
+    raw_uhooks = getattr(args, "user_hooks", None)
+    env_uhooks = os.environ.get("CHAOS_ENGINE_USER_HOOKS", "").strip()
+    user_hooks_arg = raw_uhooks if raw_uhooks else ([env_uhooks] if env_uhooks else None)
+    try:
+        result = user_layer.install_user_layer(
+            home=user_layer.user_home(),
+            project=project,
+            source=Path(getattr(args, "source", None) or checkout_root()),
+            commit=_user_layer_commit(args),
+            hosts=getattr(args, "user_hosts", None),
+            hooks=not getattr(args, "no_user_hooks", False),
+            user_hooks=user_hooks_arg,
+            identity_policy=getattr(args, "identity_policy", None),
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
+    except user_layer.HookProbeError as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1) from error
     after = {path.name for path in project.iterdir()}
     if after - before:
         raise RuntimeError("CE_SCOPE_USER_WROTE_PROJECT")

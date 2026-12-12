@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Content-free identity audit log, circuit breaker, notices, and 4.5 formatter (#809)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+HOURLY_NOTICE = "host sent no session id; lifecycle gates OFF; stateless guards ON; run doctor"
+AUDIT_FILENAME = "identity-health.jsonl"
+POLICY_STATE_FILENAME = "identity-policy.json"
+CIRCUIT_BREAKER_THRESHOLD = 3
+CIRCUIT_BREAKER_WINDOW_SECONDS = 60
+DOCTOR_FAIL_THRESHOLD = 3
+DOCTOR_FAIL_WINDOW_SECONDS = 3600
+MESSAGE_MAX_BYTES = 1024
+
+_HOST_HOOK_FILES_DISPLAY = {
+    "claude": "~/.claude/settings.json",
+    "codex": "~/.codex/hooks.json",
+    "cursor": "~/.cursor/hooks.json",
+    "grok": "~/.grok/hooks/chaos-engine-user.json",
+    "gemini": "~/.gemini/settings.json",
+    "copilot": "~/.copilot/hooks/chaos-engine-user.json",
+    "opencode": "~/.config/opencode/plugins/chaos-engine.js",
+    "antigravity": "~/.agents/hooks.json",
+    "grok-bot": "host hook config",
+    "openbot": "host hook config",
+}
+
+_HOST_ENV_LABELS = {
+    "codex": "CODEX_THREAD_ID",
+    "grok": "GROK_SESSION_ID",
+    "opencode": "OPENCODE_SESSION_ID",
+}
+
+
+def append_health_event(
+    *,
+    state_root: Path,
+    host: str,
+    event: str,
+    tier: str,
+    source: str,
+    policy: str,
+    decision: str,
+    code: str,
+    raw_fields: Sequence[str] = (),
+    env_markers: Sequence[str] = (),
+    gate: str = "",
+    now: float | None = None,
+) -> None:
+    """Append a strictly content-free identity telemetry record."""
+    ts = int(time.time() if now is None else now)
+    record: dict[str, object] = {
+        "schemaVersion": 1,
+        "ts": ts,
+        "host": (host or "unknown").strip().lower(),
+        "event": event or "",
+        "tier": tier or "none",
+        "source": source or "none",
+        "strong": tier in {"T0", "T1"},
+        "policy": policy or "strict",
+        "decision": decision or "allow",
+        "code": code or "CE_OK",
+        "rawFields": [str(k) for k in raw_fields],
+        "envMarkers": [str(k) for k in env_markers],
+    }
+    if gate:
+        record["gate"] = gate
+    path = state_root / AUDIT_FILENAME
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+    except OSError:
+        return
+
+
+def _read_health_records(state_root: Path, max_lines: int = 2000) -> list[dict[str, object]]:
+    path = state_root / AUDIT_FILENAME
+    if not path.is_file() or path.is_symlink():
+        return []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-max_lines:]
+    except OSError:
+        return []
+    out: list[dict[str, object]] = []
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            out.append(obj)
+    return out
+
+
+def read_policy_state(state_root: Path) -> dict[str, object]:
+    path = state_root / POLICY_STATE_FILENAME
+    if not path.is_file() or path.is_symlink():
+        return {"schemaVersion": 1, "hosts": {}}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"schemaVersion": 1, "hosts": {}}
+    if not isinstance(doc, dict):
+        return {"schemaVersion": 1, "hosts": {}}
+    hosts = doc.get("hosts")
+    return {"schemaVersion": 1, "hosts": dict(hosts) if isinstance(hosts, dict) else {}}
+
+
+def _write_policy_state(state_root: Path, state: dict[str, object]) -> None:
+    path = state_root / POLICY_STATE_FILENAME
+    try:
+        state_root.mkdir(parents=True, exist_ok=True)
+        tmp = state_root / f".{POLICY_STATE_FILENAME}.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        return
+
+
+def reset_circuit_breaker(state_root: Path, host: str) -> None:
+    norm = host.strip().lower()
+    state = read_policy_state(state_root)
+    hosts = state.get("hosts", {})
+    if isinstance(hosts, dict) and norm in hosts:
+        del hosts[norm]
+        _write_policy_state(state_root, state)
+
+
+def effective_identity_policy(
+    *,
+    host: str,
+    layer: str,
+    state_root: Path,
+    data_root: Path,
+    env: Mapping[str, str] | None = None,
+    reliability: str | None = None,
+) -> str:
+    env_map = os.environ if env is None else env
+    norm = (host or "").strip().lower()
+    state = read_policy_state(state_root)
+    hosts = state.get("hosts", {})
+    if isinstance(hosts, dict):
+        entry = hosts.get(norm)
+        if isinstance(entry, dict) and entry.get("policy") == "degrade":
+            return "degrade"
+    env_val = str(env_map.get("CHAOS_ENGINE_IDENTITY_POLICY") or "").strip().lower()
+    if env_val in {"strict", "degrade"}:
+        return env_val
+    if layer == "user":
+        receipt_path = data_root / "user-receipt.json"
+        if receipt_path.is_file() and not receipt_path.is_symlink():
+            try:
+                rec = json.loads(receipt_path.read_text(encoding="utf-8"))
+                pol = str((rec if isinstance(rec, dict) else {}).get("identityPolicy") or "").strip().lower()
+                if pol in {"strict", "degrade"}:
+                    return pol
+            except (OSError, ValueError):
+                pass
+        return "degrade"
+    if reliability is not None:
+        return "strict" if reliability == "verified" else "degrade"
+    return "strict"
+
+
+def maybe_trip_circuit_breaker(
+    *,
+    state_root: Path,
+    host: str,
+    policy: str,
+    tier: str,
+    now: float | None = None,
+) -> bool:
+    """Switch host from strict to degrade after 3+ weak-identity denies within 60s."""
+    if policy != "strict" or tier not in {"T2", "T3", "none"}:
+        return False
+    norm = (host or "unknown").strip().lower()
+    ts = time.time() if now is None else float(now)
+    cutoff = ts - CIRCUIT_BREAKER_WINDOW_SECONDS
+    recent = 0
+    for rec in _read_health_records(state_root):
+        if (
+            str(rec.get("host") or "").lower() == norm
+            and float(rec.get("ts") or 0) >= cutoff
+            and rec.get("decision") == "deny"
+            and str(rec.get("code") or "").startswith("CE_SESSION_REQUIRED")
+            and rec.get("tier") in {"T2", "T3", "none"}
+        ):
+            recent += 1
+    if recent < CIRCUIT_BREAKER_THRESHOLD:
+        return False
+    state = read_policy_state(state_root)
+    hosts = state.setdefault("hosts", {})
+    if isinstance(hosts, dict):
+        hosts[norm] = {
+            "policy": "degrade",
+            "triggeredAt": int(ts),
+            "reason": "circuit-breaker",
+        }
+        _write_policy_state(state_root, state)
+    append_health_event(
+        state_root=state_root,
+        host=norm,
+        event="CircuitBreaker",
+        tier=tier,
+        source="circuit-breaker",
+        policy="degrade",
+        decision="allow",
+        code="CE_CIRCUIT_BREAKER",
+        now=ts,
+    )
+    return True
+
+
+def should_emit_hourly_notice(
+    state_root: Path,
+    host: str,
+    *,
+    now: float | None = None,
+    mark: bool = True,
+) -> bool:
+    safe_host = re.sub(r"[^a-z0-9_-]+", "_", (host or "unknown").strip().lower()) or "unknown"
+    marker = state_root / "identity" / f"notice-{safe_host}.ts"
+    ts = int(time.time() if now is None else now)
+    if marker.is_file() and not marker.is_symlink():
+        try:
+            prev = int(marker.read_text(encoding="utf-8").strip() or "0")
+            if ts - prev < 3600:
+                return False
+        except (OSError, ValueError):
+            pass
+    if mark:
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{ts}\n", encoding="utf-8")
+        except OSError:
+            pass
+    return True
+
+
+def format_gate_block_message(
+    *,
+    gate: str,
+    host: str,
+    python_bin: str = "python3",
+    tool_path: str = "tool.py",
+    hook_file: str = "",
+    data_dir: str = "",
+) -> str:
+    """Format the <=1 KB Section 4.5 recovery message."""
+    norm = (host or "unknown").strip().lower()
+    env_label = _HOST_ENV_LABELS.get(norm, "GROK_SESSION_ID")
+    hf = hook_file or _HOST_HOOK_FILES_DISPLAY.get(norm, "host hook config")
+    dd = data_dir or "~/.local/share/chaos-engine"
+
+    def _render(py_s: str, tool_s: str, hf_s: str, dd_s: str) -> str:
+        return (
+            f"ChaosEngine blocked this action (CE_SESSION_REQUIRED_FOR_GATE, gate={gate}).\n"
+            f'Why: host "{norm}" sent no session id (tried: session_id, conversation_id, {env_label}, transcript_path, process fingerprint), so "{gate}" cannot confirm the required earlier step happened in this session.\n'
+            "Not affected: read-only commands, ChaosEngine doctor/install/repair/uninstall, and all other commands.\n"
+            f"Fix: `{py_s} {tool_s} doctor --host {norm}`, or `{py_s} {tool_s} hooks disable --host {norm}` (undo: `hooks enable`).\n"
+            f"If every command is blocked: remove this host's ChaosEngine entries from {hf_s}, or create {dd_s}/hooks.disabled.{norm}, from any editor or terminal outside the agent."
+        )
+
+    msg = _render(python_bin, tool_path, hf, dd)
+    if len(msg.encode("utf-8")) <= MESSAGE_MAX_BYTES:
+        return msg
+    msg = _render(Path(python_bin).name, "tool.py", Path(hf).name if "/" in hf else hf, "~/.../chaos-engine")
+    encoded = msg.encode("utf-8")
+    if len(encoded) > MESSAGE_MAX_BYTES:
+        msg = encoded[: MESSAGE_MAX_BYTES - 3].decode("utf-8", errors="ignore") + "..."
+    return msg
+
+
+def summarize_host_health(
+    state_root: Path,
+    host: str,
+    *,
+    policy: str = "degrade",
+    now: float | None = None,
+) -> dict[str, object]:
+    """Compute Doctor `identity:<host>` status and metrics (#809 Section 4.8)."""
+    norm = (host or "unknown").strip().lower()
+    ts = time.time() if now is None else float(now)
+    hour_ago = ts - DOCTOR_FAIL_WINDOW_SECONDS
+    records = [r for r in _read_health_records(state_root) if str(r.get("host") or "").lower() == norm]
+    tiers: dict[str, int] = {}
+    raw_fields: set[str] = set()
+    env_markers: set[str] = set()
+    recent_denies = 0
+    recent_weak = 0
+    recent_strong = 0
+    last_deny: dict[str, object] | None = None
+    for rec in records:
+        tier = str(rec.get("tier") or "none")
+        tiers[tier] = tiers.get(tier, 0) + 1
+        for f in rec.get("rawFields", []) if isinstance(rec.get("rawFields"), list) else ():
+            raw_fields.add(str(f))
+        for m in rec.get("envMarkers", []) if isinstance(rec.get("envMarkers"), list) else ():
+            env_markers.add(str(m))
+        rec_ts = float(rec.get("ts") or 0)
+        code = str(rec.get("code") or "")
+        if rec.get("decision") == "deny":
+            last_deny = {
+                "ts": rec.get("ts"),
+                "code": code,
+                "gate": rec.get("gate", ""),
+                "tier": tier,
+            }
+            if rec_ts >= hour_ago and code.startswith("CE_SESSION_REQUIRED"):
+                recent_denies += 1
+        if rec_ts >= hour_ago or len(records) <= 20:
+            if tier in {"T0", "T1"}:
+                recent_strong += 1
+            elif tier in {"T2", "T3", "none"}:
+                recent_weak += 1
+
+    if recent_denies >= DOCTOR_FAIL_THRESHOLD:
+        state = "recovery-required"
+    elif recent_weak > 0:
+        state = "degraded"
+    elif recent_strong > 0:
+        state = "healthy"
+    else:
+        state = "unknown"
+
+    return {
+        "host": norm,
+        "state": state,
+        "policy": policy,
+        "tiers": tiers,
+        "rawFields": sorted(raw_fields),
+        "envMarkers": sorted(env_markers),
+        "recentDenies": recent_denies,
+        "lastDeny": last_deny,
+    }

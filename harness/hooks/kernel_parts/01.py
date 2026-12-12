@@ -239,11 +239,43 @@ def mirror_todo_tool(
         return False
 
 
+def _load_runtime_mod(module_name: str):
+    import importlib.util
+
+    cached = sys.modules.get(f"_ce_k_{module_name}")
+    if cached is not None:
+        return cached
+    overlay = Path(__file__).resolve().parents[1]
+    for cand in (overlay / "runtime" / f"{module_name}.py", overlay / f"{module_name}.py"):
+        if cand.is_file() and not cand.is_symlink():
+            spec = importlib.util.spec_from_file_location(f"_ce_k_{module_name}", cand)
+            if spec is not None and spec.loader is not None:
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[f"_ce_k_{module_name}"] = mod
+                spec.loader.exec_module(mod)
+                return mod
+    return None
+
+
+def _is_weak_event_identity(event: HookEvent) -> bool:
+    return (not event.session_id) or (getattr(event, "identity_tier", "T0") in {"T2", "T3", "none"})
+
+
+def _command_is_exempt(event: HookEvent) -> bool:
+    exempt_mod = _load_runtime_mod("exempt_commands")
+    if exempt_mod is None:
+        return False
+    return bool(exempt_mod.is_exempt_tool_call(event.tool_name, event.tool_input))
+
+
 def evaluate(
-    event: HookEvent, snapshot: HarnessSnapshot | None = None,
+    event: HookEvent,
+    snapshot: HarnessSnapshot | None = None,
     rules: tuple[Rule, ...] = RULES,
+    identity_policy: str | None = None,
 ) -> EvaluationReport:
-    if event.name == "PostToolUse":
+    weak_identity = _is_weak_event_identity(event)
+    if event.name == "PostToolUse" and not weak_identity:
         ev_cwd = str(getattr(event, "cwd", "") or "").strip()
         mirror_todo_tool(
             event.tool_name,
@@ -251,7 +283,13 @@ def evaluate(
             session_id=event.session_id,
             root=Path(ev_cwd) if ev_cwd else None,
         )
-    if event.session_id and event.name in {"PreToolUse", "PostToolUse", "PostToolUseFailure"}:
+    policy = (
+        identity_policy
+        or os.environ.get("CHAOS_ENGINE_EFFECTIVE_IDENTITY_POLICY")
+        or os.environ.get("CHAOS_ENGINE_IDENTITY_POLICY")
+        or "strict"
+    ).strip().lower()
+    if (not weak_identity) and event.session_id and event.name in {"PreToolUse", "PostToolUse", "PostToolUseFailure"}:
         import importlib.util
         import sys
 
@@ -337,6 +375,31 @@ def evaluate(
         key=lambda rule: (-rule.priority, rule.code),
     )
     for rule in applicable:
+        if rule.code == "CE_SESSION_REQUIRED" and _predicate_matches(rule.predicate_code, event):
+            if _command_is_exempt(event):
+                return EvaluationReport(
+                    host=event.host,
+                    event=event.name,
+                    phase=current_phase,
+                    decision="allow",
+                    diagnostic_code="CE_OK",
+                    reason="Exempt harness CLI command permitted without strong session identity.",
+                    remedy=None,
+                    terminal_reason=None,
+                    facts_used=observed.used_facts,
+                )
+            if policy == "degrade":
+                return EvaluationReport(
+                    host=event.host,
+                    event=event.name,
+                    phase=current_phase,
+                    decision="allow",
+                    diagnostic_code="CE_IDENTITY_DEGRADED",
+                    reason="Weak host identity: lifecycle gating deferred to stateless and receipt gates.",
+                    remedy=None,
+                    terminal_reason=None,
+                    facts_used=observed.used_facts,
+                )
         if _predicate_matches(rule.predicate_code, event):
             diagnostic_code = rule.code
             decision = rule.decision
@@ -606,10 +669,11 @@ def evaluate_session(
     journal: EffectJournal,
     snapshot: HarnessSnapshot | None = None,
     rules: tuple[Rule, ...] = RULES,
+    identity_policy: str | None = None,
 ) -> EvaluationReport:
     """Evaluate and persist one session transition under the journal lock."""
-    if not event.session_id:
-        return evaluate(event, snapshot, rules)
+    if _is_weak_event_identity(event):
+        return evaluate(event, snapshot, rules, identity_policy=identity_policy)
     with journal._lock():
         records = journal._records_unlocked(event.session_id)
         current_phase = next(
@@ -622,7 +686,7 @@ def evaluate_session(
             ),
             "ReadOnly",
         )
-        report = evaluate(replace(event, phase=current_phase), snapshot, rules)
+        report = evaluate(replace(event, phase=current_phase), snapshot, rules, identity_policy=identity_policy)
         if report.phase != current_phase:
             journal._append_unlocked(
                 Effect(
