@@ -33,10 +33,12 @@ def _coerce_pid(pid: object) -> int | None:
 
 
 def _read_proc_stat(pid: int, *, proc_root: Path | None = None) -> list[str]:
-    proot = Path("/proc") if proc_root is None else Path(proc_root)
+    if proc_root is None and os.name == "nt":
+        return []
     try:
+        proot = Path("/proc") if proc_root is None else Path(proc_root)
         stat = (proot / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except (OSError, NotImplementedError, TypeError):
         return []
     rparen = stat.rfind(")")
     if rparen < 0:
@@ -183,13 +185,15 @@ def process_cmdline(pid: object, *, proc_root: Path | None = None) -> str:
     number = _coerce_pid(pid)
     if number is None:
         return ""
-    proot = Path("/proc") if proc_root is None else Path(proc_root)
+    if proc_root is None and os.name == "nt":
+        return _win_process_image(number)
     try:
+        proot = Path("/proc") if proc_root is None else Path(proc_root)
         raw = (proot / str(number) / "cmdline").read_bytes()
         text = raw.replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
         if text:
             return text
-    except OSError:
+    except (OSError, NotImplementedError, TypeError):
         pass
     if proc_root is None and os.name != "nt":
         ps = shutil.which("ps")
@@ -251,9 +255,10 @@ def process_matches_daemon(
             return False
     if proc_root is None and os.name == "nt":
         image = _win_process_image(number).casefold()
-        if not expected_start_token and "python" not in Path(image).name and "hook_daemon" not in image:
+        base = os.path.basename(image)
+        if not expected_start_token and "python" not in base and "hook_daemon" not in image:
             return False
-        if image and "python" not in Path(image).name and "hook_daemon" not in image and "chaos" not in image:
+        if image and "python" not in base and "hook_daemon" not in image and "chaos" not in image:
             return False
         return True
     cmdline = process_cmdline(number, proc_root=proc_root)
