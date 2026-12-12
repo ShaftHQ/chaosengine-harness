@@ -20,6 +20,6 @@ Human documentation follows the four Diátaxis quadrants. Agents read one minima
 
 ## Agents & Visual Media
 
-- **Agent Surfaces:** [AGENTS.md](../AGENTS.md), [llms.txt](../llms.txt), [Agent reference](agents/reference.md), and [Brain node](guides/brain-node.md).
+- **Agent Surfaces:** [AGENTS.md](../AGENTS.md), [llms.txt](../llms.txt), [Agent reference](agents/reference.md), [Brain node](guides/brain-node.md), [Grok Bot](guides/tools/grok-bot.md), and [OpenBot](guides/tools/openbot.md).
 - **Visual Brand & Media:** [Quantum Mandate brand guide](brand/BRAND.md), [Hero demo SVG](assets/chaosengine-hero-demo.svg), and [Hook pipeline SVG](assets/chaosengine-hook-pipeline.svg).
 - **Architecture & Loop:** [Overview](guides/overview.md) and [Architecture & trust boundaries](guides/architecture.md).

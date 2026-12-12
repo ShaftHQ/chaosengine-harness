@@ -447,9 +447,11 @@ def _submit_learning_locked(state: Path, learning_id: str, *, runner=subprocess.
 def default_learning_state(project: Path | None = None) -> Path:
     here = (project or Path.cwd()).resolve()
     for candidate in (here, *here.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
+        ):
             return candidate / ".chaos-engine-state" / "learning"
     return here / ".chaos-engine-state" / "learning"
 
@@ -535,9 +537,11 @@ def learning_metrics(
     """Zero-LLM closed-loop metrics over queue + session ledgers (#5653)."""
     root = (project or Path.cwd()).resolve()
     for candidate in (root, *root.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
+        ):
             root = candidate
             break
     learning_state = Path(state) if state is not None else default_learning_state(root)

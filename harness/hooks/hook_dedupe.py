@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
-import importlib.util
 import json
-import time
-from pathlib import Path
 import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypeVar
+
+_T = TypeVar("_T")
+
 
 def _ce_loader_mod():
     try:
@@ -28,7 +33,7 @@ def _ce_loader_mod():
             return _part_loader
 
 
-def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+def _ce_load_module(module_name: str, path, *, cache: bool = True, check_mtime: bool = True):
     return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
 
 
@@ -46,10 +51,33 @@ def _dedupe_path(project: Path) -> Path:
     return Path(project) / ".chaos-engine-state" / "hook-dedupe.json"
 
 
-def _write(path: Path, payload: dict) -> None:
+def _atomic_io():
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
-    module = _ce_load_module("ce_atomic_io_hook_dedupe", helper)
-    module.atomic_write_json(path, payload, indent=None)
+    return _ce_load_module("ce_atomic_io_hook_dedupe", helper)
+
+
+def _write(path: Path, payload: dict) -> None:
+    text = json.dumps(payload, indent=None, sort_keys=True) + "\n"
+    _atomic_io().atomic_write_text(path, text, fsync=False)
+
+
+def _state_lock(path: Path):
+    """Acquire cross-process advisory file lock via atomic_io.file_lock()."""
+    return _atomic_io().file_lock(path)
+
+
+def _update_rows(path: Path, mutator: Callable[[list[dict]], tuple[bool, list[dict], _T]]) -> _T:
+    """Serialized read-modify-write helper for the hook-dedupe cache."""
+    with _state_lock(path):
+        rows: list[dict] = []
+        if path.is_file():
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("rows"), list):
+                rows = [row for row in loaded["rows"] if isinstance(row, dict)]
+        changed, updated_rows, result = mutator(rows)
+        if changed:
+            _write(path, {"rows": updated_rows[-_CAP:]})
+        return result
 
 
 def _key(host: str, event_name: str, session_id: str | None, tool_call_id: str | None, digest: str, window_s: float) -> str:
@@ -85,25 +113,25 @@ def already_emitted(
         return False
     path = _dedupe_path(Path(project))
     now = time.time()
-    try:
-        rows: list[dict] = []
-        if path.is_file():
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("rows"), list):
-                rows = [row for row in loaded["rows"] if isinstance(row, dict)]
+    key = _key(host, event_name, session_id or "", tool_call_id or "", content_digest, window_s)
+    record_key = f"{layer}|{key}" if layer in {"user", "project"} else key
+
+    def _mutate(rows: list[dict]) -> tuple[bool, list[dict], bool]:
         fresh = [row for row in rows if now - float(row.get("t") or 0) <= _TTL_S]
-        key = _key(host, event_name, session_id or "", tool_call_id or "", content_digest, window_s)
-        record_key = f"{layer}|{key}" if layer in {"user", "project"} else key
         seen = any(row.get("k") == record_key for row in fresh)
         project_seen = any(row.get("k") == f"project|{key}" for row in fresh)
+        changed = False
         if not seen:
             fresh.append({"k": record_key, "t": now})
-            _write(path, {"rows": fresh[-_CAP:]})
+            changed = True
         if layer == "user":
-            return project_seen
+            return changed, fresh, project_seen
         if layer == "project":
-            return False
-        return seen
+            return changed, fresh, False
+        return changed, fresh, seen
+
+    try:
+        return _update_rows(path, _mutate)
     except (OSError, ValueError, TypeError):
         return False
 

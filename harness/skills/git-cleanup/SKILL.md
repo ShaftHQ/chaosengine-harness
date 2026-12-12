@@ -1,6 +1,6 @@
 ---
 name: git-cleanup
-description: "Use for dirty worktree or stray branch cleanup. Ask first unless unattended."
+description: "Use when cleaning dirty worktrees or stray branches (ask first)."
 permissions:
   - bash
   - read

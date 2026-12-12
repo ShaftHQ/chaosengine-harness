@@ -58,7 +58,7 @@ SESSION_START_MAX_BYTES = 4096
 # Parity smoke in test_builder_stays_under_byte_budget_and_omits_skill_bodies:
 # len(context) // 4 <= 512. Compact the identity body before crossing it.
 _SESSION_START_SOFT_TOKENS = 512
-_IDENTITY_RELATIVES = ("identity.md", "harness/identity.md", ".chaos-engine/identity.md", "chaos-engine/identity.md")
+_IDENTITY_RELATIVES = ("identity.md", "harness/identity.md", ".chaos-engine/identity.md")
 _IDENTITY_SECTIONS = frozenset({"truth", "principles"})
 _LINK_TARGET = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -68,7 +68,7 @@ TOKEN_BUDGET_MODES = {
         "read_line_budget": 80,
         "guidance": (
             "Token budget ultra-lean: ≤80-line excerpts; one search; script-first. "
-            "Details: chaos-engine/references/token-budget-modes.md"
+            "Details: .chaos-engine/references/token-budget-modes.md"
         ),
     },
     "balanced": {
@@ -76,7 +76,7 @@ TOKEN_BUDGET_MODES = {
         "guidance": (
             "Token budget balanced (default): ≤200-line excerpts; narrow once after "
             "truncation; prefer path+excerpt over dumps; script-first when multi-hop. "
-            "Details: chaos-engine/references/token-budget-modes.md"
+            "Details: .chaos-engine/references/token-budget-modes.md"
         ),
     },
     "deep": {
@@ -85,7 +85,7 @@ TOKEN_BUDGET_MODES = {
             "Token budget deep: ≤400-line excerpts; allow a second discriminating pass "
             "before deciding; spill large tool output to disk; still prefer script-first "
             "for mechanical transforms; keep safety and negation intact. "
-            "Details: chaos-engine/references/token-budget-modes.md"
+            "Details: .chaos-engine/references/token-budget-modes.md"
         ),
     },
 }
@@ -215,7 +215,6 @@ def _skill_relatives(name: str) -> tuple[str, ...]:
         f"vendor/{name}/skills/{name}/SKILL.md",
         f"plugins/{name}/skills/{name}/SKILL.md",
         f"{name}/skills/{name}/SKILL.md",
-        f"chaos-engine/vendor/{name}/skills/{name}/SKILL.md",
     )
 
 
@@ -236,7 +235,6 @@ def _workspace_locator(path: Path) -> str:
     anchors = (
         Path(".agents/skills/chaos-engine/SKILL.md"),
         Path(".chaos-engine/skills/chaos-engine/SKILL.md"),
-        Path("chaos-engine/skills/chaos-engine/SKILL.md"),
         Path("skills/chaos-engine/SKILL.md"),
         Path("harness/skills/chaos-engine/SKILL.md"),
     )
@@ -421,7 +419,6 @@ def _entry_gate():
 def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> None:
     """CLI twin of `tool.py entry --full`: SessionStart re-injects the cards, so write the same load stamp."""
     installed = Path(__file__).resolve().parents[1]
-    tool_path = installed / "tool.py"
     stopped = read_stopped_companions(session_id)
     pillars = active_pillars(session_id)
     if session_id or project is not None or installed.name == ".chaos-engine":
@@ -448,22 +445,13 @@ def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> Non
                 + "\n",
                 encoding="utf-8",
             )
-    if not tool_path.is_file():
+    stamp_mod_path = _overlay_module("load_stamp.py")
+    if not stamp_mod_path.is_file():
         return
-    is_payload = installed.name == ".chaos-engine"
-    if not is_payload:
-        up_path = _overlay_module("user_paths.py")
-        if up_path.is_file():
-            import importlib.util as _ilu
-
-            mod = _ce_load_module("ce_user_paths_stamp_lc", up_path)
-            is_payload = bool(mod.is_user_payload_root(installed))
-    if not is_payload:
+    stamp_mod = _ce_load_module("ce_load_stamp_lc", stamp_mod_path)
+    if not stamp_mod.has_stamp_gate(installed):
         return
-    import importlib.util
-
-    module = _ce_load_module("_chaos_engine_tool_stamp", tool_path)
-    module.write_entry_stamp(installed, " ".join(f"stop {name}" for name in sorted(stopped)))
+    stamp_mod.write_entry_stamp(installed, " ".join(f"stop {name}" for name in sorted(stopped)))
 
 
 def _tool_output_store():
@@ -535,9 +523,10 @@ def _read_identity(path: Path) -> str | None:
         return None
 
 
-def _identity_principle_lines(text: str, *, compact: bool) -> str:
-    """Truth and Principles bullets. Wrapped continuations become one line each."""
+def _identity_principle_lines(text: str, *, compact: bool, ultra_lean: bool = False) -> str:
+    """Truth and Principles bullets. Ultra-lean trims Principles to keep context smaller than deep."""
     cleaned = _HTML_COMMENT.sub("", text)
+    allowed_sections = frozenset({"truth"}) if ultra_lean else _IDENTITY_SECTIONS
     section = ""
     bullets: list[str] = []
     for raw in cleaned.splitlines():
@@ -547,14 +536,14 @@ def _identity_principle_lines(text: str, *, compact: bool) -> str:
         stripped = raw.strip()
         if not stripped or stripped.startswith("Refine outside"):
             continue
-        if section not in _IDENTITY_SECTIONS:
+        if section not in allowed_sections:
             continue
         if stripped.startswith("- "):
             bullets.append(stripped)
         elif bullets and raw[:1].isspace():
             bullets[-1] = f"{bullets[-1]} {stripped}"
     rendered = "\n".join(bullets)
-    if compact:
+    if compact or ultra_lean:
         rendered = _LINK_TARGET.sub(r"\1", rendered)
     return rendered
 
@@ -567,7 +556,13 @@ def _identity_over_hard(rendered: str) -> bool:
     return len(rendered.encode("utf-8")) > SESSION_START_MAX_BYTES
 
 
-def _identity_context_block(base: str, suffix: str = "", *, prefer_compact: bool = False) -> str:
+def _identity_context_block(
+    base: str,
+    suffix: str = "",
+    *,
+    prefer_compact: bool = False,
+    ultra_lean: bool = False,
+) -> str:
     """Identity body, or the path locator when the file is missing or too wide."""
     match = _identity_match()
     locator = match[0] if match else None
@@ -578,9 +573,12 @@ def _identity_context_block(base: str, suffix: str = "", *, prefer_compact: bool
     if not text:
         return fallback
     header = f"Identity (`{locator}`):"
-    full_body = _identity_principle_lines(text, compact=False)
-    compact_body = _identity_principle_lines(text, compact=True)
-    bodies = (compact_body, full_body) if prefer_compact else (full_body, compact_body)
+    if ultra_lean:
+        bodies = (_identity_principle_lines(text, compact=True, ultra_lean=True),)
+    else:
+        full_body = _identity_principle_lines(text, compact=False)
+        compact_body = _identity_principle_lines(text, compact=True)
+        bodies = (compact_body, full_body) if prefer_compact else (full_body, compact_body)
     for body in bodies:
         if not body:
             continue
@@ -740,7 +738,7 @@ def session_start_context(
         if name in stopped:
             continue
         locator = (
-            _locate((card, f".chaos-engine/{card}", f"chaos-engine/{card}"))
+            _locate((card, f".chaos-engine/{card}"))
             or f".chaos-engine/{card}"
         )
         if locator not in cards:
@@ -762,17 +760,15 @@ def session_start_context(
         if path is not None:
             parts.append(
                 "Advisory companion (design/structure): load "
-                f"`{_workspace_locator(path).removeprefix('chaos-engine/')}`"
+                f"`{_workspace_locator(path)}`"
             )
     ethics = _locate((
         "companions/ethics-card.md",
         ".chaos-engine/companions/ethics-card.md",
-        "chaos-engine/companions/ethics-card.md",
     )) or ".chaos-engine/companions/ethics-card.md"
     budget_doc = _locate((
         "references/token-budget-modes.md",
         ".chaos-engine/references/token-budget-modes.md",
-        "chaos-engine/references/token-budget-modes.md",
     )) or ".chaos-engine/references/token-budget-modes.md"
     eff_project = project if project is not None else Path.cwd()
     budget_info = _context_budget_info(project=eff_project)
@@ -781,16 +777,16 @@ def session_start_context(
             _locate((
                 "companions/micro-worker.md",
                 ".chaos-engine/companions/micro-worker.md",
-                "chaos-engine/companions/micro-worker.md",
             ))
             or ".chaos-engine/companions/micro-worker.md"
         )
         parts.append(f"Loop card: `{micro_locator}`")
     intake = "Intake: vague->rephrase; large->spec."
+    token_mode = resolve_token_budget_mode(project=eff_project)
     tail = [
         intake,
         f"Ethics: `{ethics}`",
-        f"Token budget: {resolve_token_budget_mode(project=eff_project)}",
+        f"Token budget: {token_mode}",
         f"Details: `{budget_doc}`",
     ]
     if budget_info.get("line"):
@@ -800,9 +796,10 @@ def session_start_context(
     try:
         retro_path = _overlay_module("retro_ledger.py")
         if retro_path.is_file():
-            import importlib.util as _ilu
-
             _rmod = _ce_load_module("ce_retro_ledger_ss", retro_path)
+            if effective_event == "SessionStart" and hasattr(_rmod, "decrement_deferred_sessions"):
+                with contextlib.suppress(Exception):
+                    _rmod.decrement_deferred_sessions(eff_project)
             retro_digest = _rmod.wake_up_digest(eff_project, max_bytes=320)
     except Exception:
         retro_digest = ""
@@ -815,7 +812,10 @@ def session_start_context(
         fit_tail.append(retro_digest)
     parts.append(
         _identity_context_block(
-            base, "\n".join(fit_tail), prefer_compact=bool(hint_probe or brain_card)
+            base,
+            "\n".join(fit_tail),
+            prefer_compact=bool(hint_probe or brain_card),
+            ultra_lean=(token_mode == "ultra-lean"),
         )
     )
     parts.extend(tail)

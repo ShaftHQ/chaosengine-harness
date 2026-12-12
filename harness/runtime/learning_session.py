@@ -203,7 +203,20 @@ def protect_identity_truth_if_present(project, before: bytes | None, after: byte
 
 # #6201: instruction-only hosts have no read gate or Stop hook; their research
 # receipt `retrieve:` field is checked here and flagged, never blocking.
-INSTRUCTION_ONLY_HOSTS = ("grok-bot", "independent-bot")
+def _load_instruction_only_hosts() -> tuple[str, ...]:
+    path = Path(__file__).resolve().with_name("install_options.py")
+    if path.is_file():
+        try:
+            mod = _ce_load_module("ce_install_options_canonical", path, cache=True)
+            raw = getattr(mod, "INSTRUCTION_ONLY_HOST_IDS", ())
+            if raw:
+                return tuple(raw)
+        except Exception:
+            pass
+    return ("grok-bot", "independent-bot", "openbot")
+
+
+INSTRUCTION_ONLY_HOSTS = _load_instruction_only_hosts()
 RESEARCH_RECEIPT_SINK = ".chaos-engine-state/research-receipt.md"
 RETRIEVE_LEDGER = ".chaos-engine-state/retrieve-justification.json"
 

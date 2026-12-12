@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Use for design judgement: requirements, trade-offs, ADR, contracts, resilience, security, observability, debug, review."
+description: "Use for design judgement: requirements, ADRs, contracts, debug."
 license: MIT
 permissions:
   - read

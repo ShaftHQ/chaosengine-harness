@@ -829,5 +829,7 @@ def _probe_degraded_retrieves(project: Path) -> list[dict[str, object]]:
             reports.append({"store": store, "status": "degraded", "reason": "probe-failed"})
             continue
         if isinstance(receipt, dict):
+            if receipt.get("store") != store:
+                receipt = {**receipt, "store": store}
             reports.append(receipt)
     return reports
