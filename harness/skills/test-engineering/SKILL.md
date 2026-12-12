@@ -26,7 +26,6 @@ Hub. One spoke or one L2 reference.
 | Flake, CTRF, JUnit, Allure, 29119 | [test-report-flake.md](references/test-report-flake.md) |
 | Builders, seeding & isolation | [test-data-builders-and-seeding.md](references/test-data-builders-and-seeding.md) |
 | 19-domain map, TestNG, JUnit, data | [domain-mindmap.md](references/domain-mindmap.md) |
-| Per-stage gates and layered checks for any workflow | [stage-gates.md](../../references/stage-gates.md) |
 
 ## Elsewhere
 
