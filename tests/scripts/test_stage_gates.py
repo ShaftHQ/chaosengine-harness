@@ -114,7 +114,9 @@ def test_edge_cases_and_cli(tmp_path):
 def test_coverage_map():
     spec = copy.deepcopy(BASE)
     spec["final_gate"]["gates"][0]["covers"] = []
-    assert "| r | blocker | input, unit | a, b | a | no |" in sg.coverage(spec)
+    cov = sg.coverage(spec)
+    assert "| r | blocker | input, unit | a, b | a | no |" in cov
+    assert "Shift-left ratio: 1/1 (100%)" in cov
 
 
 def test_run_stops_early_and_pauses_on_manual(tmp_path):

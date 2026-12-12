@@ -158,6 +158,10 @@ def coverage(spec):
     lines = [f"# Coverage: {spec.get('workflow')}", "", "| Risk | Severity | Layers | Stages | Earliest | One layer |", "| --- | --- | --- | --- | --- | --- |"]
     for r, (sev, lay, st) in rows.items():
         lines.append(f"| {r} | {sev} | {', '.join(str(x) for x in lay) or '-'} | {', '.join(str(x) for x in st) or '-'} | {min(st, key=order.index) if st else 'NONE'} | {'YES' if len(lay) < 2 else 'no'} |")
+    total = len(rows)
+    early = sum(1 for _, _, st in rows.values() if any(s != "final" for s in st))
+    ratio = (100.0 * early / total) if total else 0.0
+    lines += ["", f"Shift-left ratio: {early}/{total} ({ratio:.0f}%) risks caught before final"]
     return "\n".join(lines) + "\n"
 
 
