@@ -1,6 +1,6 @@
 # Stage gates: shift-left, Swiss-cheese testing
 
-Test early, in independent layers; the final check is the last layer, not the only one. Enforced for every tracked `*.stage-gates.json` by `scripts/ci/check_stage_gates.py` (CI and offline pre-push, step "Stage gates"). #820.
+Test early, in independent layers; the final check is the last layer, not the only one. Enforced for every tracked `*.stage-gates.json` by `scripts/ci/check_stage_gates.py` (CI, pre-push). #820.
 
 Why: defects are cheapest at their own stage ([shift left](https://learn.microsoft.com/en-us/devops/develop/shift-left-make-testing-fast-reliable)); every check has holes, so layers must not line up (Reason, BMJ 2000;320:768, not re-read); stop at the first failure ([fail fast](https://martinfowler.com/ieeeSoftware/failFast.pdf)).
 
