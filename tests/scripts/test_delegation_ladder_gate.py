@@ -1142,3 +1142,110 @@ def test_session_scoped_receipts_and_execution_mode_isolation_813(tmp_path: Path
         "--why", "legacy cli", "--brief", str(brief_a), "--root", str(root),
     ]) == 0
     assert GATE.receipt_path(root).is_file()
+
+
+def test_adopter_install_without_tests_runs_delegation_gate_record_822(tmp_path: Path) -> None:
+    """#822: adopter .chaos-engine/ install without tests/ (or unrelated tests/) runs record, qualify, and suite cleanly."""
+    import shutil
+    import sys
+
+    adopter = tmp_path / "adopter"
+    overlay = adopter / ".chaos-engine"
+    (adopter / ".git").mkdir(parents=True)
+    for sub in ("hooks", "runtime"):
+        shutil.copytree(ROOT / "harness" / sub, overlay / sub)
+    eval_src = ROOT / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    eval_dst = overlay / "scripts" / "ci" / "chaos_engine_harness_eval_suite.py"
+    eval_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(eval_src, eval_dst)
+    # Seed an unrelated adopter tests/ package (without tests.support.fast_harness) too.
+    (adopter / "tests").mkdir()
+    (adopter / "tests" / "__init__.py").write_text("", encoding="utf-8")
+
+    brief = adopter / ".chaos-engine-state" / "brief-822.md"
+    brief.parent.mkdir(parents=True, exist_ok=True)
+    brief.write_text(f"{BRIEF}\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    dg_script = str(overlay / "hooks" / "delegation_gate.py")
+
+    # 1) record WITH --task-class triggers qualify_report -> _eval_suite() -> chaos_engine_harness_eval_suite.py.
+    proc = subprocess.run(
+        [
+            sys.executable,
+            dg_script,
+            "record",
+            "--rung",
+            "paid",
+            "--effort",
+            "low",
+            "--free",
+            "unreachable-declined",
+            "--why",
+            "adopter record #822",
+            "--brief",
+            str(brief),
+            "--task-class",
+            "t822",
+            "--root",
+            str(adopter),
+        ],
+        cwd=adopter,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert (adopter / ".chaos-engine-state" / "delegation-receipt.json").is_file()
+
+    # 2) qualify WITH --task-class across >= 3 outcome rows exercises non-empty pass_pow_k & flakiness.
+    brief_hash = hashlib.sha256(brief.read_bytes()).hexdigest()
+    ledger = adopter / ".chaos-engine-state" / "delegation-outcomes.jsonl"
+    ledger.write_text(
+        "\n".join(
+            json.dumps({"task_class": "t822", "brief_sha256": brief_hash, "verdict": "match", "trial": i})
+            for i in range(1, 4)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    qualify_proc = subprocess.run(
+        [sys.executable, dg_script, "qualify", "--task-class", "t822", "--root", str(adopter)],
+        cwd=adopter,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert qualify_proc.returncode == 0, qualify_proc.stderr + qualify_proc.stdout
+    assert qualify_proc.stdout.splitlines()[0] == "qualified"
+
+    # 3) Direct execution of chaos_engine_harness_eval_suite.py (--help + _run_command fallback without tests.support).
+    help_proc = subprocess.run(
+        [sys.executable, str(eval_dst), "--help"],
+        cwd=adopter,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert help_proc.returncode == 0, help_proc.stderr + help_proc.stdout
+    fallback_proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import importlib.util, sys; from pathlib import Path; "
+                f"spec = importlib.util.spec_from_file_location('ev', {str(eval_dst)!r}); "
+                "m = importlib.util.module_from_spec(spec); sys.modules['ev'] = m; spec.loader.exec_module(m); "
+                "ok, detail = m._run_command([sys.executable, '-c', 'print(822)'], root=Path('.'), timeout=10); "
+                "assert ok, detail; assert m.pass_pow_k([True, True, True]) == 1.0"
+            ),
+        ],
+        cwd=adopter,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert fallback_proc.returncode == 0, fallback_proc.stderr + fallback_proc.stdout
