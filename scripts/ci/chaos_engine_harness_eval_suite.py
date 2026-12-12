@@ -24,7 +24,6 @@ if _HARNESS.is_dir() and str(_HARNESS) not in sys.path:
     sys.path.insert(0, str(_HARNESS))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tests.support.fast_harness import fast_temp_base, isolated_worker_env  # noqa: E402
 MANIFEST_RELATIVE = Path("evals/harness-suite/manifest.json")
 ALLOWED_SETS = frozenset({"capability", "regression"})
 ALLOWED_AREAS = frozenset({"installer", "doctor", "entry", "hooks", "retrieve"})
@@ -130,7 +129,34 @@ def _module_path(module: str) -> str:
     return "/".join(module.split(".")) + ".py"
 
 
+def _stdlib_fast_temp_base() -> Path:
+    return Path(tempfile.gettempdir())
+
+
+def _stdlib_isolated_worker_env(
+    environ: dict[str, str] | os._Environ[str],
+    *,
+    temp_root: Path,
+    grok_home: Path,
+) -> dict[str, str]:
+    worker_env = dict(environ)
+    for var in ("TMPDIR", "TEMP", "TMP"):
+        worker_env[var] = str(temp_root)
+    worker_env["GROK_HOME"] = str(grok_home)
+    return worker_env
+
+
+def _fast_harness():
+    """Import test-only temp/env isolation lazily, with stdlib fallback when tests/ is absent."""
+    try:
+        from tests.support.fast_harness import fast_temp_base, isolated_worker_env
+    except ImportError:
+        return _stdlib_fast_temp_base, _stdlib_isolated_worker_env
+    return fast_temp_base, isolated_worker_env
+
+
 def _run_command(argv: list[str], *, root: Path, timeout: int) -> tuple[bool, str]:
+    fast_temp_base, isolated_worker_env = _fast_harness()
     with tempfile.TemporaryDirectory(prefix="ce-eval-run-", dir=fast_temp_base()) as temp_dir:
         temp_root = Path(temp_dir)
         worker_env = isolated_worker_env(
