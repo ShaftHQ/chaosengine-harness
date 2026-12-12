@@ -118,8 +118,8 @@ def test_every_capability_has_a_real_proof_for_every_host() -> None:
                 assert path.exists(), (capability, host, proof)
                 if proof.startswith("control:"):
                     assert len(proof.split(":", 1)[1].strip()) > len(proof_path(proof))
-    assert rows["architect_skill"]["claude"] == ["harness/skills/architect/SKILL.md"]
-    assert rows["technical_presentations_skill"]["claude"] == ["harness/skills/technical-presentations/SKILL.md"]
+    assert rows["architect_skill"]["claude"] == ["skills/architect/SKILL.md"]
+    assert rows["technical_presentations_skill"]["claude"] == ["skills/technical-presentations/SKILL.md"]
 
 
 def test_git_backstop_text_and_doctor_report(tmp_path: Path) -> None:

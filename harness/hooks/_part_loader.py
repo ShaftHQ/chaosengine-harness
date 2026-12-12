@@ -67,6 +67,7 @@ def load_module(
     resolved = Path(path).resolve()
     key = cache_key or module_name
     sig: tuple[tuple[str, int, int, int, int], ...] = ()
+    reloading = False
     if cache:
         if check_mtime:
             try:
@@ -77,6 +78,7 @@ def load_module(
             hit = _MTIME_CACHE.get(key)
             if hit is not None and hit[0] == resolved and hit[1] == sig and sys.modules.get(module_name) is hit[2]:
                 return hit[2]
+            reloading = hit is not None
         else:
             cached = sys.modules.get(module_name)
             cached_file = getattr(cached, "__file__", None) if cached is not None else None
@@ -95,7 +97,7 @@ def load_module(
     prior = sys.modules.get(spec.name, _MISSING)
     sys.modules[spec.name] = module
     prev_dont_write = sys.dont_write_bytecode
-    if check_mtime:
+    if reloading:
         sys.dont_write_bytecode = True
     try:
         spec.loader.exec_module(module)
