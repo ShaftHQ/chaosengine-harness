@@ -85,7 +85,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | collections | stdlib | 44,69,73,74,79,80,94,117,118,133,143,150,151,176,192,203,235,236,239,240,257,262,268,286,292,329,330 | required | all | python | runtime | fails closed |
 | concurrent | stdlib | 27,329,330 | required | all | python | runtime | fails closed |
 | configparser | stdlib | 32 | required | all | python | runtime | fails closed |
-| contextlib | stdlib | 65,69,73,74,76,79,80,85,91,92,118,121,143,158,172,190,193,195,203,229,242,251,253,268,274,283,303,321,329,330,336 | required | all | python | runtime | fails closed |
+| contextlib | stdlib | 65,69,73,74,76,79,80,85,91,92,118,121,143,158,172,190,193,195,203,229,242,251,253,268,274,283,287,303,321,329,330,336 | required | all | python | runtime | fails closed |
 | contextvars | stdlib | 141 | required | all | python | runtime | fails closed |
 | copy | stdlib | 235 | required | all | python | runtime | fails closed |
 | csv | stdlib | 51,60 | required | all | python | runtime | fails closed |
@@ -127,7 +127,7 @@ usable without Mermaid; unknown source entries fail the inventory validator.
 | secrets | stdlib | 73,82,92,141,143,172,201,217,226,234,274,303,336 | required | all | python | runtime | fails closed |
 | shlex | stdlib | 20,64,65,69,82,85,105,141,143,150,172,198,236,271,275,283,287,301,303,321,329,330 | required | all | python | runtime | fails closed |
 | shutil | stdlib | 1,20,27,28,32,38,51,59,69,78,91,92,93,94,95,119,124,128,143,146,148,150,157,158,160,164,172,179,185,187,190,196,198,209,212,217,220,225,233,236,240,241,242,247,260,265,270,274,279,287,291,293,297,301,303,307,310,311,312,315,317,321,323,329,330,334,336,340 | required | all | python | runtime | fails closed |
-| signal | stdlib | 1,190,233,242,275,287,301,303,321,329,330,336,338 | required | all | python | runtime | fails closed |
+| signal | stdlib | 1,190,233,242,275,301,303,321,329,330,336 | required | all | python | runtime | fails closed |
 | socket | stdlib | 1,73,124,190,276,300,305,306,329,330 | required | all | python | runtime | fails closed |
 | sqlite3 | stdlib | 121,135,143,172,206,207,226,250,251,274,276,282,283 | required | all | python | runtime | fails closed |
 | ssl | stdlib | 143,329,330 | required | all | python | runtime | fails closed |

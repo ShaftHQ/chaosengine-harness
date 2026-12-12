@@ -29,7 +29,7 @@ def _stop_hook_daemon(
     include_user: bool = True,
     extra_state_dirs: tuple[Path, ...] = (),
 ) -> None:
-    """Stop running hook_daemon workers (POSIX and Windows) before overlay or user-scope replacement."""
+    """Stop verified hook_daemon workers (POSIX and Windows) and reap stale PID files (#818)."""
     state_dirs: list[Path] = []
     if project is not None:
         state_dirs.append(Path(project) / ".chaos-engine-state")
@@ -45,17 +45,30 @@ def _stop_hook_daemon(
             seen_dirs.append(sd)
     if not seen_dirs:
         return
-    pids: list[int] = []
+    records: list[tuple[int | None, str, Path]] = []
     for state_dir in seen_dirs:
         legacy_pid = state_dir / "hook-daemon.pid"
         if legacy_pid.is_file():
+            pid_val: int | None = None
             with contextlib.suppress(OSError, ValueError):
-                pids.append(int(legacy_pid.read_text(encoding="utf-8").strip()))
+                pid_val = int(legacy_pid.read_text(encoding="utf-8").strip())
+            records.append((pid_val, "", legacy_pid))
         for ep in sorted(state_dir.glob("hook-daemon*.json")):
+            pid_val = None
+            token = ""
             with contextlib.suppress(OSError, ValueError):
                 doc = json.loads(ep.read_text(encoding="utf-8"))
-                if isinstance(doc, dict) and isinstance(doc.get("pid"), int):
-                    pids.append(doc["pid"])
+                if (
+                    isinstance(doc, dict)
+                    and isinstance(doc.get("pid"), int)
+                    and not isinstance(doc.get("pid"), bool)
+                ):
+                    pid_val = doc["pid"]
+                    raw_tok = doc.get("startToken") or doc.get("start_token") or ""
+                    token = str(raw_tok).strip() if isinstance(raw_tok, str) else ""
+            records.append((pid_val, token, ep))
+    if not records:
+        return
     cands = [runtime_module(checkout_root(), "proc_utils.py")]
     if "__file__" in globals():
         base = Path(__file__).resolve()
@@ -63,27 +76,35 @@ def _stop_hook_daemon(
         if len(base.parents) > 1:
             cands.append(base.parents[1] / "harness" / "runtime" / "proc_utils.py")
     proc_mod = next((p for p in cands if p.is_file()), None)
-    terminate_fn = None
+    loaded_proc = None
     if proc_mod is not None:
         with contextlib.suppress(Exception):
             spec = importlib.util.spec_from_file_location("_ce_install_proc_utils", proc_mod)
             if spec and spec.loader:
                 mod = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = mod
                 spec.loader.exec_module(mod)
-                terminate_fn = mod.terminate_process
-    for pid in dict.fromkeys(p for p in pids if isinstance(p, int) and p > 0):
-        if terminate_fn is not None:
-            terminate_fn(pid, tree=True, timeout=1.5)
-        elif os.name == "nt":
-            taskkill = shutil.which("taskkill")
-            if taskkill:
+                loaded_proc = mod
+    handled_pids: set[int] = set()
+    for pid, start_token, pid_file in records:
+        if pid is None or pid <= 1:
+            with contextlib.suppress(OSError):
+                pid_file.unlink()
+            continue
+        if loaded_proc is not None:
+            if not loaded_proc.process_matches_daemon(pid, expected_start_token=start_token):
                 with contextlib.suppress(OSError):
-                    subprocess.run([taskkill, "/PID", str(pid), "/T", "/F"], check=False, capture_output=True)  # nosec B603
-        else:
-            import signal
-
-            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-                os.kill(pid, signal.SIGTERM)
+                    pid_file.unlink()
+                continue
+            if pid not in handled_pids:
+                handled_pids.add(pid)
+                loaded_proc.terminate_process(pid, tree=True, timeout=1.5)
+            if not loaded_proc.pid_alive(pid):
+                with contextlib.suppress(OSError):
+                    pid_file.unlink()
+            continue
+        # Fail closed when proc_utils cannot be loaded: never kill an unverified PID (#818).
+        continue
 
 
 def link_overlay_runtime(target: Path, link_path: Path) -> str:
