@@ -84,6 +84,36 @@ class OfflineBundleTest(unittest.TestCase):
         bundle_args = INSTALL.parser().parse_args(["bundle", "--source", "s", "--commit", COMMIT, "--output", "o.zip"])
         self.assertEqual("bundle", bundle_args.command)
 
+    def test_bundle_inside_source_dist_avoids_self_inclusion(self):
+        import json, shutil
+
+        with tempfile.TemporaryDirectory() as temporary:
+            src_copy = Path(temporary) / "src"
+            src_copy.mkdir()
+            (src_copy / "harness").mkdir()
+            shutil.copytree(SOURCE / "harness" / "skills", src_copy / "harness" / "skills")
+            shutil.copytree(SOURCE / "harness" / "references", src_copy / "harness" / "references")
+            shutil.copytree(SOURCE / "harness" / "manifests", src_copy / "harness" / "manifests")
+            shutil.copytree(SOURCE / "harness" / "runtime", src_copy / "harness" / "runtime")
+            shutil.copytree(SOURCE / "harness" / "hooks", src_copy / "harness" / "hooks")
+            shutil.copytree(SOURCE / "harness" / "rules", src_copy / "harness" / "rules")
+            shutil.copytree(SOURCE / "harness" / "packs", src_copy / "harness" / "packs")
+            shutil.copytree(SOURCE / "harness" / "profiles", src_copy / "harness" / "profiles")
+            shutil.copytree(SOURCE / "harness" / "companions", src_copy / "harness" / "companions")
+            for f in ("AGENTS.md", "VERSION", "tool.py", "install.py", "bootstrap.py"):
+                if (SOURCE / f).is_file():
+                    shutil.copy2(SOURCE / f, src_copy / f)
+            if (SOURCE / "harness" / "identity.md").is_file():
+                shutil.copy2(SOURCE / "harness" / "identity.md", src_copy / "harness" / "identity.md")
+            out_zip = src_copy / "dist" / "self.zip"
+            bundle = INSTALL.build_bundle(src_copy, COMMIT, out_zip)
+            self.assertEqual(out_zip.resolve(), bundle)
+            with zipfile.ZipFile(bundle) as zf:
+                manifest = json.loads(zf.read("chaos-engine-bundle.json"))
+            self.assertFalse(any(k.startswith("dist/") for k in manifest["files"]))
+            _, commit = INSTALL.extract_bundle(bundle, Path(temporary) / "unpacked")
+            self.assertEqual(COMMIT, commit)
+
 
 class _Response(io.BytesIO):
     headers: dict = {}

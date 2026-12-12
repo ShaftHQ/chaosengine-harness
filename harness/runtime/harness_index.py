@@ -127,6 +127,9 @@ SKILLS = (
     ("artcraft-suite", "portable", "addons/artcraft-suite/SKILL.md",
      "Use when editing or generating photos, RAW, video, motion, 2D animation, slide decks, vectors, layouts, UI, PDFs, docs, sheets, CAD, 3D, or audio with ArtCraft.",
      "on-demand"),
+    ("secure-by-design", "portable", "addons/secure-by-design/SKILL.md",
+     "Use when designing zero-trust mTLS/OIDC pairing, sealed CI/CD releases, ANR-proof mobile clients, agentic CLI turn detectors, or mobile terminal UX.",
+     "on-demand"),
     # On demand: source-of-truth docs, status vocabulary, journey maps (#7726).
     ("docs-hygiene", "portable", "skills/docs-hygiene/SKILL.md",
      "Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas.",

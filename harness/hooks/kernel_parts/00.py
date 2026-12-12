@@ -621,6 +621,8 @@ class HookEvent:
     cancelled: bool = False
     timed_out: bool = False
     cwd: str = ""
+    identity_tier: str = "T0"
+    identity_source: str = ""
 
 
 _HOST_ALIASES = {"agy": "antigravity"}
@@ -902,10 +904,21 @@ def normalize_event(raw: Mapping[str, object], host: str | None = None) -> HookE
     if "endLine" not in tool_input and "EndLine" in tool_input:
         tool_input["endLine"] = tool_input["EndLine"]
     tool_name = _tool_name(normalized.get("tool_name"))
+    resolved_sid = str(normalized.get("session_id") or "").strip()
+    identity_tier = "T0" if resolved_sid else "none"
+    identity_source = "payload" if resolved_sid else "none"
+    resolved_env = os.environ.get("CHAOS_ENGINE_RESOLVED_IDENTITY", "").strip()
+    if resolved_env and ":" in resolved_env:
+        r_tier, _, r_sid = resolved_env.partition(":")
+        if r_tier in {"T0", "T1", "T2", "T3", "none"}:
+            if not resolved_sid and r_sid.strip():
+                resolved_sid = r_sid.strip()
+            identity_tier = r_tier
+            identity_source = "env.resolved"
     return HookEvent(
         name=name,
         host=selected,
-        session_id=str(normalized.get("session_id") or "").strip(),
+        session_id=resolved_sid,
         agent_id=str(normalized.get("agent_id") or "").strip(),
         tool_name=tool_name,
         tool_input=tool_input,
@@ -918,6 +931,8 @@ def normalize_event(raw: Mapping[str, object], host: str | None = None) -> HookE
         cancelled=(normalized.get("cancelled") is True or normalized.get("canceled") is True),
         timed_out=(normalized.get("timed_out") is True or normalized.get("timeout") is True),
         cwd=str(normalized.get("cwd") or "").strip(),
+        identity_tier=identity_tier,
+        identity_source=identity_source,
     )
 
 
@@ -1539,7 +1554,8 @@ def _predicate_matches(code: str, event: HookEvent) -> bool:
     if code == "missing_session":
         return not event.session_id
     if code == "missing_session_mutation":
-        return not event.session_id and event.stateful_mutation
+        weak = (not event.session_id) or (event.identity_tier in {"T2", "T3", "none"})
+        return weak and event.stateful_mutation
     if code == "cancelled":
         return event.cancelled
     if code == "timed_out":

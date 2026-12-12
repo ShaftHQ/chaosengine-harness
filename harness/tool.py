@@ -1550,6 +1550,9 @@ def _dispatch_core(installed_root: Path, tool: str, arguments: list[str]) -> int
         handled = _memory_save_main(arguments)
         if handled is not None:
             return handled
+    if tool == "hooks":
+        from runtime.hooks_cli import main as hooks_main
+        return hooks_main(arguments)
     if tool == "brain":
         from runtime.brain_cli import main as brain_main
         return brain_main(arguments)

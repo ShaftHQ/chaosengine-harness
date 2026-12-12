@@ -1,0 +1,22 @@
+---
+name: sealed-release-cicd
+description: Use when separating unsealed CI template builds from local sealed releases, preserving zero-relogin signing keys, or enforcing SHA-pinned CI and CWE-798 PII gates.
+license: MIT
+---
+
+# Sealed Release CI/CD & Supply-Chain Hygiene
+
+## 1. Unsealed CI Template vs. Local Sealed Builds
+Never commit live lock bundles, keystores, or personal identifiers into git or CI artifacts:
+- **Repository & CI (`unsealed template`):** Commit only sanitized template configs (`REPLACE_WITH_*` placeholders) and build unsealed verification artifacts in CI (compile, unit/parity tests, unsigned or ephemeral-debug APK, template daemon ZIP).
+- **Local Sealed Release (`sealed build`):** Run a local sealer script that reads `0600` secrets from a gitignored `.secrets/` directory (`0700`), injects partitioned configs (client artifact NEVER receives server keystore password; server NEVER receives client private key), and verifies a negative rogue-cert handshake test before packaging.
+
+## 2. Zero-Relogin Release Signing & Keystore Persistence
+- Persist one `RSA-4096` release signing keystore outside the repo (`0600`) and reuse it across every release so OS package managers perform in-place upgrades without wiping app data, OAuth tokens, or hardware Keystore entries.
+- Never pass keystore/key passwords on CLI `argv` (`CWE-214`); inject via environment variables (`-storepass:env`, Gradle env props) or GitHub Actions encrypted Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`).
+- Publish `SHA256SUMS.txt` alongside every release archive; require install/upgrade scripts to verify `sha256sum` and abort on mismatch before extracting.
+
+## 3. Supply-Chain Pinning & CWE-798 Zero-PII Gates
+- **40-Char SHA Pinning:** Pin every GitHub Action (`uses: owner/repo@<40-hex-sha> # vX.Y.Z`) and enforce an automated CI audit step that fails if any workflow uses a mutable tag (`@v4`, `@main`).
+- **Pre-Commit & CI Zero-PII Hygiene Gate (`CWE-798`):** Fail CI on any tracked match for private keys (`BEGIN .* PRIVATE KEY`), keystores (`*.p12`, `*.jks`, `*.keystore`), real OAuth client IDs, raw MAC addresses, RFC-1918 LAN IPs outside docs examples, or non-placeholder lock properties.
+- **Artifact Pruning Discipline:** Keep only the active sealed release pair in distribution storage and surface superseded IDs for cleanup so stale binaries cannot be accidentally re-installed.

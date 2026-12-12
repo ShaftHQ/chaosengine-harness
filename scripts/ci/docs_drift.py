@@ -37,6 +37,8 @@ _SKIP_PARTS = frozenset({
     ".git",
     ".chaos-engine",
     ".chaos-engine-state",
+    ".venv",
+    "venv",
     "__pycache__",
     "node_modules",
     "vendor",
@@ -46,7 +48,10 @@ _CODE_SUFFIXES = (".py", ".sh", ".ps1", ".js", ".mjs")
 
 
 def _rel(path: Path, root: Path) -> str:
-    return path.resolve().relative_to(root.resolve()).as_posix()
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return path.resolve().relative_to(root.resolve()).as_posix()
 
 
 def _skipped(rel: str) -> bool:
@@ -207,9 +212,12 @@ def scan_env_reads(root: Path) -> dict[str, list[str]]:
     root = Path(root)
     found: dict[str, set[tuple[str, int]]] = {}
     for path in root.rglob("*"):
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
-        rel = _rel(path, root)
+        try:
+            rel = _rel(path, root)
+        except ValueError:
+            continue
         if _skipped(rel) or not rel.endswith(_CODE_SUFFIXES):
             continue
         try:

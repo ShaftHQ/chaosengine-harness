@@ -383,6 +383,18 @@ def collect_issue_credits(
     budget = default_budget if timeout_seconds is None else float(timeout_seconds)
     deadline = time.monotonic() + max(0.5, budget)
 
+    rest_cache: dict[tuple[str, ...], Any] = {}
+
+    def _cached_runner(argv: list[str], **kw):
+        key = tuple(argv)
+        if key in rest_cache:
+            return rest_cache[key]
+        fn = runner or subprocess.run
+        res = fn(argv, **kw) if kw else fn(argv)
+        if getattr(res, "returncode", 1) == 0:
+            rest_cache[key] = res
+        return res
+
     def rec(login: str, role: str, issue: int, uid: Any = None, name: str = "", ut: str = "") -> None:
         raw_cl = login.strip()
         if not raw_cl or is_bot_account(raw_cl, ut):
@@ -403,7 +415,7 @@ def collect_issue_credits(
         people_rows: list[tuple[str, str, int, Any, str, str]] = []
         gql_ok = False
         bset = set(batch_nums)
-        if runner is None and "/" in repo and len(bset) < BULK_ISSUE_THRESHOLD:
+        if runner is None and "/" in repo:
             owner, name = repo.split("/", 1)
             try:
                 for i in range(0, len(batch_nums), 25):
@@ -443,12 +455,12 @@ def collect_issue_credits(
                 fetched_com.clear()
                 people_rows.clear()
 
-        if (not gql_ok or len(bset) >= BULK_ISSUE_THRESHOLD) and time.monotonic() < deadline:
+        if not gql_ok and time.monotonic() < deadline:
             try:
                 issues_by_num, comments_by_num = fetch_bulk_issues_and_comments(
                     repo,
                     bset,
-                    gh_runner=runner,
+                    gh_runner=_cached_runner,
                     deadline=deadline,
                 )
                 fetched_iss.update(issues_by_num)
@@ -496,7 +508,7 @@ def collect_issue_credits(
             ck = raw["login"].casefold()
             if ck not in user_cache:
                 try:
-                    p = gh_json(["api", f"users/{raw['login']}"], runner=runner, timeout=min(5.0, max(0.5, deadline - time.monotonic())))
+                    p = gh_json(["api", f"users/{raw['login']}"], runner=_cached_runner, timeout=min(5.0, max(0.5, deadline - time.monotonic())))
                     user_cache[ck] = p if isinstance(p, dict) else {}
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
                     user_cache[ck] = {}

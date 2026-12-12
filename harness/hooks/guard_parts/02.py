@@ -1669,13 +1669,13 @@ def _collect_merge_residual_roots(roots: list[Path], start: Path) -> None:
 
 def _command_guard_state(
     event: dict, event_name: str, commands: tuple[str, ...], tool_name: str, tool_input: object,
-    functions_source: str, functions_direct: str, session_id: str,
+    functions_source: str, functions_direct: str, session_id: str, *, identity_weak: bool = False,
 ) -> tuple[bool, bool, str]:
     project = Path(str(event.get("cwd") or Path.cwd()))
     original = commands
     commands, uninspected_found = _inspect_command_text(commands, project)
     receipt_command = any(reflection_recovery(candidate, cwd=project) for candidate in commands)
-    if event_name == "PostToolUse" and not receipt_command:
+    if event_name == "PostToolUse" and not receipt_command and not identity_weak:
         _record_observed_pull_request_merge(event, commands, session_id)
     mutation = (
         tool_name in {"Write", "Edit", "apply_patch"}
@@ -1689,8 +1689,8 @@ def _command_guard_state(
         post_block = _post_tool_boundary(project, commands, event, event_name)
         if post_block:
             return receipt_command, mutation, post_block
-    checkpoint = reflection.pending_checkpoint(session_id)
-    unchanged_test = _unchanged_test_requested(event, commands, tool_name, session_id)
+    checkpoint = None if identity_weak else reflection.pending_checkpoint(session_id)
+    unchanged_test = False if identity_weak else _unchanged_test_requested(event, commands, tool_name, session_id)
     reflection_only = reflection_only_commands(commands, cwd=project)
     if _preventive_event(event_name) and not reflection_only:
         project = Path(str(event.get("cwd") or Path.cwd()))
@@ -1708,7 +1708,7 @@ def _command_guard_state(
     if push_block:
         return receipt_command, mutation, push_block
     if _preventive_event(event_name) and not reflection_only:
-        permission_block = github_permission_denied_reason(session_id, commands)
+        permission_block = "" if identity_weak else github_permission_denied_reason(session_id, commands)
         if permission_block:
             return receipt_command, mutation, permission_block
         cwd = Path(str(event.get("cwd") or Path.cwd()))

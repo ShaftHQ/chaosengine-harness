@@ -86,6 +86,8 @@ RECENT_FAILURE_WINDOW_SECONDS = 1800
 def scope_session_id(session_id: str, agent_id: object = None) -> str:
     """Return root session identity or an isolated, non-reversible agent scope."""
     root = str(session_id or "").strip()
+    if not root:
+        return ""
     agent = str(agent_id or "").strip()
     if not agent:
         return root
