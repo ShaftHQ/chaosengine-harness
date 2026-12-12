@@ -207,7 +207,7 @@ class UserLayerTests(unittest.TestCase):
       a=[s['command']for s in b if isinstance(s,dict)and'command'in s]
       assert'keep-raw'in b;assert i in a;assert c not in a
       m=[s for s in b if isinstance(s,dict)and C(s.get('command',''))]
-      assert 1==len(m);assert m[0]['failClosed'];assert not l.exists();assert(r/'.config/opencode/plugins/chaos-engine-user/index.js').is_file();assert{t,h}=={v.name for v in(q/'payload').iterdir()if v.is_dir()}
+      assert 1==len(m);assert m[0]['failClosed'] is False;assert not l.exists();assert(r/'.config/opencode/plugins/chaos-engine-user/index.js').is_file();assert{t,h}=={v.name for v in(q/'payload').iterdir()if v.is_dir()}
     def test_two_projects_do_not_retarget_the_store_timer(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

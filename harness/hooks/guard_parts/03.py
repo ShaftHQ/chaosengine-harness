@@ -2275,6 +2275,10 @@ def _run_event(event: dict, _host: str) -> int:
                     print(json.dumps(out))
                     return 0
         if event_name == "Stop":
+            if weak_identity and not exempt_cmd:
+                cont = _continuation_stop_result(event, "")
+                if isinstance(cont, dict) and cont.get("continue_loop"):
+                    return _deny(event, event_name, tool_name, str(cont.get("prompt") or ""))
             print("{}")
         elif _preventive_event(event_name) and _host == "antigravity":
             print(json.dumps({"decision": "allow"}))
