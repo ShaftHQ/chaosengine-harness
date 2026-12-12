@@ -301,10 +301,15 @@ def endpoint_path(session: str, project: Path | None = None) -> Path:
 def _write_endpoint(path: Path, *, port: int, token: str, pid: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, object] = {"host": "127.0.0.1", "port": port, "token": token, "pid": pid}
+    proc_utils = None
     try:
-        from runtime import proc_utils
+        from runtime import proc_utils as _pu
+        proc_utils = _pu
     except ImportError:
-        proc_utils = None
+        pu_path = Path(__file__).resolve().parents[1] / "runtime" / "proc_utils.py"
+        if pu_path.is_file():
+            with contextlib.suppress(Exception):
+                proc_utils = _ce_load_module("runtime.proc_utils", pu_path, cache=True)
     if proc_utils is not None:
         start_tok = proc_utils.pid_start_token(pid)
         if start_tok:
