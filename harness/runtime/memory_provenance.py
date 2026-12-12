@@ -277,9 +277,11 @@ def doctor_provenance_summary(project: Path | None = None) -> dict[str, Any]:
     """Aggregate provenance across the heuristics store (primary learned-item home)."""
     root = (project or Path.cwd()).resolve()
     for candidate in (root, *root.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
+        ):
             root = candidate
             break
     path = root / ".chaos-engine-state" / "heuristics" / "index.json"

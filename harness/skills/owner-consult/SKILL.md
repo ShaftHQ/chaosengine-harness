@@ -1,6 +1,6 @@
 ---
 name: owner-consult
-description: Use for a read-only product decision before any scope is cut.
+description: "Use when owner input is required before acting on a decision."
 license: MIT
 permissions:
   - read

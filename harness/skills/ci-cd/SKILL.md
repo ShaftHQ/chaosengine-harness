@@ -1,8 +1,6 @@
 ---
 name: ci-cd
-description: >-
-  Use when PR merge waits are long or CI/CD is being designed, audited, or sped
-  up.
+description: "Use when auditing, designing, or speeding up CI/CD & PR waits."
 license: MIT
 ---
 

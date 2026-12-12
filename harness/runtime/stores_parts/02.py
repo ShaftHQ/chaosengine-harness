@@ -9,11 +9,13 @@ EmbeddingGemma 2 and never downloads a model.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import socket
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 PALACE_EMBEDDERS = frozenset(
@@ -82,7 +84,7 @@ def ensure_mempalace_project_config(cwd: Path) -> dict[str, object]:
         return {"status": "skipped", "reason": "config-symlink", "embeddingModel": identity}
     current = _read_config(path) if path.is_file() else {}
     updated = dict(current)
-    updated["backend"] = PALACE_BACKEND
+    updated["backend"] = resolve_palace_backend(cwd)
     updated["embedding_model"] = identity
     if path.is_file() and updated == current:
         return {"status": "aligned", "embeddingModel": identity, "wrote": False}
@@ -107,7 +109,7 @@ def mempalace_config_gap(cwd: Path) -> str | None:
     loaded = _read_config(path)
     backend = str(loaded.get("backend") or "").strip().lower()
     model = str(loaded.get("embedding_model") or "").strip().lower()
-    if backend != PALACE_BACKEND or model != identity:
+    if backend != resolve_palace_backend(cwd) or model != identity:
         return "disagree"
     return None
 
@@ -321,19 +323,101 @@ def graph_edges(cwd: Path) -> list[dict[str, object]]:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return []
-    edges = document.get("edges") if isinstance(document, dict) else None
+    if not isinstance(document, dict):
+        return []
+    edges = document.get("edges") if isinstance(document.get("edges"), list) else document.get("links")
     if not isinstance(edges, list):
         return []
     return [edge for edge in edges if isinstance(edge, dict)]
 
 
 def write_graph_edge(cwd: Path, edge: dict[str, object]) -> None:
-    """Append one edge to this repository graph only."""
+    """Append one edge atomically while preserving the full graph.json envelope."""
     out = resolve_graph_out(cwd)
     out.mkdir(parents=True, exist_ok=True)
     path = out / "graph.json"
     if path.is_symlink():
         raise ValueError("graph.json must not be a symlink")
-    edges = graph_edges(cwd)
-    edges.append(dict(edge))
-    path.write_text(json.dumps({"edges": edges}), encoding="utf-8")
+    document: dict[str, object] = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                document = dict(loaded)
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            document = {}
+    edge_copy = dict(edge)
+    if isinstance(document.get("edges"), list):
+        edges = [item for item in document["edges"] if isinstance(item, dict)]
+        edges.append(edge_copy)
+        document["edges"] = edges
+    elif isinstance(document.get("links"), list):
+        links = [item for item in document["links"] if isinstance(item, dict)]
+        links.append(edge_copy)
+        document["links"] = links
+    else:
+        document["edges"] = [edge_copy]
+    temporary = out / f".graph.json.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _init_knowledge_graph_db(palace: Path) -> Path:
+    """Initialize full KG SQLite schema (nodes, triples, tunnels), indexes, WAL, and busy_timeout."""
+    palace.mkdir(parents=True, exist_ok=True)
+    path = palace / "knowledge_graph.sqlite3"
+    bridge = _ce_load_module("_ce_brain_bridge_kg", Path(__file__).resolve().with_name("brain_bridge.py"))
+    connection = sqlite3.connect(path, timeout=5.0)
+    try:
+        bridge.ensure_kg_schema(connection)
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def _open_refresh_log(cwd: Path, max_bytes: int = 256 * 1024):
+    """Open bounded .chaos-engine-state/logs/stores-refresh.log for background refresh output."""
+    log_path = Path(cwd) / ".chaos-engine-state" / "logs" / "stores-refresh.log"
+    try:
+        if log_path.is_symlink():
+            return None
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        if log_path.is_file() and log_path.stat().st_size > max_bytes:
+            log_path.write_bytes(log_path.read_bytes()[-(max_bytes // 2) :])
+        return open(log_path, "ab")
+    except OSError:
+        return None
+
+
+def _write_worktree_graph_delta(cwd: Path, kept: list[str]) -> Path:
+    """Build a lightweight AST/file graph delta overlay for changed worktree files."""
+    root, nodes, edges = Path(cwd).resolve(), [], []
+    for raw in kept:
+        rel = str(raw).replace("\\", "/").lstrip("./")
+        target = root / rel
+        if not target.is_file() or target.is_symlink():
+            continue
+        fid = f"file:{rel}"
+        nodes.append({"id": fid, "label": target.name, "source_file": rel, "kind": "file"})
+        if target.suffix == ".py":
+            try:
+                tree = ast.parse(target.read_text(encoding="utf-8", errors="ignore"), filename=rel)
+            except (OSError, SyntaxError, ValueError):
+                continue
+            for n in ast.iter_child_nodes(tree):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    sid = f"{rel}::{n.name}"
+                    nodes.append({"id": sid, "label": n.name, "source_file": rel, "line": int(getattr(n, "lineno", 1)), "kind": "class" if isinstance(n, ast.ClassDef) else "function"})
+                    edges.append({"source": fid, "target": sid, "relation": "defines"})
+                elif isinstance(n, ast.Import):
+                    edges.extend({"source": fid, "target": a.name, "relation": "imports"} for a in n.names if a.name)
+                elif isinstance(n, ast.ImportFrom) and n.module:
+                    edges.append({"source": fid, "target": n.module, "relation": "imports"})
+    state = root / ".chaos-engine-state"
+    state.mkdir(parents=True, exist_ok=True)
+    delta_path = state / "graph-delta.json"
+    tmp = state / f".graph-delta.json.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps({"schemaVersion": 1, "updatedAt": int(time.time()), "files": list(kept), "nodes": nodes, "edges": edges}, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, delta_path)
+    return delta_path

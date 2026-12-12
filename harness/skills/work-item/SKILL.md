@@ -1,6 +1,6 @@
 ---
 name: work-item
-description: "Use for work items on any git SCM: GitHub, GitLab, Azure Boards are adapters."
+description: "Use to manage work items across GitHub, GitLab, and ADO boards."
 license: MIT
 permissions:
   - read

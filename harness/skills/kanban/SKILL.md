@@ -1,6 +1,6 @@
 ---
 name: kanban
-description: "Use for multi-deliverable work: board, WIP 1 writer + 2 review, pull rule, DoD."
+description: "Use for multi-deliverable boards: WIP 1 writer + 2 review, DoD."
 license: MIT
 permissions:
   - read

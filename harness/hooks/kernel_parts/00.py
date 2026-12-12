@@ -410,7 +410,7 @@ HOST_CAPABILITIES: Mapping[str, HostCapability] = {
         process_exit2_honored=True,
     ),
     "gemini": HostCapability(
-        ("GEMINI.md", ".gemini/skills/chaos-engine/SKILL.md"),
+        ("GEMINI.md", ".agents/skills/chaos-engine/SKILL.md"),
         _aliases(
             (),
             SessionStart="SessionStart",

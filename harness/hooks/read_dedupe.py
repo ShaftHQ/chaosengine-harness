@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-import importlib.util
+import contextlib
 import json
 import re
-from pathlib import Path
 import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypeVar
+
+_T = TypeVar("_T")
+
 
 def _ce_loader_mod():
     try:
@@ -27,7 +32,7 @@ def _ce_loader_mod():
             return _part_loader
 
 
-def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+def _ce_load_module(module_name: str, path, *, cache: bool = True, check_mtime: bool = True):
     return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
 
 
@@ -42,10 +47,18 @@ def _norm(path: str) -> str:
     return text
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def _atomic_io():
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
-    module = _ce_load_module("ce_atomic_io_read_dedupe", helper)
-    module.atomic_write_text(path, text)
+    return _ce_load_module("ce_atomic_io_read_dedupe", helper)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    _atomic_io().atomic_write_text(path, text, fsync=False)
+
+
+def _state_lock(path: Path):
+    """Acquire cross-process advisory file lock via atomic_io.file_lock()."""
+    return _atomic_io().file_lock(path)
 
 
 def _state_path(root: Path) -> Path:
@@ -77,11 +90,22 @@ def _save(root: Path, payload: dict) -> None:
     _atomic_write_text(path, json.dumps(payload, indent=2) + "\n")
 
 
+def _update_state(root: Path, mutator: Callable[[dict], tuple[bool, _T]]) -> _T:
+    """Serialized read-modify-write helper for the read-dedupe cache."""
+    path = _state_path(root)
+    with _state_lock(path):
+        payload = _load(root)
+        changed, result = mutator(payload)
+        if changed:
+            _save(root, payload)
+        return result
+
+
 def _overlaps(left: dict, right: dict) -> bool:
     if left.get("start") is None or right.get("start") is None:
         return True
-    left_end = left["start"] if left.get("end") is None else left["end"]
-    right_end = right["start"] if right.get("end") is None else right["end"]
+    left_end = sys.maxsize if left.get("end") is None else left["end"]
+    right_end = sys.maxsize if right.get("end") is None else right["end"]
     return left["start"] <= right_end and right["start"] <= left_end
 
 
@@ -96,28 +120,29 @@ def observe(
     end: int | None = None,
 ) -> str:
     """Return a hint on the third overlapping read. A write clears that path."""
-    payload = _load(root)
-    agents = payload.setdefault("agents", {})
-    rows = agents.setdefault(agent, {})
+    if kind not in {"write", "read"}:
+        return ""
     key = _norm(path)
-    if kind == "write":
-        rows.pop(key, None)
-        _save(root, payload)
-        return ""
-    if kind != "read":
-        return ""
-    prior = rows.get(key)
-    if not isinstance(prior, list):
-        prior = []
-    current = {"turn": int(turn), "start": start, "end": end}
-    overlapping = [row for row in prior if isinstance(row, dict) and _overlaps(row, current)]
-    prior.append(current)
-    rows[key] = prior
-    _save(root, payload)
-    if len(overlapping) < 2:
-        return ""
-    earlier = overlapping[0].get("turn")
-    return f"repeat read of {path} overlaps earlier turn {earlier}"
+
+    def _mutate(payload: dict) -> tuple[bool, str]:
+        agents = payload.setdefault("agents", {})
+        rows = agents.setdefault(agent, {})
+        if kind == "write":
+            rows.pop(key, None)
+            return True, ""
+        prior = rows.get(key)
+        if not isinstance(prior, list):
+            prior = []
+        current = {"turn": int(turn), "start": start, "end": end}
+        overlapping = [row for row in prior if isinstance(row, dict) and _overlaps(row, current)]
+        prior.append(current)
+        rows[key] = prior
+        if len(overlapping) < 2:
+            return True, ""
+        earlier = overlapping[0].get("turn")
+        return True, f"repeat read of {path} overlaps earlier turn {earlier}"
+
+    return _update_state(root, _mutate)
 
 
 def hint_from_hook(event: dict, session_id: str) -> str:

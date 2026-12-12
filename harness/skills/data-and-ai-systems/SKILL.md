@@ -1,6 +1,6 @@
 ---
 name: data-and-ai-systems
-description: Use for data pipelines, contracts, and production AI/LLM/agent systems.
+description: "Use for data pipelines, contracts, and production AI/LLM apps."
 license: MIT
 permissions:
   - read

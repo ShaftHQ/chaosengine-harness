@@ -6,6 +6,7 @@ import contextlib
 import json
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,7 @@ def canonical_anchor(repo_rel_path: str, symbol: str | None = None) -> str:
         text = text[2:]
     path = Path(text).as_posix() if text else ""
     symbol_text = str(symbol or "").strip()
-    if symbol_text:
-        return f"{path}::{symbol_text}"
-    return path
+    return f"{path}::{symbol_text}" if symbol_text else path
 
 
 def _palace(project: Path) -> Path:
@@ -32,36 +31,37 @@ def _database(project: Path) -> Path:
     return _palace(project) / "knowledge_graph.sqlite3"
 
 
+def ensure_kg_schema(connection: sqlite3.Connection) -> None:
+    """Create full KG schema (nodes, triples, tunnels), indexes, WAL, and busy_timeout."""
+    connection.execute("PRAGMA busy_timeout = 5000")
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+    except sqlite3.Error:
+        pass
+    connection.execute("CREATE TABLE IF NOT EXISTS nodes (id INTEGER PRIMARY KEY, entity TEXT UNIQUE, kind TEXT, wing TEXT, room TEXT, metadata_json TEXT)")
+    connection.execute("CREATE TABLE IF NOT EXISTS triples (subject TEXT NOT NULL, predicate TEXT NOT NULL, object TEXT NOT NULL, wing TEXT, room TEXT, valid_to TEXT)")
+    connection.execute("CREATE TABLE IF NOT EXISTS tunnels (source_room TEXT NOT NULL, target_room TEXT NOT NULL, label TEXT NOT NULL, wing TEXT)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_triples_subject_valid ON triples(subject, valid_to)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_triples_object_valid ON triples(object, valid_to)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_tunnels_wing_rooms ON tunnels(wing, source_room, target_room)")
+
+
 def _connect(project: Path) -> sqlite3.Connection:
     database = _database(project)
     database.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(database)
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS triples (
-            subject TEXT NOT NULL,
-            predicate TEXT NOT NULL,
-            object TEXT NOT NULL,
-            wing TEXT,
-            room TEXT,
-            valid_to TEXT
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS tunnels (
-            source_room TEXT NOT NULL,
-            target_room TEXT NOT NULL,
-            label TEXT NOT NULL,
-            wing TEXT
-        )
-        """
-    )
+    connection = sqlite3.connect(database, timeout=5.0)
+    ensure_kg_schema(connection)
     return connection
 
 
-def kg_query(project: Path, entity: str, *, include_expired: bool = False) -> dict[str, Any]:
+def _connect_ro(database: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
+    with contextlib.suppress(sqlite3.Error):
+        conn.execute("PRAGMA busy_timeout = 5000")
+    return conn
+
+
+def kg_query(project: Path, entity: str, *, include_expired: bool = False, limit: int = 100) -> dict[str, Any]:
     """Triples whose subject or object matches ``entity``."""
     wanted = str(entity or "").strip()
     if not wanted:
@@ -69,36 +69,20 @@ def kg_query(project: Path, entity: str, *, include_expired: bool = False) -> di
     database = _database(project)
     if not database.is_file():
         return {"triples": [], "degraded": True, "reason": "kg-absent"}
+    capped = max(1, min(int(limit or 100), 1000))
     try:
-        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        connection = _connect_ro(database)
     except sqlite3.Error as error:
         return {"triples": [], "degraded": True, "reason": str(error)}
     with contextlib.closing(connection):
+        sql = "SELECT subject, predicate, object, wing, room, valid_to FROM triples WHERE (subject = ? OR object = ? OR subject LIKE ? OR object LIKE ?)"
+        if not include_expired:
+            sql += " AND (valid_to IS NULL OR valid_to = '')"
         try:
-            rows = connection.execute(
-                """
-                SELECT subject, predicate, object, wing, room, valid_to
-                FROM triples
-                WHERE subject = ? OR object = ? OR subject LIKE ? OR object LIKE ?
-                """,
-                (wanted, wanted, f"%{wanted}%", f"%{wanted}%"),
-            ).fetchall()
+            rows = connection.execute(sql + " LIMIT ?", (wanted, wanted, f"%{wanted}%", f"%{wanted}%", capped)).fetchall()
         except sqlite3.Error as error:
             return {"triples": [], "degraded": True, "reason": str(error)}
-    triples = []
-    for subject, predicate, obj, wing, room, valid_to in rows:
-        if valid_to and not include_expired:
-            continue
-        triples.append(
-            {
-                "subject": subject,
-                "predicate": predicate,
-                "object": obj,
-                "wing": wing,
-                "room": room,
-                "valid_to": valid_to,
-            }
-        )
+    triples = [{"subject": s, "predicate": p, "object": o, "wing": w, "room": r, "valid_to": v} for s, p, o, w, r, v in rows]
     return {"triples": triples, "degraded": False}
 
 
@@ -107,10 +91,7 @@ def kg_invalidate(project: Path, entity: str) -> dict[str, Any]:
     connection = _connect(project)
     try:
         cursor = connection.execute(
-            """
-            UPDATE triples SET valid_to = 'superseded'
-            WHERE valid_to IS NULL AND (subject = ? OR object = ?)
-            """,
+            "UPDATE triples SET valid_to = 'superseded' WHERE valid_to IS NULL AND (subject = ? OR object = ?)",
             (entity, entity),
         )
         connection.commit()
@@ -120,34 +101,18 @@ def kg_invalidate(project: Path, entity: str) -> dict[str, Any]:
 
 
 def kg_record(
-    project: Path,
-    *,
-    subject: str,
-    predicate: str,
-    obj: str,
-    wing: str,
-    room: str,
-    supersedes: str | None = None,
+    project: Path, *, subject: str, predicate: str, obj: str, wing: str, room: str, supersedes: str | None = None,
 ) -> dict[str, Any]:
     """Write one temporal triple. ``supersedes`` invalidates the old entity first."""
-    fields = {
-        "subject": subject,
-        "predicate": predicate,
-        "object": obj,
-        "wing": wing,
-        "room": room,
-    }
-    if any(not str(value or "").strip() for value in fields.values()):
+    fields = {"subject": subject, "predicate": predicate, "object": obj, "wing": wing, "room": room}
+    if any(not str(v or "").strip() for v in fields.values()):
         return {"ok": False, "reason": "empty-field"}
     if supersedes:
         kg_invalidate(project, supersedes)
     connection = _connect(project)
     try:
         connection.execute(
-            """
-            INSERT INTO triples (subject, predicate, object, wing, room, valid_to)
-            VALUES (?, ?, ?, ?, ?, NULL)
-            """,
+            "INSERT INTO triples (subject, predicate, object, wing, room, valid_to) VALUES (?, ?, ?, ?, ?, NULL)",
             (subject.strip(), predicate.strip(), obj.strip(), wing.strip(), room.strip()),
         )
         connection.commit()
@@ -157,14 +122,9 @@ def kg_record(
 
 
 def tunnel_link(
-    project: Path,
-    *,
-    source_room: str,
-    target_room: str,
-    label: str,
-    wing: str | None = None,
+    project: Path, *, source_room: str, target_room: str, label: str, wing: str | None = None,
 ) -> dict[str, Any]:
-    if not all(str(value or "").strip() for value in (source_room, target_room, label)):
+    if not all(str(v or "").strip() for v in (source_room, target_room, label)):
         return {"ok": False, "reason": "empty-field"}
     connection = _connect(project)
     try:
@@ -178,15 +138,182 @@ def tunnel_link(
     return {"ok": True, "source": source_room, "target": target_room, "label": label, "wing": wing}
 
 
+def _resolve_graph_path(project: Path) -> Path:
+    candidates: list[Path] = []
+    with contextlib.suppress(ImportError, OSError, RuntimeError):
+        import runtime.stores as stores
+        candidates.append(stores.resolve_graph_out(project) / "graph.json")
+    candidates.append(Path(project) / "graphify-out" / "graph.json")
+    for c in candidates:
+        if c.is_file() and not c.is_symlink():
+            return c
+    return candidates[0]
+
+
+def load_graph_json(project: Path) -> dict[str, Any]:
+    """Load graph.json in-process, normalizing edges/links and overlaying fresher graph-delta.json."""
+    root = Path(project)
+    path = _resolve_graph_path(root)
+    delta_path = root / ".chaos-engine-state" / "graph-delta.json"
+    empty = {"exists": False, "path": str(path), "nodes": [], "edges": [], "hyperedges": [], "schema_version": None, "mtime": None}
+    base_exists, stat_mtime, payload, base_err = False, None, {}, None
+    if not path.is_symlink() and path.is_file():
+        try:
+            stat_mtime = path.stat().st_mtime
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                payload, base_exists = raw, True
+            else:
+                base_err = "graph-not-object"
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            base_err = str(error)
+    else:
+        base_err = "graph-absent"
+    delta_payload, delta_mtime = None, None
+    if not delta_path.is_symlink() and delta_path.is_file():
+        try:
+            delta_mtime = delta_path.stat().st_mtime
+            if not base_exists or (stat_mtime is not None and delta_mtime >= stat_mtime):
+                raw_d = json.loads(delta_path.read_text(encoding="utf-8"))
+                if isinstance(raw_d, dict):
+                    delta_payload = raw_d
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            delta_payload = None
+    if not base_exists and delta_payload is None:
+        return {**empty, "mtime": stat_mtime, "error": base_err}
+    delta_files = {canonical_anchor(str(f)) for f in (delta_payload.get("files") or []) if isinstance(f, str) and f.strip()} if delta_payload else set()
+    nodes = [
+        n for n in (payload.get("nodes") or [])
+        if isinstance(n, dict) and (not delta_files or canonical_anchor(str(n.get("source_file") or n.get("file") or n.get("path") or "")) not in delta_files)
+    ]
+    pruned_ids = {str(n.get("id")) for n in (payload.get("nodes") or []) if isinstance(n, dict) and n.get("id") is not None and delta_files and canonical_anchor(str(n.get("source_file") or n.get("file") or n.get("path") or "")) in delta_files}
+    if delta_payload:
+        nodes.extend(n for n in (delta_payload.get("nodes") or []) if isinstance(n, dict))
+    edges: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for src_obj, prune in ((payload, bool(pruned_ids)), (delta_payload or {}, False)):
+        for key in ("edges", "links"):
+            for edge in src_obj.get(key) if isinstance(src_obj.get(key), list) else []:
+                if not isinstance(edge, dict):
+                    continue
+                s, t = str(edge.get("source") or edge.get("from") or ""), str(edge.get("target") or edge.get("to") or "")
+                if prune and (s in pruned_ids or t in pruned_ids):
+                    continue
+                sig = (s, t, str(edge.get("relation") or edge.get("type") or edge.get("label") or ""))
+                if sig not in seen:
+                    seen.add(sig)
+                    edges.append(edge)
+    hyperedges = [h for h in (payload.get("hyperedges") or []) if isinstance(h, dict)]
+    eff_mtime = max(x for x in (stat_mtime, delta_mtime) if x is not None) if (stat_mtime is not None or delta_mtime is not None) else None
+    return {"exists": True, "path": str(path if base_exists else delta_path), "nodes": nodes, "edges": edges, "hyperedges": hyperedges, "schema_version": payload.get("schema_version"), "mtime": eff_mtime, "error": None}
+
+
+def _graph_staleness(project: Path, graph: dict[str, Any]) -> dict[str, Any]:
+    if not graph.get("exists"):
+        return {"fresh": False, "status": "absent", "detail": str(graph.get("error") or "graph-absent")}
+    try:
+        import runtime.stores as stores
+        fresh, detail = stores.graph_freshness(Path(project))
+        return {"fresh": bool(fresh), "status": "fresh" if fresh else (str(detail).split(" ", 1)[0] or "stale"), "detail": str(detail)}
+    except (ImportError, OSError, RuntimeError, ValueError):
+        mtime = graph.get("mtime")
+        return {"fresh": True, "status": "unknown", "age_seconds": max(0, int(time.time() - float(mtime))) if isinstance(mtime, (int, float)) else None}
+
+
+def _node_file_line(node: dict[str, Any]) -> str | None:
+    raw = str(node.get("source_file") or node.get("file") or node.get("path") or "").strip()
+    if not raw:
+        return None
+    norm = canonical_anchor(raw)
+    line = node.get("line") or node.get("lineno") or node.get("start_line")
+    if (isinstance(line, int) and line > 0) or (isinstance(line, str) and line.isdigit()):
+        return f"{norm}:{line}"
+    return norm
+
+
 def _graphify_explain(project: Path, symbol: str) -> dict[str, Any]:
-    return {"symbol": symbol, "project": str(project), "degraded": False}
+    graph = load_graph_json(project)
+    staleness = _graph_staleness(project, graph)
+    if not graph.get("exists"):
+        return {"symbol": symbol, "project": str(project), "callers": [], "callees": [], "file_line": None, "file:line": None, "community": None, "staleness": staleness, "degraded": True, "reason": str(graph.get("error") or "graph-absent")}
+    wanted = str(symbol or "").strip()
+    anchor = canonical_anchor(wanted) if "::" in wanted else wanted
+    short = anchor.split("::", 1)[-1]
+    want_file = anchor.split("::", 1)[0] if "::" in anchor else ""
+    nodes: list[dict[str, Any]] = graph["nodes"]
+    by_id = {str(n.get("id")): n for n in nodes if n.get("id") is not None}
+
+    def _hit(node: dict[str, Any], ci: bool = False) -> bool:
+        nid, lbl = str(node.get("id") or ""), str(node.get("label") or node.get("name") or "")
+        src = canonical_anchor(str(node.get("source_file") or node.get("file") or node.get("path") or ""))
+        targets = (nid, lbl, canonical_anchor(src, lbl) if src and lbl else "")
+        probes = (wanted, anchor) if want_file else (wanted, anchor, short)
+        if ci:
+            return bool({t.casefold() for t in targets if t} & {p.casefold() for p in probes if p}) or (bool(want_file) and src.casefold().endswith(want_file.casefold()) and lbl.casefold() == short.casefold())
+        return any(p and p in targets for p in probes) or (bool(want_file) and src.endswith(want_file) and lbl == short)
+
+    matched = [n for n in nodes if _hit(n)] or [n for n in nodes if _hit(n, True)]
+    mids = {str(n.get("id") or n.get("label") or "") for n in matched} - {""} or ({wanted, short} if wanted else set())
+    callers, callees, seen_in, seen_out = [], [], set(), set()
+    for edge in graph["edges"]:
+        src, tgt = str(edge.get("source") or edge.get("from") or ""), str(edge.get("target") or edge.get("to") or "")
+        rel = str(edge.get("relation") or edge.get("type") or edge.get("label") or "calls")
+        if tgt in mids and src and src != tgt and (src, rel) not in seen_in:
+            seen_in.add((src, rel))
+            sn = by_id.get(src, {})
+            callers.append({"id": src, "label": str(sn.get("label") or src), "relation": rel, "file:line": _node_file_line(sn)})
+        if src in mids and tgt and src != tgt and (tgt, rel) not in seen_out:
+            seen_out.add((tgt, rel))
+            tn = by_id.get(tgt, {})
+            callees.append({"id": tgt, "label": str(tn.get("label") or tgt), "relation": rel, "file:line": _node_file_line(tn)})
+    primary = matched[0] if matched else {}
+    fl = _node_file_line(primary)
+    comm = primary.get("community") or primary.get("cluster") or primary.get("group")
+    return {"symbol": symbol, "project": str(project), "matched_id": primary.get("id"), "callers": callers, "callees": callees, "file_line": fl, "file:line": fl, "community": str(comm) if comm and str(comm).strip() else None, "staleness": staleness, "degraded": False}
+
+
+def build_compaction_survival_packet(root: Path, *, max_paths: int = 8, max_brief_chars: int = 600) -> dict[str, Any]:
+    """Pure read-only compaction survival packet (active brief, top cited paths, wake-pack, staleness)."""
+    project, state = Path(root), Path(root) / ".chaos-engine-state"
+    active_brief, brief_source = "", None
+    for name in ("ce-brief.md", "active-brief.md", "brain-map.md"):
+        cand = state / name
+        if cand.is_file() and not cand.is_symlink():
+            with contextlib.suppress(OSError):
+                text = cand.read_text(encoding="utf-8", errors="ignore").strip()
+                if text:
+                    active_brief, brief_source = text[:max_brief_chars], f".chaos-engine-state/{name}"
+                    break
+    top_cited: list[str] = []
+    for name in ("retrieve-justification.json", "retrieve-citations.json", "mindset.json", "session-citations.json"):
+        cand = state / name
+        if not cand.is_file() or cand.is_symlink():
+            continue
+        try:
+            payload = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict):
+            for key in ("citations", "paths", "cited_paths", "top_paths", "files"):
+                val = payload.get(key)
+                items = [str(i) for i in val if isinstance(i, str) and i.strip()] if isinstance(val, list) else (
+                    [str(k) for k, _ in sorted(val.items(), key=lambda kv: (-(kv[1] if isinstance(kv[1], (int, float)) else 0), str(kv[0])))] if isinstance(val, dict) else []
+                )
+                for p in items:
+                    if p not in top_cited and len(top_cited) < max_paths:
+                        top_cited.append(p)
+        if len(top_cited) >= max_paths:
+            break
+    wake_pack = next((f".chaos-engine-state/{n}" for n in ("wake-pack.md", "wake-pack.json", "brain-map.md") if (state / n).is_file() and not (state / n).is_symlink()), None)
+    staleness = _graph_staleness(project, load_graph_json(project))
+    parts = [x for x in (f"brief={brief_source}" if brief_source else "", "cited=" + ",".join(top_cited[:4]) if top_cited else "", f"wake_pack={wake_pack}" if wake_pack else "", f"graph={staleness.get('status', 'unknown')}") if x]
+    return {"active_brief": active_brief, "brief_source": brief_source, "top_cited_paths": top_cited[:max_paths], "wake_pack_pointer": wake_pack, "staleness": staleness, "summary": " | ".join(parts)}
 
 
 def _vault_anchor_notes(project: Path, symbol: str) -> list[dict[str, str]]:
     """Find domain wiki notes referencing ``path::symbol`` code anchors (#635)."""
     try:
         from runtime import user_overlay
-
         overlay = user_overlay.project_overlay(Path(project))
     except (OSError, ImportError):
         return []
@@ -212,7 +339,6 @@ _VAULT_ANCHOR_RE = None
 def sync_vault_links(project: Path) -> dict[str, Any]:
     """Sync compiled ``wiki/`` wikilinks and ``path::symbol`` anchors into ``knowledge_graph.sqlite3``."""
     import re
-
     global _VAULT_WIKILINK_RE, _VAULT_ANCHOR_RE
     if _VAULT_WIKILINK_RE is None:
         _VAULT_WIKILINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -220,22 +346,16 @@ def sync_vault_links(project: Path) -> dict[str, Any]:
         _VAULT_ANCHOR_RE = re.compile(r"\b([A-Za-z0-9_./-]+\.[A-Za-z0-9]+::[A-Za-z0-9_.-]+)\b")
     try:
         from runtime import user_overlay
-
         overlay = user_overlay.project_overlay(Path(project))
     except (OSError, ImportError):
         return {"ok": False, "reason": "overlay-unavailable", "triples": 0}
     wiki = overlay / "wiki"
     if not wiki.is_dir():
         return {"ok": True, "pages": 0, "triples": 0}
-    notes = [
-        p
-        for p in sorted(wiki.rglob("*.md"))
-        if p.is_file() and not p.is_symlink() and p.name not in {"index.md", "log.md"}
-    ]
+    notes = [p for p in sorted(wiki.rglob("*.md")) if p.is_file() and not p.is_symlink() and p.name not in {"index.md", "log.md"}]
     rows: list[tuple[str, str, str, str, str]] = []
     for path in notes:
-        rel_wiki = path.relative_to(wiki).with_suffix("").as_posix()
-        room = path.parent.name
+        rel_wiki, room = path.relative_to(wiki).with_suffix("").as_posix(), path.parent.name
         text = path.read_text(encoding="utf-8", errors="ignore")
         for target in dict.fromkeys(m.strip() for m in _VAULT_WIKILINK_RE.findall(text) if m.strip()):
             rows.append((rel_wiki, "links_to", target, "wiki-vault", room))
@@ -246,10 +366,7 @@ def sync_vault_links(project: Path) -> dict[str, Any]:
         try:
             connection.execute("DELETE FROM triples WHERE wing = 'wiki-vault'")
             if rows:
-                connection.executemany(
-                    "INSERT INTO triples (subject, predicate, object, wing, room, valid_to) VALUES (?, ?, ?, ?, ?, NULL)",
-                    rows,
-                )
+                connection.executemany("INSERT INTO triples (subject, predicate, object, wing, room, valid_to) VALUES (?, ?, ?, ?, ?, NULL)", rows)
             connection.commit()
         finally:
             connection.close()
@@ -258,7 +375,7 @@ def sync_vault_links(project: Path) -> dict[str, Any]:
     return {"ok": True, "pages": len(notes), "triples": len(rows)}
 
 
-def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
+def explain_with_context(project: Path, symbol: str, *, wing: str | None = None, room: str | None = None) -> dict[str, Any]:
     """One object joining a Graphify explain with MemPalace triples and wiki vault anchors."""
     anchor = canonical_anchor(symbol) if "::" in symbol else symbol
     structural = _graphify_explain(project, symbol)
@@ -267,25 +384,33 @@ def explain_with_context(project: Path, symbol: str) -> dict[str, Any]:
     database = _database(project)
     if database.is_file():
         try:
-            connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
-            with contextlib.closing(connection):
-                rows = connection.execute(
-                    "SELECT source_room, target_room, label, wing FROM tunnels"
-                ).fetchall()
-            tunnels = [
-                {"source": source, "target": target, "label": label, "wing": wing}
-                for source, target, label, wing in rows
-            ]
+            with contextlib.closing(_connect_ro(database)) as connection:
+                clauses, params = [], []
+                ew, er = str(wing or "").strip(), str(room or "").strip()
+                if ew:
+                    clauses.append("wing = ?")
+                    params.append(ew)
+                if er:
+                    clauses.append("(source_room = ? OR target_room = ?)")
+                    params.extend([er, er])
+                if not clauses:
+                    triples = decisions.get("triples") or []
+                    iw = sorted({str(t["wing"]) for t in triples if t.get("wing")})
+                    ir = sorted({str(t["room"]) for t in triples if t.get("room")} | ({str(structural["community"])} if structural.get("community") else set()))
+                    if iw:
+                        clauses.append(f"(wing IN ({','.join('?' for _ in iw)}) OR wing IS NULL)")
+                        params.extend(iw)
+                    if ir:
+                        ph = ",".join("?" for _ in ir)
+                        clauses.append(f"(source_room IN ({ph}) OR target_room IN ({ph}))")
+                        params.extend(ir + ir)
+                if clauses:
+                    sql = "SELECT source_room, target_room, label, wing FROM tunnels WHERE " + " AND ".join(clauses) + " LIMIT 50"
+                    tunnels = [{"source": s, "target": t, "label": l, "wing": w} for s, t, l, w in connection.execute(sql, params).fetchall()]
         except sqlite3.Error:
             decisions = {**decisions, "degraded": True}
     degraded = bool(structural.get("degraded") or decisions.get("degraded"))
-    return {
-        "structural": structural,
-        "decisions": decisions,
-        "tunnels": tunnels,
-        "vault_notes": _vault_anchor_notes(project, symbol),
-        "degraded": degraded,
-    }
+    return {"structural": structural, "decisions": decisions, "tunnels": tunnels, "vault_notes": _vault_anchor_notes(project, symbol), "degraded": degraded}
 
 
 def _print(payload: dict[str, Any]) -> int:
@@ -298,11 +423,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args or args[0] in {"-h", "--help"}:
         print("usage: brain map|kg-query|kg-add|tunnel|explain", file=sys.stderr)
         return 0 if args else 2
-    command, rest = args[0], args[1:]
-    project = Path.cwd()
+    command, rest, project = args[0], args[1:], Path.cwd()
     if command == "map":
         import runtime.stores as stores
-
         destination = stores._write_brain_map(project, stores.resolve_graph_out(project), stores.resolve_palace(project))
         return _print({"ok": True, "path": str(destination), "bytes": destination.stat().st_size})
     if command == "kg-query" and rest:
@@ -310,11 +433,9 @@ def main(argv: list[str] | None = None) -> int:
         payload["ok"] = True
         return _print(payload)
     if command == "kg-add" and len(rest) >= 5:
-        supersedes = rest[5] if len(rest) > 5 else None
-        return _print(kg_record(project, subject=rest[0], predicate=rest[1], obj=rest[2], wing=rest[3], room=rest[4], supersedes=supersedes))
+        return _print(kg_record(project, subject=rest[0], predicate=rest[1], obj=rest[2], wing=rest[3], room=rest[4], supersedes=rest[5] if len(rest) > 5 else None))
     if command == "tunnel" and len(rest) >= 3:
-        wing = rest[3] if len(rest) > 3 else None
-        return _print(tunnel_link(project, source_room=rest[0], target_room=rest[1], label=rest[2], wing=wing))
+        return _print(tunnel_link(project, source_room=rest[0], target_room=rest[1], label=rest[2], wing=rest[3] if len(rest) > 3 else None))
     if command == "explain" and rest:
         payload = explain_with_context(project, rest[0])
         payload["ok"] = not payload.get("degraded")
