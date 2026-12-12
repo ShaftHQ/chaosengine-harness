@@ -13,6 +13,7 @@ from types import ModuleType
 _MISSING = object()
 _TRACE_FLAGS = frozenset({"0", "1", "true", "false", "yes", "no", "on", "off"})
 _MTIME_CACHE: dict[str, tuple[Path, tuple[tuple[str, int, int, int, int], ...], ModuleType]] = {}
+_LOADED_PATHS: set[Path] = set()
 
 
 def _stat_sig(resolved: Path) -> tuple[tuple[str, int, int, int, int], ...]:
@@ -55,6 +56,13 @@ def trace_load_error(module_name: str, path: Path | str, exc: BaseException) -> 
         return
 
 
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Compile directly from source so sub-second reloads skip 1s-granularity .pyc caches."""
+
+    def get_code(self, fullname: str):  # type: ignore[override]
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
 def load_module(
     module_name: str,
     path: Path | str,
@@ -67,7 +75,7 @@ def load_module(
     resolved = Path(path).resolve()
     key = cache_key or module_name
     sig: tuple[tuple[str, int, int, int, int], ...] = ()
-    reloading = False
+    reloading = resolved in _LOADED_PATHS
     if cache:
         if check_mtime:
             try:
@@ -78,7 +86,8 @@ def load_module(
             hit = _MTIME_CACHE.get(key)
             if hit is not None and hit[0] == resolved and hit[1] == sig and sys.modules.get(module_name) is hit[2]:
                 return hit[2]
-            reloading = hit is not None
+            if hit is not None:
+                reloading = True
         else:
             cached = sys.modules.get(module_name)
             cached_file = getattr(cached, "__file__", None) if cached is not None else None
@@ -88,7 +97,8 @@ def load_module(
                         return cached
                 except OSError:
                     pass
-    spec = importlib.util.spec_from_file_location(module_name, resolved)
+    loader = _SourceOnlyLoader(module_name, str(resolved)) if reloading else None
+    spec = importlib.util.spec_from_file_location(module_name, resolved, loader=loader)
     if spec is None or spec.loader is None:
         err = ImportError(f"cannot load {resolved}")
         trace_load_error(module_name, resolved, err)
@@ -111,6 +121,7 @@ def load_module(
         raise
     finally:
         sys.dont_write_bytecode = prev_dont_write
+    _LOADED_PATHS.add(resolved)
     if cache and check_mtime and sig:
         _MTIME_CACHE[key] = (resolved, sig, module)
     return module
@@ -160,6 +171,9 @@ def load_parts(parent: dict, directory: Path, module_name: str) -> None:
     """Run each part in the parent globals so later parts see earlier names."""
     for part in sorted(path for path in directory.glob("*.py") if path.name != "__init__.py"):
         name = f"{module_name}_{part.stem}"
-        loader = importlib.machinery.SourceFileLoader(name, str(part))
+        resolved_part = part.resolve()
+        loader_cls = _SourceOnlyLoader if resolved_part in _LOADED_PATHS else importlib.machinery.SourceFileLoader
+        loader = loader_cls(name, str(resolved_part))
         code = loader.get_code(name)
+        _LOADED_PATHS.add(resolved_part)
         _bootstrap._call_with_frames_removed(eval, code, parent)

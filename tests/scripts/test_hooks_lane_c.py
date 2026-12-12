@@ -460,16 +460,22 @@ class AdversarialHooksReviewTests(unittest.TestCase):
             finally:
                 if prev is None: os.environ.pop("CE_HOOKS_DISABLED", None)
                 else: os.environ["CE_HOOKS_DISABLED"] = prev
-            # P1-4: _part_loader invalidates when sibling *_parts/*.py changes
+            # P1-4: _part_loader invalidates when sibling *_parts/*.py changes (via real load_parts)
             main_f = root / "demo.py"
             pdir = root / "demo_parts"
             pdir.mkdir()
             part_f = pdir / "00.py"
             part_f.write_text("VAL = 1\n", encoding="utf-8")
-            main_f.write_text("from pathlib import Path\nexec((Path(__file__).with_name('demo_parts')/'00.py').read_text())\n", encoding="utf-8")
+            main_f.write_text(
+                f"from pathlib import Path\nimport sys\nsys.path.insert(0, {str(ROOT / 'harness')!r})\n"
+                "from hooks import _part_loader\n"
+                "_part_loader.load_parts(globals(), Path(__file__).with_name('demo_parts'), 'ce_adv_demo_mod')\n",
+                encoding="utf-8",
+            )
             m1 = pl.load_module("ce_adv_demo_mod", main_f)
             self.assertEqual(1, m1.VAL)
-            time.sleep(0.02)
             part_f.write_text("VAL = 2\n", encoding="utf-8")
+            st = part_f.stat()
+            os.utime(part_f, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
             m2 = pl.load_module("ce_adv_demo_mod", main_f)
             self.assertEqual(2, m2.VAL)

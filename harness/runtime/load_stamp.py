@@ -30,14 +30,20 @@ def _user_paths_attr(installed_root: Path, attr: str, default):
         import importlib.util
         import sys
 
+        resolved_loader = loader_path.resolve()
         mod = sys.modules.get("_ce_part_loader")
-        if mod is None:
-            spec = importlib.util.spec_from_file_location("_ce_part_loader", loader_path)
+        mod_file = getattr(mod, "__file__", None) if mod is not None else None
+        if mod is None or mod_file is None or Path(mod_file).resolve() != resolved_loader:
+            spec = importlib.util.spec_from_file_location("_ce_part_loader", resolved_loader)
             if spec is None or spec.loader is None:
                 return default
             mod = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = mod
-            spec.loader.exec_module(mod)
+            try:
+                spec.loader.exec_module(mod)
+            except Exception:
+                sys.modules.pop(spec.name, None)
+                raise
         up_mod = mod.load_module("ce_user_paths_load_stamp", up_path)
         return getattr(up_mod, attr)(installed_root)
     except Exception:
