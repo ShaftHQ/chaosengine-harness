@@ -858,6 +858,112 @@ class InstallerContractMergeGateTests(unittest.TestCase):
         finally:
             self.guard._marked_required_checks = original_marked
 
+    def test_superseded_check_failure_allows_merge_when_latest_passes_823(self):
+        # Issue #823: earlier FAILURE followed by newer SUCCESS on the same check name allows merge,
+        # even when the stale FAILURE appears later in the array than the newer SUCCESS.
+        checks = [
+            {
+                "__typename": "CheckRun",
+                "databaseId": 200,
+                "name": "Release-note governance",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-12T06:17:40Z",
+                "completedAt": "2026-12-12T06:17:56Z",
+                "isRequired": True,
+                "checkSuite": {"workflowRun": {"workflow": {"name": "Release-note governance"}}},
+            },
+            {
+                "__typename": "CheckRun",
+                "databaseId": 100,
+                "name": "Release-note governance",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "startedAt": "2026-12-12T06:13:10Z",
+                "completedAt": "2026-12-12T06:13:29Z",
+                "isRequired": True,
+                "checkSuite": {"workflowRun": {"workflow": {"name": "Release-note governance"}}},
+            },
+        ]
+        collapsed = self.guard.checks_from_rollup_contexts(checks)
+        self.assertEqual(1, len(collapsed))
+        self.assertEqual("SUCCESS", collapsed[0]["conclusion"])
+        self.assertEqual("", self.guard.merge_readiness_reason(ready(checks=collapsed)))
+
+        # Direct merge_readiness_reason call on uncollapsed checks also collapses superseded failures.
+        self.assertEqual("", self.guard.merge_readiness_reason(ready(checks=[
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:13:29Z"},
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:17:56Z"},
+        ])))
+
+        # Latest FAILURE after an earlier SUCCESS must remain blocked.
+        latest_fail = [
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:13:29Z"},
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:17:56Z"},
+        ]
+        self.assertIn("is not successful", self.guard.merge_readiness_reason(ready(checks=latest_fail)))
+
+        # Latest IN_PROGRESS (with Go zero completedAt) after an earlier FAILURE must remain blocked.
+        latest_pending = [
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:13:29Z"},
+            {"name": "Release-note governance", "status": "IN_PROGRESS", "conclusion": "", "startedAt": "2026-12-12T06:17:00Z", "completedAt": "0001-01-01T00:00:00Z"},
+        ]
+        self.assertIn("has not finished", self.guard.merge_readiness_reason(ready(checks=latest_pending)))
+
+        # Untimestamped QUEUED rerun without databaseId must not be overwritten by older timestamped SUCCESS.
+        queued_before_old_success = [
+            {"name": "Release-note governance", "status": "QUEUED", "conclusion": ""},
+            {"name": "Release-note governance", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:13:29Z"},
+        ]
+        self.assertIn("has not finished", self.guard.merge_readiness_reason(ready(checks=queued_before_old_success)))
+
+        # Overlapping active higher databaseId must beat older COMPLETED run even with earlier startedAt.
+        higher_id_in_progress = [
+            {"databaseId": 100, "name": "CI", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:15:00Z"},
+            {"databaseId": 200, "name": "CI", "status": "IN_PROGRESS", "conclusion": "", "startedAt": "2026-12-12T06:11:00Z"},
+        ]
+        self.assertIn("has not finished", self.guard.merge_readiness_reason(ready(checks=higher_id_in_progress)))
+
+        # StatusContext collapsing across createdAt order (including dicts carrying empty "name").
+        ctx_checks = [
+            {"context": "ci/external", "name": "", "state": "SUCCESS", "createdAt": "2026-12-12T06:20:00+02:00"},
+            {"context": "ci/external", "name": None, "state": "FAILURE", "createdAt": "2026-12-12T04:10:00Z"},
+        ]
+        collapsed_ctx = self.guard._collapse_superseded_checks(ctx_checks)
+        self.assertEqual(1, len(collapsed_ctx))
+        self.assertEqual("SUCCESS", collapsed_ctx[0]["state"])
+
+        # Same check name in distinct workflows stays separate.
+        distinct_wf = self.guard._collapse_superseded_checks([
+            {"name": "lint", "workflowName": "WF-A", "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:00:00Z"},
+            {"name": "lint", "workflowName": "WF-B", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:01:00Z"},
+        ])
+        self.assertEqual(2, len(distinct_wf))
+
+        # Fail-closed isRequired: never copy False onto unmarked newer run, preserve True when omitted.
+        req_kept = self.guard._collapse_superseded_checks([
+            {"name": "Req", "isRequired": True, "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:00:00Z"},
+            {"name": "Req", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:05:00Z"},
+        ])
+        self.assertIs(True, req_kept[0].get("isRequired"))
+        nonreq_not_copied = self.guard._collapse_superseded_checks([
+            {"name": "Unmarked", "isRequired": False, "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "2026-12-12T06:00:00Z"},
+            {"name": "Unmarked", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:05:00Z"},
+        ])
+        self.assertNotIn("isRequired", nonreq_not_copied[0])
+
+        # Superseded reclaim CANCELLED + newer SUCCESS must NOT trigger _snapshot_has_confirmed_reclaim.
+        reclaim_snap = ready(checks=[
+            {"name": "CI", "status": "COMPLETED", "conclusion": "CANCELLED", "completedAt": "2026-12-12T06:00:00Z", "steps": []},
+            {"name": "CI", "status": "COMPLETED", "conclusion": "SUCCESS", "completedAt": "2026-12-12T06:05:00Z"},
+        ])
+        self.assertFalse(self.guard._snapshot_has_confirmed_reclaim(reclaim_snap))
+        import inspect
+
+        self.assertIn("startedAt", inspect.getsource(self.guard._marked_required_checks))
+        self.assertIn("completedAt", inspect.getsource(self.guard._marked_required_checks))
+        self.assertIn("createdAt", inspect.getsource(self.guard._marked_required_checks))
+
 
 class WatchPrChecksTests(unittest.TestCase):
     """Tests for scripts/agents/watch_pr_checks.py via subprocess.run mocking."""
