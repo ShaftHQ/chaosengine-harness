@@ -191,6 +191,8 @@ def classify_scope(query: str) -> dict[str, Any]:
     symbols = question_rare_tokens(query)
     dated = _DATE_RE.search(query)
     since = dated.group(1) if dated else None
+    if route_intent(query) == "dual" or ((_IMPACT_RE.search(query) or _EXPLAIN_RE.search(query)) and (_HISTORY_RE.search(query) or _GOTCHA_RE.search(query) or since)):
+        return _route("dual", "graphify", "query", symbols, "mempalace", "search", dual=True, budget=_token_budget()[0], results=_token_budget()[1], since=since)
     if symbols and _IMPACT_RE.search(query):
         return _route("symbol-impact", "graphify", "affected", symbols, "graphify", "query", depth=2)
     if len(symbols) >= 2:
@@ -337,17 +339,7 @@ def _mempalace_search(
     )
     if getattr(completed, "returncode", 1) != 0:
         raise RuntimeError((getattr(completed, "stderr", "") or "mempalace-search-failed").strip())
-    body = getattr(completed, "stdout", "") or ""
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        payload = None
-    rows = payload if isinstance(payload, list) else []
-    hits: list[dict[str, Any]] = []
-    for row in rows:
-        if isinstance(row, dict) and row.get("path"):
-            hits.append(row)
-    return hits
+    return _parse_mempalace_output(project, getattr(completed, "stdout", "") or "", query)
 
 
 def reciprocal_rank_fusion(groups: list[list[dict[str, Any]]], *, k: int = _RRF_K) -> list[dict[str, Any]]:
@@ -524,7 +516,7 @@ _HIT = re.compile(
 )
 _HIT_LIMIT = 8
 # MemPalace prints only a basename ("Source: CdpWorkers.java"); resolve unique ones to repo paths.
-_SOURCE_LINE = re.compile(r"^\s*Source:\s+(?P<name>[\w.-]+\.[A-Za-z0-9]+)\s*$", re.MULTILINE)
+_SOURCE_LINE = re.compile(r"^\s*Source:\s+(?P<name>(?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]+)\s*$", re.MULTILINE)
 _EXCERPT_WITH_HITS = 800
 
 
@@ -677,11 +669,7 @@ def _source_name_hits(project: Path, body: str, limit: int = _HIT_LIMIT) -> list
         ).stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
         return []
-    by_name: dict[str, list[str]] = {}
-    for path in listed:
-        by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
-    sections = _source_sections(body)
-    return [_source_hit(by_name[n][0], sections.get(n, "")) for n in names if len(by_name.get(n, [])) == 1][:limit]
+    return _resolve_source_candidates(project, body, listed, limit)
 
 
 def _mempalace_hits(project: Path, body: str, query: str) -> list[dict[str, object]]:
@@ -1169,9 +1157,13 @@ def _run_store(
             for seed in seeds:
                 args.extend(["--seed", seed])
     env = _retrieve_env(project)
-    if store == "mempalace" and (hit := _mempalace_fts_receipt(project, query)): return hit
     if store == "mempalace":
-        env["MEMPALACE_BACKEND"] = PALACE_BACKEND
+        backend = _resolve_mempalace_backend(project)
+        if backend == "hybrid" and (hit := _mempalace_hybrid_receipt(project, query, scoped)):
+            return hit
+        if (hit := _mempalace_fts_receipt(project, query, scoped)):
+            return hit
+        env["MEMPALACE_BACKEND"] = "chromadb" if backend in {"hybrid", "chromadb"} else PALACE_BACKEND
     try:
         # A patched subprocess.run (tests) is used as-is; the real one gets the watchdog.
         runner = run_until_stalled if subprocess.run is _REAL_RUN else subprocess.run
@@ -1314,10 +1306,11 @@ def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
 
 def graph_freshness_field(project: Path) -> dict[str, Any]:
     """Never answer from an outdated graph silently (#6409): report fresh, stale, worktree-drift or absent."""
+    stores = _load_stores()
+    if stores is None or not hasattr(stores, "graph_freshness"):
+        return {"status": "unknown", "detail": "stores-unavailable"}
     try:
-        fresh, detail = runpy.run_path(
-            str(Path(__file__).resolve().with_name("stores.py")), run_name="_chaos_engine_stores"
-        )["graph_freshness"](project)
+        fresh, detail = stores.graph_freshness(project)
     except (OSError, KeyError, RuntimeError, ValueError) as error:
         return {"status": "unknown", "detail": str(error)}
     if fresh:
@@ -1359,10 +1352,10 @@ def _scope_for(project: Path, step: dict[str, Any]) -> dict[str, Any]:
         "symbols": list(step.get("symbols") or []),
         "reason": step.get("reason"),
     }
-    for key in ("depth", "budget", "results", "since"):
+    for key in ("depth", "budget", "results", "since", "wing", "room"):
         if step.get(key):
             scope[key] = step[key]
-    if step.get("store") == "mempalace":
+    if step.get("store") == "mempalace" and not scope.get("wing"):
         stores = _load_stores()
         wing = None
         if stores is not None and hasattr(stores, "read_wing"):
@@ -1524,7 +1517,7 @@ def _docs_answer(project: Path, query: str) -> dict[str, Any] | None:
     }
 
 
-def _mempalace_fts_receipt(project: Path, query: str) -> dict[str, Any] | None:
+def _mempalace_fts_receipt(project: Path, query: str, scope: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Use the palace FTS index when it hits. A miss still launches the CLI."""
     if subprocess.run is not _REAL_RUN:
         return None
@@ -1537,21 +1530,19 @@ def _mempalace_fts_receipt(project: Path, query: str) -> dict[str, Any] | None:
         return None
     if not database.is_file():
         return None
+    scoped = scope or {}
     try:
-        relative = fts_source_hits(database, query, project)
-    except (OSError, sqlite3.Error):
+        hits = fts_ranked_hits(
+            database, query, project,
+            wing=scoped.get("wing"), room=scoped.get("room"),
+            since=scoped.get("since"), limit=int(scoped.get("results") or _HIT_LIMIT),
+        )
+    except (OSError, sqlite3.Error, ValueError):
         return None
-    if not relative:
+    if not hits:
         return None
-    hits = [{"path": path} for path in relative[:_HIT_LIMIT]]
-    return {
-        "status": STATUS_USED,
-        "reason": "hits",
-        "hits": hits,
-        "query": query,
-        "excerpt": "",
-        "bytes": 0,
-    }
+    excerpt = _bounded_excerpt("\n".join(str(h.get("section") or h["path"]) for h in hits), _EXCERPT_WITH_HITS)
+    return {"status": STATUS_USED, "reason": "hits", "hits": hits, "query": query, "excerpt": excerpt, "bytes": len(excerpt.encode("utf-8"))}
 
 
 def _git_text(project: Path, *args: str) -> str:
@@ -1652,6 +1643,8 @@ def _step(route: dict[str, Any], which: str) -> dict[str, Any] | None:
             "budget": route.get("budget"),
             "results": route.get("results"),
             "since": route.get("since"),
+            "wing": route.get("wing"),
+            "room": route.get("room"),
         }
     if not route.get("fallback"):
         return None
@@ -1664,6 +1657,8 @@ def _step(route: dict[str, Any], which: str) -> dict[str, Any] | None:
         "budget": route.get("budget"),
         "results": route.get("results") if route["fallback"] == "mempalace" else None,
         "since": route.get("since") if route["fallback"] == "mempalace" else None,
+        "wing": route.get("wing") if route["fallback"] == "mempalace" else None,
+        "room": route.get("room") if route["fallback"] == "mempalace" else None,
     }
 
 
@@ -1691,14 +1686,14 @@ def _account(root: Path, store: str, query: str, receipt: dict[str, Any], accoun
 
 
 def _retrieve_routed(
-    cleaned: str,
-    root: Path,
-    *,
-    dry_run: bool,
-    recheck: bool,
-    account: bool,
+    cleaned: str, root: Path, *, dry_run: bool, recheck: bool, account: bool,
+    wing: str | None = None, room: str | None = None,
 ) -> dict[str, Any]:
     route = classify_scope(cleaned)
+    if wing:
+        route["wing"] = wing
+    if room:
+        route["room"] = room
     primary = _step(route, "primary")
     fallback = _step(route, "fallback")
     assert primary is not None
@@ -1752,6 +1747,11 @@ def _retrieve_routed(
         if outcome.get("store") == "local-index":
             receipt["store"] = "local-index"
             receipt["degraded_external"] = True
+        if route.get("dual") and fallback is not None:
+            second = _execute_step(root, cleaned, fallback)
+            if second.get("status") != STATUS_DEGRADED and not _is_miss(second):
+                groups.append(_tag_hits(second.get("hits") or [], str(fallback["store"]), route["reason"]))
+                excerpts.append(str(second.get("excerpt") or ""))
     elif fallback is not None:
         second = _execute_step(root, cleaned, fallback)
         if second.get("status") == STATUS_DEGRADED:

@@ -7,13 +7,24 @@ import argparse
 import json
 import shutil
 import sys
-import urllib.error
-import urllib.request
-from urllib.parse import urlsplit
+from pathlib import Path
 
-TIMEOUT_SECONDS = 2
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-STATES = ("ABSENT", "UNHEALTHY", "READY")
+_SCRIPTS_ROOT = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS_ROOT not in sys.path:
+    sys.path.insert(0, _SCRIPTS_ROOT)
+
+from _probe_common import (  # noqa: E402
+    LOOPBACK_HOSTS,
+    STATES,
+    TIMEOUT_SECONDS,
+    _NoRedirect,
+    classify,
+    fetch_models,
+    is_models_payload,
+    loopback_models_url,
+    parse_model_ids,
+)
+
 BACKEND_IDS = ("ollama", "lmstudio", "llamacpp")
 
 # Discovery defaults per product. CE never starts these servers.
@@ -36,73 +47,12 @@ BACKENDS: dict[str, dict[str, object]] = {
 }
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse redirects so a loopback probe cannot be sent elsewhere."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-        return None
-
-
 def binary_present(backend: str) -> bool:
     """Return whether a known CLI for this backend is on PATH. Never executes it."""
     binaries = BACKENDS[backend]["binaries"]
     if not isinstance(binaries, tuple):
         return False
     return any(shutil.which(name) is not None for name in binaries)
-
-
-def loopback_models_url(url: str) -> bool:
-    """Accept only an http loopback `/v1/models` URL. Reject everything else."""
-    parsed = urlsplit(url)
-    if parsed.scheme != "http" or parsed.username or parsed.password:
-        return False
-    host = (parsed.hostname or "").lower()
-    if host not in LOOPBACK_HOSTS:
-        return False
-    if parsed.path.rstrip("/") != "/v1/models":
-        return False
-    if parsed.query or parsed.fragment:
-        return False
-    return True
-
-
-def is_models_payload(body: bytes) -> bool:
-    """True for a JSON list or an object carrying a models/data array."""
-    try:
-        value = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    if isinstance(value, list):
-        return True
-    if isinstance(value, dict):
-        return isinstance(value.get("models"), list) or isinstance(value.get("data"), list)
-    return False
-
-
-def fetch_models(url: str, timeout: float = TIMEOUT_SECONDS) -> tuple[bool, bytes]:
-    """GET url with proxies and redirects disabled. answered, body."""
-    request = urllib.request.Request(
-        url,
-        method="GET",
-        headers={"Accept": "application/json"},
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            return True, response.read(65536)
-    except urllib.error.HTTPError as error:
-        body = error.read(65536) if error.fp is not None else b""
-        return True, body
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return False, b""
-
-
-def classify(cli_on_path: bool, answered: bool, payload_ok: bool) -> str:
-    if payload_ok:
-        return "READY"
-    if answered or cli_on_path:
-        return "UNHEALTHY"
-    return "ABSENT"
 
 
 def default_url(backend: str) -> str:
@@ -113,12 +63,7 @@ def openai_base(backend: str) -> str:
     return str(BACKENDS[backend]["openai_base"])
 
 
-def probe_backend(
-    backend: str,
-    url: str | None = None,
-    *,
-    timeout: float = TIMEOUT_SECONDS,
-) -> str:
+def probe_backend(backend: str, url: str | None = None, *, timeout: float = TIMEOUT_SECONDS) -> str:
     if backend not in BACKENDS:
         raise ValueError(f"unknown backend: {backend}")
     target = url or default_url(backend)
@@ -126,28 +71,6 @@ def probe_backend(
         raise ValueError("non-loopback local OpenAI-compat URL ignored")
     answered, body = fetch_models(target, timeout=timeout)
     return classify(binary_present(backend), answered, answered and is_models_payload(body))
-
-
-def parse_model_ids(body: bytes) -> list[str]:
-    """Extract model ids from a models payload for session stdout only."""
-    value = json.loads(body.decode("utf-8"))
-    rows: list = []
-    if isinstance(value, list):
-        rows = value
-    elif isinstance(value, dict):
-        if isinstance(value.get("data"), list):
-            rows = value["data"]
-        elif isinstance(value.get("models"), list):
-            rows = value["models"]
-    ids: list[str] = []
-    for row in rows:
-        if isinstance(row, str):
-            ids.append(row)
-        elif isinstance(row, dict):
-            mid = row.get("id") or row.get("model") or row.get("name")
-            if isinstance(mid, str) and mid:
-                ids.append(mid)
-    return ids
 
 
 def resolve_backends(backend: str) -> tuple[str, ...]:
@@ -195,15 +118,13 @@ def cmd_attest(args: argparse.Namespace) -> int:
             return 2
         state = probe_backend(backend, url)
         ready_any = ready_any or state == "READY"
-        rows.append(
-            {
-                "backend": backend,
-                "state": state,
-                "cli_on_path": binary_present(backend),
-                "openai_base_url": openai_base(backend),
-                "models_url": url if args.url is not None else default_url(backend),
-            }
-        )
+        rows.append({
+            "backend": backend,
+            "state": state,
+            "cli_on_path": binary_present(backend),
+            "openai_base_url": openai_base(backend),
+            "models_url": url if args.url is not None else default_url(backend),
+        })
     payload = {
         "backends": rows,
         "install": False,
@@ -246,17 +167,8 @@ def cmd_models(args: argparse.Namespace) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--backend",
-        default="all",
-        choices=(*BACKEND_IDS, "all"),
-        help="runtime profile (default: %(default)s)",
-    )
-    parser.add_argument(
-        "--url",
-        default=None,
-        help="loopback models URL override (single --backend only)",
-    )
+    parser.add_argument("--backend", default="all", choices=(*BACKEND_IDS, "all"), help="runtime profile (default: %(default)s)")
+    parser.add_argument("--url", default=None, help="loopback models URL override (single --backend only)")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("probe", help="print ABSENT|UNHEALTHY|READY (default)")
     sub.add_parser("attest", help="JSON readiness attestation for dispatch")

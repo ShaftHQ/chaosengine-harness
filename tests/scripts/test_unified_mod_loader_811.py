@@ -88,6 +88,11 @@ def test_mtime_cache_reloads_when_updated_811(tmp_path: Path) -> None:
         os.utime(mod_file, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000))
         second = PART_LOADER.load_module(mod_name, mod_file, cache=True, check_mtime=True)
         assert second is not first and second.VALUE == 2
+        # Same-second cache=False reload (hook_daemon pattern) also bypasses stale .pyc.
+        mod_file.write_text("VALUE = 3\n", encoding="utf-8")
+        os.utime(mod_file, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000))
+        third = PART_LOADER.load_module(mod_name, mod_file, cache=False, check_mtime=False)
+        assert third is not second and third.VALUE == 3
     finally:
         sys.modules.pop(mod_name, None)
 

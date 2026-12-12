@@ -39,7 +39,7 @@ def _ce_loader_mod():
             return _part_loader
 
 
-def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+def _ce_load_module(module_name: str, path, *, cache: bool = True, check_mtime: bool = True):
     return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
 
 
@@ -55,7 +55,11 @@ def _tracked_mtimes(hooks_dir: Path, project: Path | None = None) -> tuple[tuple
     watched: list[Path] = []
     for sub in ("guard.py", "fast_path.py", "kernel.py"):
         watched.append(hooks_dir / sub)
-    for parts_dir in (hooks_dir / "guard_parts", hooks_dir / "kernel_parts"):
+    runtime_dir = hooks_dir.parent / "runtime"
+    parts_dirs = [hooks_dir / "guard_parts", hooks_dir / "kernel_parts", hooks_dir / "retrieve_justification_parts"]
+    if runtime_dir.is_dir():
+        parts_dirs.extend(sorted(d for d in runtime_dir.glob("*_parts") if d.is_dir()))
+    for parts_dir in parts_dirs:
         if parts_dir.is_dir():
             watched.extend(sorted(parts_dir.glob("*.py")))
     if project is not None:
@@ -76,20 +80,38 @@ class _GuardDispatcher:
         self.hooks_dir = hooks_dir or Path(__file__).resolve().parent
         self._mtimes: tuple[tuple[str, int], ...] = ()
         self._code = None
-        self._fast_code = None
+        self._guard_mod = None
+        self._fast_mod = None
 
     def _ensure_loaded(self, project: Path | None = None) -> None:
         sig = _tracked_mtimes(self.hooks_dir, project)
-        if self._code is not None and sig == self._mtimes:
+        if (self._guard_mod is not None or self._code is not None) and sig == self._mtimes:
             return
+        overlay_root = str(self.hooks_dir.parent)
+        if overlay_root not in sys.path:
+            sys.path.insert(0, overlay_root)
+        self._guard_mod = None
+        self._code = None
         guard_path = self.hooks_dir / "guard.py"
         if guard_path.is_file():
-            self._code = compile(guard_path.read_bytes(), str(guard_path), "exec")
+            raw = guard_path.read_bytes()
+            if b"def main(" in raw or b"guard_parts" in raw:
+                try:
+                    mod = _ce_load_module("_ce_daemon_guard", guard_path, cache=False, check_mtime=False)
+                    if callable(getattr(mod, "main", None)):
+                        self._guard_mod = mod
+                except Exception:
+                    self._guard_mod = None
+            if self._guard_mod is None:
+                self._code = compile(raw, str(guard_path), "exec")
         fast_path = self.hooks_dir / "fast_path.py"
         if fast_path.is_file():
-            self._fast_code = compile(fast_path.read_bytes(), str(fast_path), "exec")
+            try:
+                self._fast_mod = _ce_load_module("_ce_daemon_fast_path", fast_path, cache=False, check_mtime=False)
+            except Exception:
+                self._fast_mod = None
         else:
-            self._fast_code = None
+            self._fast_mod = None
         self._mtimes = sig
 
     def is_stale(self, project: Path | None = None) -> bool:
@@ -103,9 +125,15 @@ class _GuardDispatcher:
         host: str = "",
         event: str = "",
     ) -> tuple[int, str, str]:
-        project = Path(cwd) if cwd else Path.cwd()
+        if cwd:
+            project = Path(cwd)
+        else:
+            try:
+                project = Path.cwd()
+            except OSError:
+                project = self.hooks_dir.parent
         self._ensure_loaded(project)
-        if self._code is None:
+        if self._guard_mod is None and self._code is None:
             return 1, "", "ChaosEngine guard.py missing"
 
         overlay_root = str(self.hooks_dir.parent)
@@ -115,7 +143,10 @@ class _GuardDispatcher:
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         old_stdin, old_stdout, old_stderr = sys.stdin, sys.stdout, sys.stderr
-        old_cwd = os.getcwd()
+        try:
+            old_cwd: str | None = os.getcwd()
+        except OSError:
+            old_cwd = None
         old_env = {
             k: os.environ.get(k)
             for k in ("CHAOS_ENGINE_HOST", "CHAOS_ENGINE_HOOK_EVENT")
@@ -128,13 +159,8 @@ class _GuardDispatcher:
                 os.environ["CHAOS_ENGINE_HOST"] = host
             if event:
                 os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
-            if self._fast_code is not None and raw_payload:
-                fast_ns: dict[str, object] = {
-                    "__name__": "_ce_daemon_fast_path",
-                    "__file__": str(self.hooks_dir / "fast_path.py"),
-                }
-                exec(self._fast_code, fast_ns)  # noqa: S102
-                fn = fast_ns.get("handled")
+            if self._fast_mod is not None and raw_payload:
+                fn = getattr(self._fast_mod, "handled", None)
                 if callable(fn) and fn(raw_payload, project):
                     budget_note = ""
                     with contextlib.suppress(Exception):
@@ -152,13 +178,17 @@ class _GuardDispatcher:
             sys.stdout = out_buf
             sys.stderr = err_buf
             guard_path = self.hooks_dir / "guard.py"
-            main_globals = {
-                "__name__": "__main__",
-                "__file__": str(guard_path),
-                "__package__": None,
-            }
             try:
-                exec(self._code, main_globals)  # noqa: S102
+                if self._guard_mod is not None:
+                    ret = self._guard_mod.main()
+                    code = int(ret) if isinstance(ret, int) else 0
+                else:
+                    main_globals = {
+                        "__name__": "__main__",
+                        "__file__": str(guard_path),
+                        "__package__": None,
+                    }
+                    exec(self._code, main_globals)  # noqa: S102
             except SystemExit as exc:
                 raw_code = exc.code
                 if raw_code is None:
@@ -173,8 +203,9 @@ class _GuardDispatcher:
             code = 1
         finally:
             sys.stdin, sys.stdout, sys.stderr = old_stdin, old_stdout, old_stderr
-            with contextlib.suppress(OSError):
-                os.chdir(old_cwd)
+            if old_cwd is not None:
+                with contextlib.suppress(OSError):
+                    os.chdir(old_cwd)
             for key, prior in old_env.items():
                 if prior is None:
                     os.environ.pop(key, None)
@@ -402,6 +433,13 @@ def serve(
                 path.unlink()
 
 
+def _safe_cwd_str() -> str:
+    try:
+        return str(Path.cwd())
+    except OSError:
+        return ""
+
+
 def dispatch_via_daemon(
     raw: str,
     *,
@@ -435,7 +473,7 @@ def dispatch_via_daemon(
             "__ce_daemon_v1__": True,
             "token": token,
             "payload": raw,
-            "cwd": str(cwd or Path.cwd()),
+            "cwd": str(cwd) if cwd is not None else _safe_cwd_str(),
             "host": host or os.environ.get("CHAOS_ENGINE_HOST", ""),
             "event": event or os.environ.get("CHAOS_ENGINE_HOOK_EVENT", ""),
         }

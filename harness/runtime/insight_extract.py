@@ -67,9 +67,11 @@ def _heuristics():
 def project_root(start: Path | None = None) -> Path:
     here = (start or Path.cwd()).resolve()
     for candidate in (here, *here.parents):
-        if (candidate / ".chaos-engine" / "install.py").is_file() or (
-            candidate / "chaos-engine" / "install.py"
-        ).is_file():
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
+        ):
             return candidate
     return here
 

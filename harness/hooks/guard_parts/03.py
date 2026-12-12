@@ -111,6 +111,14 @@ _SAFE_READONLY_GIT_SUBCMDS = frozenset({
     "status", "diff", "log", "show", "branch", "rev-parse", "remote",
 })
 _SHELL_META_TOKENS = (">", "|", ";", "&", "$(", "`", "\n", "\r")
+_RE_SAFE_SID = re.compile(r"[^A-Za-z0-9_.:-]")
+_RE_SAFE_SESSION = re.compile(r"[^A-Za-z0-9_.-]+")
+_RE_NON_ALPHA = re.compile(r"[^a-z]")
+_RE_PR_NUM = re.compile(r"/pull/(\d+)")
+_RE_COMMIT_SHA = re.compile(r"\[[^\]]+\s+([0-9a-f]{7,40})\]")
+_RE_MEM_REDIR = re.compile(r">>?\s*[^\s;&|]*\.memory(?:/|\s|$)")
+_RE_MEM_COPY = re.compile(r"\b(tee|cp|mv|install)\b(.*)$")
+_RE_MEM_PATCH = re.compile(r"(?m)^(?:\*\*\* |\+\+\+ |--- |diff --git ).*\.memory/")
 _DELEGATION_WRITER_OR_SUBAGENT = re.compile(
     r"^(?:task|agent|spawn_agent|spawn_subagent|invoke_subagent|collaboration\.spawn_agent)$|subagent",
     re.IGNORECASE,
@@ -294,7 +302,7 @@ def _resolve_project_root(cwd: Path | str | None = None) -> Path:
 
 
 def _safe_call_token(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.:-]", "", value)[:80]
+    return _RE_SAFE_SID.sub("", value)[:80]
 
 
 def _tool_call_id(event: dict) -> str:
@@ -807,42 +815,31 @@ def _degraded_required_gate_name(event_name: str, tool_name: str, tool_input: ob
 def _anti_bypass_target_reason(tool_name: str, tool_input: object, raw_commands: tuple[str, ...], cwd: Path) -> str:
     if _is_exempt_shell(tool_name, tool_input):
         return ""
-    data_dir = str(_harness_user_data_dir().resolve()).replace("\\", "/").rstrip("/")
+    data_dir = str(_harness_user_data_dir().resolve()).replace("\\", "/").rstrip("/").casefold()
     si_mod = _identity_runtime_mod("session_identity")
-    state_dir = str(si_mod.default_state_dir(os.environ).resolve()).replace("\\", "/").rstrip("/") if si_mod is not None else ""
+    state_dir = str(si_mod.default_state_dir(os.environ).resolve()).replace("\\", "/").rstrip("/").casefold() if si_mod is not None else ""
     protected_markers = (
-        "hooks.disabled",
-        "user-receipt.json",
-        "identity-policy.json",
-        "/.cursor/hooks.json",
-        "/.grok/hooks/",
-        "/.claude/settings.json",
-        "/.codex/hooks.json",
-        "/.gemini/settings.json",
-        "/.gemini/config/hooks.json",
-        "/.copilot/hooks/",
-        "/.config/opencode/plugins/chaos-engine",
-        "/.agents/hooks.json",
+        "hooks.disabled", "user-receipt.json", "identity-policy.json", "/.cursor/hooks.json", "/.grok/hooks/",
+        "/.claude/settings.json", "/.codex/hooks.json", "/.gemini/settings.json", "/.gemini/config/hooks.json",
+        "/.copilot/hooks/", "/.github/hooks/chaos-engine.json", "/.opencode/plugins/", "/.config/opencode/plugins/chaos-engine", "/.agents/hooks.json", "/.chaos-engine/hooks/",
     )
     if isinstance(tool_input, dict):
         try:
             payload = _kernel.extract_file_payload(tool_name, tool_input)
-            if isinstance(payload.path, str) and payload.path.strip() and payload.kind in {"write", "edit", "patch"}:
-                p = Path(os.path.expanduser(payload.path.strip()))
-                abs_p = str((p if p.is_absolute() else (cwd / p)).resolve()).replace("\\", "/")
-                if (
-                    abs_p == data_dir
-                    or abs_p.startswith(data_dir + "/")
-                    or (state_dir and abs_p == f"{state_dir}/identity-policy.json")
-                    or any(m in abs_p for m in protected_markers)
-                ):
+            candidates = [payload.path.strip()] if isinstance(payload.path, str) and payload.path.strip() and payload.kind in {"write", "edit", "patch"} else []
+            if payload.kind == "patch" and isinstance(payload.patch, str):
+                candidates.extend(m.group(1).strip() for m in re.finditer(r"(?m)^(?:\*\*\* (?:Update|Add|Delete) File:|\*\*\* Move to:|\+\+\+ b/|--- a/)\s*(.+)$", payload.patch))
+            for raw_p in candidates:
+                p = Path(os.path.expanduser(raw_p))
+                abs_p = str((p if p.is_absolute() else (cwd / p)).resolve()).replace("\\", "/").casefold()
+                if abs_p == data_dir or abs_p.startswith(data_dir + "/") or (state_dir and abs_p == f"{state_dir}/identity-policy.json") or any(m in abs_p for m in protected_markers):
                     return "Refusing agent write to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
         except Exception:
             pass
     for cmd in raw_commands:
         low_cmd = cmd.casefold()
-        if any(m in low_cmd for m in ("hooks.disabled", "user-receipt.json", "hooks.json", "chaos-engine-user.json", "identity-policy.json", "settings.json", "index.js", "guard.py", "/payload/")):
-            if any(op in low_cmd for op in (">", "touch ", "rm ", "mv ", "cp ", "tee ", "sed ", "chmod ", "ln ", "echo ", "python", "pwsh", "powershell", "open(", "unlink", "truncate", "set-content", "add-content", "out-file", "new-item", "remove-item")):
+        if any(m in low_cmd for m in ("hooks.disabled", "user-receipt.json", "hooks.json", "chaos-engine-user.json", "chaos-engine.json", "identity-policy.json", "settings.json", "index.js", "guard.py", "launch.py", "launch.js", ".opencode/plugins", ".chaos-engine/hooks/", "/payload/")):
+            if any(op in low_cmd for op in (">", "touch ", "rm ", "mv ", "cp ", "tee ", "sed ", "chmod ", "ln ", "echo ", "python", "node ", "perl ", "ruby ", "git checkout", "git restore", "pwsh", "powershell", "open(", "unlink", "truncate", "set-content", "add-content", "out-file", "new-item", "remove-item")):
                 return "Refusing shell modification to ChaosEngine hook config, data folder, or sentinel; use chaosengine-harness CLI or edit outside the agent."
     return ""
 
@@ -1324,7 +1321,7 @@ def _clear_stale_session_plan(cwd_path: Path, session_id: str) -> None:
     if not session_id:
         return
     root = _plan_repo_root(cwd_path)
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", session_id.strip())[:80] or "session"
+    safe = _RE_SAFE_SESSION.sub("_", session_id.strip())[:80] or "session"
     marker = _workspace_state_g03(root) / "sessions" / f"{safe}.plan-cleared"
     if marker.is_file():
         return
@@ -1412,7 +1409,7 @@ def _sync_plan_post_tool(event: dict, tool_name: str, tool_input: object, comman
         query = ""
         evidence: list[str] = []
         if pr_cmd:
-            m_pr = re.search(r"/pull/(\d+)", stdout)
+            m_pr = _RE_PR_NUM.search(stdout)
             num = m_pr.group(1) if m_pr else str(_pull_request_number(event, commands) or "")
             evidence = [f"pr:#{num}"] if num and num.isdigit() else ["command:gh pr"]
             query = f"gh pr {pr_cmd} #{num}".strip()
@@ -1420,7 +1417,7 @@ def _sync_plan_post_tool(event: dict, tool_name: str, tool_input: object, comman
             evidence = ["command:git push"]
             query = f"git push {push_cmd}".strip()
         elif commit_cmd:
-            m_sha = re.search(r"\[[^\]]+\s+([0-9a-f]{7,40})\]", stdout)
+            m_sha = _RE_COMMIT_SHA.search(stdout)
             evidence = [f"commit:{m_sha.group(1)}"] if m_sha else ["command:git commit"]
             query = f"git commit {commit_cmd}".strip()
         elif test_cmd:
@@ -1810,24 +1807,25 @@ def _session_start_output(event: dict, event_name: str, session_id: str, token) 
         if event_name in _COMPACT_EVENTS:
             cwd_path = Path(str(event.get("cwd") or Path.cwd()))
             ledger_mod = _task_ledger_module()
-            brief_text = ""
+            brief_text, packet = "", None
             if ledger_mod is not None and hasattr(ledger_mod, "unfinished") and hasattr(ledger_mod, "brief"):
                 with contextlib.suppress(Exception):
                     active = ledger_mod.unfinished(cwd_path)
                     if active:
                         brief_text = str(ledger_mod.brief(str(active[0]["task"])) or "").strip()
-            locator = _lifecycle.session_start_context(
-                token, ACTIVATION, session_id=session_id, project=cwd_path
-            )
-            if brief_text:
-                combined = f"{locator}\n\n{brief_text}"
-                if len(combined.encode("utf-8")) > _lifecycle.SESSION_START_MAX_BYTES:
-                    combined = brief_text.encode("utf-8")[: _lifecycle.SESSION_START_MAX_BYTES].decode(
-                        "utf-8", errors="ignore"
-                    )
-                print(json.dumps({"additionalContext": combined, "compactionResult": brief_text}))
-            else:
-                print(json.dumps({"additionalContext": locator}))
+            with contextlib.suppress(Exception):
+                bb = _lifecycle._overlay_module("brain_bridge.py")
+                packet = _lifecycle._ce_load_module("ce_brain_bridge_compact", bb).build_compaction_survival_packet(cwd_path) if bb.is_file() else None
+            locator = _lifecycle.session_start_context(token, ACTIVATION, session_id=session_id, project=cwd_path)
+            summary = f"Compaction Survival: {packet['summary']}" if isinstance(packet, dict) and packet.get("summary") else ""
+            core = "\n\n".join(x for x in (locator, summary) if x)
+            rem = max(0, _lifecycle.SESSION_START_MAX_BYTES - len(core.encode("utf-8")) - 2)
+            trimmed_brief = brief_text.encode("utf-8")[:rem].decode("utf-8", errors="ignore").strip() if brief_text and rem > 0 else ""
+            combined = "\n\n".join(x for x in (locator, trimmed_brief, summary) if x)
+            if len(combined.encode("utf-8")) > _lifecycle.SESSION_START_MAX_BYTES:
+                combined = combined.encode("utf-8")[: _lifecycle.SESSION_START_MAX_BYTES].decode("utf-8", errors="ignore")
+            payload = {"additionalContext": combined, **({"compactionResult": brief_text[:1200]} if brief_text else {}), **({"compactionSurvivalPacket": packet} if summary else {})}
+            print(json.dumps(payload))
             return 0
     if event_name != "SessionStart":
         return None
@@ -2001,7 +1999,7 @@ def _decompose_first_block(event: dict, event_name: str, tool_name: str, tool_in
     """REQ-2 AC1: block Edit/Write before any item exists in REQ-1 mode or multi-file triage."""
     if event_name != "PreToolUse":
         return ""
-    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    kind = _RE_NON_ALPHA.sub("", str(tool_name or "").casefold())
     if kind not in {"write", "edit", "multiedit", "applypatch", "writefile", "editfile", "createfile", "replace"}:
         return ""
     payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input) if isinstance(tool_input, dict) else {})
@@ -2075,7 +2073,7 @@ def _architect_pretool_block(
 ) -> int | None:
     if event_name != "PreToolUse" or not isinstance(event, dict):
         return None
-    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    kind = _RE_NON_ALPHA.sub("", str(tool_name or "").casefold())
     if (
         kind not in _ARCHITECT_WRITE_KINDS
         and kind not in _ARCHITECT_SUBAGENT_KINDS
@@ -2455,22 +2453,22 @@ def direct_memory_write_reason(tool_name: str, tool_input: object, commands: tup
             texts.append(extra)
     for text in texts:
         folded = text.replace("\\", "/")
-        if re.search(r">>?\s*[^\s;&|]*\.memory(?:/|\s|$)", folded):
+        if _RE_MEM_REDIR.search(folded):
             return _MEMORY_DENY
-        copied = re.search(r"\b(tee|cp|mv|install)\b(.*)$", folded)
+        copied = _RE_MEM_COPY.search(folded)
         if copied:
             tail = copied.group(2)
             target = tail if copied.group(1) == "tee" else (tail.split()[-1] if tail.split() else "")
             if _memory_part(target):
                 return _MEMORY_DENY
-    kind = re.sub(r"[^a-z]", "", str(tool_name or "").casefold())
+    kind = _RE_NON_ALPHA.sub("", str(tool_name or "").casefold())
     if kind not in {"write", "edit", "applypatch"} or not isinstance(tool_input, dict):
         return ""
     payload = _kernel.extract_file_payload(str(tool_name or ""), dict(tool_input))
     if _memory_part(str(payload.path or "")):
         return _MEMORY_DENY
     patch = str(payload.patch or "")
-    if kind == "applypatch" and re.search(r"(?m)^(?:\*\*\* |\+\+\+ |--- |diff --git ).*\.memory/", patch.replace("\\", "/")):
+    if kind == "applypatch" and _RE_MEM_PATCH.search(patch.replace("\\", "/")):
         return _MEMORY_DENY
     return ""
 

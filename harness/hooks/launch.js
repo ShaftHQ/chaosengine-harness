@@ -21,6 +21,7 @@ const INSTALL_MARKERS = [
 ];
 const HOST_ALIASES = { agy: "antigravity" };
 const STOP_EVENT_NAMES = new Set(["stop", "subagentstop", "agentstop", "afteragent"]);
+let input = Buffer.alloc(0);
 
 function payloadEventName() {
   try {
@@ -51,7 +52,8 @@ function antigravityDenyPayload(message, event) {
 }
 
 function deny(message, code = 2) {
-  const host = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
+  const rawHost = String(process.env.CHAOS_ENGINE_HOST || "").trim().toLowerCase();
+  const host = HOST_ALIASES[rawHost] || rawHost;
   const event = process.env.CHAOS_ENGINE_HOOK_EVENT || payloadEventName() || null;
   if (message === CWD_UNAVAILABLE && STOP_EVENT_NAMES.has(String(event || "").trim().toLowerCase())) {
     process.stderr.write(message + "\n");
@@ -195,7 +197,6 @@ function guardPath() {
   return null;
 }
 
-let input;
 try {
   input = fs.readFileSync(0);
 } catch (error) {
@@ -307,6 +308,9 @@ process.env.CHAOS_ENGINE_HOOK_LAYER = launchOptions.layer;
 if (launchOptions.event !== null) {
   process.env.CHAOS_ENGINE_HOOK_EVENT = launchOptions.event;
 }
+if (hooksKillSwitched(launchOptions.host)) {
+  earlyExitOk(launchOptions.host, launchOptions.event);
+}
 if (foreignHostGuard(launchOptions.host, process.env, inputText)) {
   earlyExitOk(launchOptions.host, launchOptions.event);
 }
@@ -381,6 +385,28 @@ function isFilePath(target) {
   }
 }
 
+function isFileOrDirPath(target) {
+  try {
+    const st = fs.statSync(target);
+    return st.isFile() || st.isDirectory();
+  } catch (error) {
+    return false;
+  }
+}
+
+function hooksKillSwitched(host) {
+  const envHooks = String(process.env.CHAOS_ENGINE_HOOKS || "").trim().toLowerCase();
+  if (envHooks === "off" || envHooks === "0" || envHooks === "false") return true;
+  const envDisabled = String(process.env.CE_HOOKS_DISABLED || "").trim().toLowerCase();
+  if (envDisabled === "1" || envDisabled === "true" || envDisabled === "yes" || envDisabled === "on") return true;
+  const dataRoot = userDataDir();
+  if (isFilePath(path.join(dataRoot, "hooks.disabled"))) return true;
+  const raw = String(host || "").trim().toLowerCase();
+  const norm = HOST_ALIASES[raw] || raw;
+  if (norm && isFilePath(path.join(dataRoot, `hooks.disabled.${norm}`))) return true;
+  return false;
+}
+
 function ownsHostHook(cwd, host, roots) {
   const relative = HOST_HOOK_FILES[host];
   if (!relative) return false;
@@ -389,7 +415,7 @@ function ownsHostHook(cwd, host, roots) {
     const chain = hostHookChain(root);
     for (const candidate of chain) {
       if (!isFilePath(path.join(candidate, ".chaos-engine", "hooks", "launch.py"))) continue;
-      if (isFilePath(path.join(candidate, relative))) return true;
+      if (isFileOrDirPath(path.join(candidate, relative))) return true;
     }
   }
   return false;

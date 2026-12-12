@@ -427,3 +427,17 @@ def rewrite_cli_paths(
     if install_cli != ".chaos-engine/install.py":
         out = _REWRITE_INSTALL_RE.sub(lambda _m: install_cli, out)
     return out
+
+
+def project_root(start: Path | None = None) -> Path:
+    """Resolve the enclosing ChaosEngine project root (overlay, source checkout, or legacy)."""
+    here = _safe_resolve(Path(start) if start is not None else Path.cwd())
+    for candidate in (here, *here.parents):
+        if (
+            (candidate / ".chaos-engine").is_dir()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
+            or (candidate / "chaos-engine" / "install.py").is_file()
+        ):
+            return candidate
+    return here

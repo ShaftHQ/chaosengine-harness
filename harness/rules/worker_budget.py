@@ -47,7 +47,7 @@ def evaluate_installer_path_filter(workflow_text: str) -> dict[str, Any]:
     text = workflow_text or ""
     if "chaos_installer:" not in text:
         hits.append("missing-chaos-installer-filter")
-    if "chaos-engine/packs/**" not in text and "chaos-engine/packs/java/**" not in text:
+    if not any(g in text for g in ("harness/packs/**", "harness/packs/java/**", "chaos-engine/packs/**", "chaos-engine/packs/java/**")):
         hits.append("missing-packs-glob")
     return _result(hits, "L100 path-filter gate failed")
 

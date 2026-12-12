@@ -22,10 +22,12 @@ HOST_IDS = (
     "cursor",
     "antigravity",
     "grok-bot",
+    "openbot",
 )
 HOST_ALIASES = {
     "agy": "antigravity",
 }
+INSTRUCTION_ONLY_HOST_IDS: tuple[str, ...] = ("grok-bot", "independent-bot", "openbot")
 COMPONENT_NAMES = (
     "memory",
     "mempalace",
@@ -38,6 +40,9 @@ ADDON_IDS = (
     "design-skills",
     "course-studio",
     "artcraft-suite",
+    "job-search",
+    "owned-channel-comms",
+    "secure-by-design",
     "shaft-engine-users",
     "shaft-core-developers",
 )

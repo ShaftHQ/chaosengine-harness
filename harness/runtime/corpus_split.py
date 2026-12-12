@@ -333,17 +333,50 @@ def _path_hits(
     return hits
 
 
-def _symbol_hits(
-    connection: sqlite3.Connection, token: str, collection_id: int | None = None
-) -> list[dict]:
-    match = '"' + token.replace('"', '""') + '"'
-    sql = """
+def _has_table(connection: sqlite3.Connection, table_name: str) -> bool:
+    try:
+        row = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?",
+            (table_name,),
+        ).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
+
+
+def _docs_fts_join_sql(connection: sqlite3.Connection) -> str:
+    if _has_table(connection, "fts_rowid_map"):
+        return """
         SELECT d.document, json_extract(d.metadata_json, '$.source_file')
         FROM docs_fts
         JOIN fts_rowid_map AS map ON map.fts_rowid = docs_fts.rowid
         JOIN documents AS d ON d.collection_id = map.collection_id AND d.id = map.doc_id
         WHERE docs_fts MATCH ?
+        """
+    try:
+        cols = {row[1] for row in connection.execute("PRAGMA table_info(docs_fts)").fetchall()}
+    except sqlite3.Error:
+        cols = set()
+    if "doc_id" in cols:
+        return """
+        SELECT d.document, json_extract(d.metadata_json, '$.source_file')
+        FROM docs_fts
+        JOIN documents AS d ON d.id = docs_fts.doc_id
+        WHERE docs_fts MATCH ?
+        """
+    return """
+        SELECT d.document, json_extract(d.metadata_json, '$.source_file')
+        FROM docs_fts
+        JOIN documents AS d ON d.rowid = docs_fts.rowid
+        WHERE docs_fts MATCH ?
     """
+
+
+def _symbol_hits(
+    connection: sqlite3.Connection, token: str, collection_id: int | None = None
+) -> list[dict]:
+    match = '"' + token.replace('"', '""') + '"'
+    sql = _docs_fts_join_sql(connection)
     params: list = [match]
     if collection_id is not None:
         sql += " AND d.collection_id = ?"

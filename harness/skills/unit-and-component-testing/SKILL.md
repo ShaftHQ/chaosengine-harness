@@ -1,6 +1,6 @@
 ---
 name: unit-and-component-testing
-description: Use for isolated unit tests, mounted component tests, and in-process service checks.
+description: "Use for isolated unit, mounted component, and service tests."
 license: MIT
 ---
 

@@ -1,8 +1,6 @@
 ---
 name: pre-done-self-review
-description: >-
-  Use before claiming Done, signing off, or handing off: reconcile every item.
-  On demand only.
+description: "Use before claiming Done or handoff to reconcile every item."
 license: MIT
 permissions:
   - read
