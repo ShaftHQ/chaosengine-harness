@@ -1206,10 +1206,14 @@ def main(argv: list[str]) -> None:
         if inferred_event:
             event = inferred_event
             os.environ["CHAOS_ENGINE_HOOK_EVENT"] = event
-    resolved_identity = _resolve_and_export_identity(host, data, layer)
-    append_hook_trace(host, data, event, resolved=resolved_identity)
+    trace_on = bool(os.environ.get("CE_HOOK_TRACE", "").strip())
+    resolved_identity = _resolve_and_export_identity(host, data, layer) if trace_on else None
+    if trace_on:
+        append_hook_trace(host, data, event, resolved=resolved_identity)
     kill_reason = _hooks_kill_switched(host)
     if kill_reason:
+        if resolved_identity is None:
+            resolved_identity = _resolve_and_export_identity(host, data, layer)
         audit = _load_runtime_helper("identity_audit")
         si = _load_runtime_helper("session_identity")
         if audit is not None and si is not None:
@@ -1272,6 +1276,8 @@ def main(argv: list[str]) -> None:
             print(json.dumps({"additionalContext": note}))
             raise SystemExit(0)
         _preventive_allow()
+    if resolved_identity is None:
+        _resolve_and_export_identity(host, data, layer)
     run_guard(base, path, data)
 
 
