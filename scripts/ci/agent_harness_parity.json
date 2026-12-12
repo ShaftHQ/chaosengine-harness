@@ -379,34 +379,34 @@
     {
       "id": "architect_skill",
       "claude": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "codex": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "copilot": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "gemini": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "grok": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "opencode": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "cursor": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "grok-bot": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "openbot": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ],
       "antigravity": [
-        "harness/skills/architect/SKILL.md"
+        "skills/architect/SKILL.md"
       ]
     },
     {
@@ -445,34 +445,34 @@
     {
       "id": "technical_presentations_skill",
       "claude": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "codex": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "copilot": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "gemini": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "grok": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "opencode": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "cursor": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "grok-bot": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "openbot": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ],
       "antigravity": [
-        "harness/skills/technical-presentations/SKILL.md"
+        "skills/technical-presentations/SKILL.md"
       ]
     },
     {

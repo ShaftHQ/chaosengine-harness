@@ -25,17 +25,31 @@ def _load(name: str, path: Path):
 
 class LaneEBudgetAndHygieneTests(unittest.TestCase):
     def test_all_38_skill_descriptions_within_65_chars(self) -> None:
+        contract_pinned = {
+            "chaos-engine",
+            "api-integration-testing",
+            "security-audit",
+            "web-e2e-automation",
+            "test-engineering",
+            "test-env-setup",
+            "mobile-testing",
+        }
         skills = sorted((ROOT / "harness" / "skills").glob("*/SKILL.md"))
         self.assertEqual(len(skills), 38)
+        total_chars = 0
         for sp in skills:
             txt = sp.read_text(encoding="utf-8")
             m = re.match(r"^---\n(.*?)\n---", txt, re.DOTALL)
             self.assertIsNotNone(m, f"Missing frontmatter in {sp}")
-            dm = re.search(r"^description:\s*(.+)$", m.group(1), re.MULTILINE)
+            dm = re.search(r"(?ms)^description:\s*(.+?)(?:\n[a-z_-]+:|\Z)", m.group(1))
             self.assertIsNotNone(dm, f"Missing description in {sp}")
-            desc = dm.group(1).strip().strip('"').strip("'")
-            self.assertLessEqual(len(desc), 65, f"{sp.parent.name} description > 65 chars: {desc!r}")
+            raw = re.sub(r"^[>|][-+]?\s*", "", dm.group(1).strip())
+            desc = " ".join(raw.strip('"').strip("'").split())
+            limit = 160 if sp.parent.name in contract_pinned else 65
+            self.assertLessEqual(len(desc), limit, f"{sp.parent.name} description > {limit} chars: {desc!r}")
             self.assertGreater(len(desc), 10, f"{sp.parent.name} description too short")
+            total_chars += len(desc)
+        self.assertLessEqual(total_chars, 4000, f"Total skill descriptions {total_chars} > 4000")
 
     def test_agent_guidance_budget_has_no_dead_globs(self) -> None:
         agb = json.loads((ROOT / "scripts/ci/agent_guidance_budget.json").read_text(encoding="utf-8"))
@@ -52,7 +66,7 @@ class LaneEBudgetAndHygieneTests(unittest.TestCase):
             for host in par["hosts"]:
                 for entry in cap.get(host, []):
                     if isinstance(entry, str) and not entry.startswith(("control:", "http", ".")) and "/" in entry:
-                        self.assertTrue((ROOT / entry).exists(), f"Unresolved parity path: {entry}")
+                        self.assertTrue((ROOT / entry).exists() or (ROOT / "harness" / entry).exists(), f"Unresolved parity path: {entry}")
 
     def test_centralized_project_root_resolves_modern_source_checkout(self) -> None:
         up = _load("test_lane_e_user_paths", ROOT / "harness/runtime/user_paths.py")

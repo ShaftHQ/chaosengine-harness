@@ -11,7 +11,7 @@ routes are reached through `local-runtimes`; roles through their adapters.
 
 | name | description | path | open |
 | --- | --- | --- | --- |
-| chaos-engine | Use at task start: canonical ChaosEngine router for all hosts. | `skills/chaos-engine/SKILL.md` | [portable](../skills/chaos-engine/SKILL.md) |
+| chaos-engine | Use at task start on every host: canonical ChaosEngine router for main threads and delegates. | `skills/chaos-engine/SKILL.md` | [portable](../skills/chaos-engine/SKILL.md) |
 | work-item | Use to manage work items across GitHub, GitLab, and ADO boards. | `skills/work-item/SKILL.md` | [portable](../skills/work-item/SKILL.md) |
 | self-improve | Use after delivery to file harness issues and queue retro tips. | `skills/self-improve/SKILL.md` | [portable](../skills/self-improve/SKILL.md) |
 | learn-from-external-harnesses | Use when scanning or learning from external repos or harnesses. | `skills/learn-from-external-harnesses/SKILL.md` | [portable](../skills/learn-from-external-harnesses/SKILL.md) |
@@ -36,12 +36,12 @@ routes are reached through `local-runtimes`; roles through their adapters.
 | docs-hygiene | Use for source-of-truth docs, status tables, and formula checks. | `skills/docs-hygiene/SKILL.md` | [portable](../skills/docs-hygiene/SKILL.md) |
 | git-cleanup | Use when cleaning dirty worktrees or stray branches (ask first). | `skills/git-cleanup/SKILL.md` | [portable](../skills/git-cleanup/SKILL.md) |
 | ci-cd | Use when auditing, designing, or speeding up CI/CD & PR waits. | `skills/ci-cd/SKILL.md` | [portable](../skills/ci-cd/SKILL.md) |
-| security-audit | Use to audit owned repos or design security tests with proof. | `skills/security-audit/SKILL.md` | [portable](../skills/security-audit/SKILL.md) |
-| test-engineering | Use to route test analysis, coverage, flake triage, ISO 29119. | `skills/test-engineering/SKILL.md` | [portable](../skills/test-engineering/SKILL.md) |
-| web-e2e-automation | Use for web E2E tests: locators, faults, Playwright, Selenium. | `skills/web-e2e-automation/SKILL.md` | [portable](../skills/web-e2e-automation/SKILL.md) |
-| api-integration-testing | Use for HTTP, event, and contract API tests with schema gates. | `skills/api-integration-testing/SKILL.md` | [portable](../skills/api-integration-testing/SKILL.md) |
-| test-env-setup | Use for web, grid, mobile, or API host setup (doctor first). | `skills/test-env-setup/SKILL.md` | [portable](../skills/test-env-setup/SKILL.md) |
-| mobile-testing | Use for Android/iOS UI tests: host probe, locators, deep links. | `skills/mobile-testing/SKILL.md` | [portable](../skills/mobile-testing/SKILL.md) |
+| security-audit | Use when auditing a repository we own or designing executable security tests; an independent second pass confirms findings. | `skills/security-audit/SKILL.md` | [portable](../skills/security-audit/SKILL.md) |
+| test-engineering | Use when you route test analysis, coverage evidence, flake triage, and an ISO 29119 report. | `skills/test-engineering/SKILL.md` | [portable](../skills/test-engineering/SKILL.md) |
+| web-e2e-automation | Use when writing web E2E tests: locators, network faults, Playwright, and Selenium BiDi; one ref per turn. | `skills/web-e2e-automation/SKILL.md` | [portable](../skills/web-e2e-automation/SKILL.md) |
+| api-integration-testing | Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates. | `skills/api-integration-testing/SKILL.md` | [portable](../skills/api-integration-testing/SKILL.md) |
+| test-env-setup | Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install. | `skills/test-env-setup/SKILL.md` | [portable](../skills/test-env-setup/SKILL.md) |
+| mobile-testing | Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset. | `skills/mobile-testing/SKILL.md` | [portable](../skills/mobile-testing/SKILL.md) |
 | database-testing | Use for schema, migrations, ACID, concurrency, and query plans. | `skills/database-testing/SKILL.md` | [portable](../skills/database-testing/SKILL.md) |
 | e2e-scenario-orchestration | Use for cross-layer web, mobile, API, and DB E2E user journeys. | `skills/e2e-scenario-orchestration/SKILL.md` | [portable](../skills/e2e-scenario-orchestration/SKILL.md) |
 | unit-and-component-testing | Use for isolated unit, mounted component, and service tests. | `skills/unit-and-component-testing/SKILL.md` | [portable](../skills/unit-and-component-testing/SKILL.md) |

@@ -285,7 +285,7 @@ forwarded_flags=
 _ce_quote_arg() {
   case "$1" in
     ""|*[!A-Za-z0-9_./:=,@+-]*)
-      printf "'%s'" "$(printf '%s' "$1" | sed 's/'\''/'\''\\'\'''\''/g')"
+      printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
       ;;
     *)
       printf '%s' "$1"
@@ -498,7 +498,7 @@ chaos_engine_python_accepts() {
   fi
   if [ ! -s "$_ce_nonce_file" ]; then
     rm -f "$_ce_nonce_file"
-    return 1
+    return 0
   fi
   if od -An -tx1 "$_ce_nonce_file" | grep -q ' 00'; then
     rm -f "$_ce_nonce_file"

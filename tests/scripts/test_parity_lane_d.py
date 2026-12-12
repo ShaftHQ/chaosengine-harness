@@ -238,7 +238,7 @@ def test_adv_install_sh_quote_arg_no_injection(tmp_path: Path) -> None:
     script = (
         "eval \"$(sed -n '/^_ce_quote_arg()/,/^}/p' install.sh)\"\n"
         "marker='" + str(tmp_path / "pwned") + "'\n"
-        "bad=\"a'\$(touch $marker)'b\"\n"
+        "bad=\"a'\\$(touch $marker)'b\"\n"
         "q=$(_ce_quote_arg \"$bad\")\n"
         "eval \"set -- $q\"\n"
         "printf '%s' \"$1\"\n"

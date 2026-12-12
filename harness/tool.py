@@ -1357,7 +1357,7 @@ def mempalace_mcp_arguments(installed_root: Path, arguments: list[str]) -> list[
             f"MemPalace runtime is {state.get('status', 'unknown')}: "
             f"{state.get('detail', 'operator action required')}"
         )
-    backend = stores["mempalace_backend_flag"](stores["resolve_palace_backend"](project)) if "resolve_palace_backend" in stores and "mempalace_backend_flag" in stores else "sqlite_exact"
+    backend = stores["mempalace_backend_flag"](palace) if "mempalace_backend_flag" in stores else "sqlite_exact"
     return ["--palace", str(palace), "--backend", str(backend), *extra]
 
 

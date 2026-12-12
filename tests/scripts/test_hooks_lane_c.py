@@ -253,8 +253,12 @@ class TestDaemonAndPartLoaderLaneC(unittest.TestCase):
             self.assertIsNot(first_guard, disp._guard_mod)
 
             # Deleted worktree getcwd() raises FileNotFoundError -> handled cleanly
-            with mock.patch("os.getcwd", side_effect=FileNotFoundError("deleted worktree")):
-                code3, out3, err3 = disp.run(payload, cwd=str(root))
+            saved_cwd = os.getcwd()
+            try:
+                with mock.patch("os.getcwd", side_effect=FileNotFoundError("deleted worktree")):
+                    code3, out3, err3 = disp.run(payload, cwd=str(root))
+            finally:
+                os.chdir(saved_cwd)
             self.assertEqual(0, code3, err3)
             self.assertTrue(json.loads(out3)["ok"])
 
@@ -436,9 +440,9 @@ class AdversarialHooksReviewTests(unittest.TestCase):
             mod = _ilu.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
-        g = _load_mod("ce_adv_guard", Path("harness/hooks/guard.py"))
-        lp = _load_mod("ce_adv_launch", Path("harness/hooks/launch.py"))
-        pl = _load_mod("ce_adv_pl", Path("harness/hooks/_part_loader.py"))
+        g = _load_mod("ce_adv_guard", ROOT / "harness/hooks/guard.py")
+        lp = _load_mod("ce_adv_launch", ROOT / "harness/hooks/launch.py")
+        pl = _load_mod("ce_adv_pl", ROOT / "harness/hooks/_part_loader.py")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             # P0-2: apply_patch targeting .claude/settings.json is blocked

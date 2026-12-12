@@ -62,7 +62,7 @@ _ADAPTER = {"gemini": "adapter", "grok": "adapter", "copilot": "adapter", "antig
 
 # name, kind, path, description, family, codex default
 SKILLS = (
-    ("chaos-engine", "portable", "skills/chaos-engine/SKILL.md", "Use at task start: canonical ChaosEngine router for all hosts.",
+    ("chaos-engine", "portable", "skills/chaos-engine/SKILL.md", "Use at task start on every host: canonical ChaosEngine router for main threads and delegates.",
      "core"),
     ("work-item", "portable", "skills/work-item/SKILL.md", "Use to manage work items across GitHub, GitLab, and ADO boards.", "delivery"),
     ("self-improve", "portable", "skills/self-improve/SKILL.md", "Use after delivery to file harness issues and queue retro tips.",
@@ -119,18 +119,18 @@ SKILLS = (
     ("git-cleanup", "portable", "skills/git-cleanup/SKILL.md", "Use when cleaning dirty worktrees or stray branches (ask first).", "delivery"),
     ("ci-cd", "portable", "skills/ci-cd/SKILL.md", "Use when auditing, designing, or speeding up CI/CD & PR waits.",
      "delivery"),
-    ("security-audit", "portable", "skills/security-audit/SKILL.md", "Use to audit owned repos or design security tests with proof.",
+    ("security-audit", "portable", "skills/security-audit/SKILL.md", "Use when auditing a repository we own or designing executable security tests; an independent second pass confirms findings.",
      "on-demand"),
     # On demand: testing skills stay in the level-1 catalog, not the always-loaded router.
-    ("test-engineering", "portable", "skills/test-engineering/SKILL.md", "Use to route test analysis, coverage, flake triage, ISO 29119.",
+    ("test-engineering", "portable", "skills/test-engineering/SKILL.md", "Use when you route test analysis, coverage evidence, flake triage, and an ISO 29119 report.",
      "on-demand"),
-    ("web-e2e-automation", "portable", "skills/web-e2e-automation/SKILL.md", "Use for web E2E tests: locators, faults, Playwright, Selenium.",
+    ("web-e2e-automation", "portable", "skills/web-e2e-automation/SKILL.md", "Use when writing web E2E tests: locators, network faults, Playwright, and Selenium BiDi; one ref per turn.",
      "on-demand"),
-    ("api-integration-testing", "portable", "skills/api-integration-testing/SKILL.md", "Use for HTTP, event, and contract API tests with schema gates.",
+    ("api-integration-testing", "portable", "skills/api-integration-testing/SKILL.md", "Use for HTTP, event, or contract API tests; delegate pack syntax via route() and keep coverage, schema, review gates.",
      "on-demand"),
-    ("test-env-setup", "portable", "skills/test-env-setup/SKILL.md", "Use for web, grid, mobile, or API host setup (doctor first).",
+    ("test-env-setup", "portable", "skills/test-env-setup/SKILL.md", "Use when a web, grid, mobile, or API host needs setup: read-only doctor first; ask before install.",
      "on-demand"),
-    ("mobile-testing", "portable", "skills/mobile-testing/SKILL.md", "Use for Android/iOS UI tests: host probe, locators, deep links.",
+    ("mobile-testing", "portable", "skills/mobile-testing/SKILL.md", "Use when authoring Android/iOS UI tests: probe host, then locators, deep links, permissions, reset.",
      "on-demand"),
     ("database-testing", "portable", "skills/database-testing/SKILL.md", "Use for schema, migrations, ACID, concurrency, and query plans.",
      "on-demand"),

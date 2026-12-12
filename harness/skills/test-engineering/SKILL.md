@@ -1,6 +1,6 @@
 ---
 name: test-engineering
-description: "Use to route test analysis, coverage, flake triage, ISO 29119."
+description: Use when you route test analysis, coverage evidence, flake triage, and an ISO 29119 report.
 license: MIT
 ---
 
