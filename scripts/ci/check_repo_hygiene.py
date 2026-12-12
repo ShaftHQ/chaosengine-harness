@@ -66,10 +66,7 @@ BUNDLE_CAP = 9500
 # after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB
 # covers Graphify/MemPalace RRF, retro persistence/git-export, hook daemon/fast_path security,
 # 10-host parity/backstop fixes, and 5 lane regression suites.
-# 2026-12-12 (Shift-left stage gates #820/#821): Measured census 17650135 B (8663 B over
-# 1868 KiB cap; 0 dead_modules, 0 consolidated redundant test files); +256 KiB covers
-# stage_gates runtime, check_stage_gates CI/pre-push gate, examples, and tests.
-SIZE_CAP = 15 * 1024 * 1024 + 2124 * 1024
+SIZE_CAP = 15 * 1024 * 1024 + 1868 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

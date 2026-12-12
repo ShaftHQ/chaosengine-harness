@@ -3,12 +3,14 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness" / "runtime"))
+_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "harness" / "runtime"))
 import stage_gates  # noqa: E402
 
 
 def main(argv=None):
-    return stage_gates.main(["scan"])
+    target = str(argv[0]) if argv else str(_ROOT)
+    return stage_gates.main(["scan", target])
 
 
 if __name__ == "__main__":
