@@ -620,6 +620,7 @@ OFFLINE_RUN_REGISTRY: dict[str, OfflineCheck] = {
     "Repo hygiene": _hygiene_failures,
     "Undefined names": lambda r: _script_failures(r, "scripts/ci/check_undefined_names.py", "ce_undefined_names_offline", "undefined names check failed; run python3 scripts/ci/check_undefined_names.py"),
     "Dead references": _dead_reference_failures,
+    "Stage gates": lambda r: _script_failures(r, "scripts/ci/check_stage_gates.py", "ce_sg", "stage gates failed"),
     "Root layout": _root_layout_failures,
     "Python syntax": _python_syntax_failures,
     "JSON syntax": _json_syntax_failures,
