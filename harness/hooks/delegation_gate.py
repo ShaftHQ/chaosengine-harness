@@ -230,26 +230,25 @@ _ABS_PATH = re.compile(
 _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def _state_or_git_root(candidate: Path) -> bool:
-    if (candidate / ".git").exists():
-        return True
+def _is_non_temp_state_dir(candidate: Path) -> bool:
+    if not (candidate / ".chaos-engine-state").is_dir():
+        return False
     # tempfile imports shutil. Keep it off the PreToolUse allow path.
     import tempfile
     try:
-        if candidate.resolve() == Path(tempfile.gettempdir()).resolve():
-            return False
+        return candidate.resolve() != Path(tempfile.gettempdir()).resolve()
     except OSError:
         return False
-    return (candidate / ".chaos-engine-state").is_dir()
 
 
 def project_root(start: Path) -> Path:
-    """Prefer a checkout that has ``.chaos-engine/`` over a nested skill tree.
+    """Resolve the governing ChaosEngine root for *start*.
 
-    ``harness/skills/chaos-engine/SKILL.md`` sits inside the source tree. A
-    worktree receipt lives next to the top ``.chaos-engine/`` directory. The
-    skill file is the root only when no ``.chaos-engine/`` directory exists.
-    A nested ``.git`` stops the walk so an outer checkout does not claim it.
+    Priority order walking upward from *start*: ``.chaos-engine/`` > ``.git``
+    (stopping the walk so an outer checkout never claims a nested repo or
+    linked worktree) > standalone ``skills/chaos-engine/SKILL.md`` (so
+    ``~/.chaos-engine-state`` cannot shadow a payload bundle) > non-temp
+    ``.chaos-engine-state/`` > *start* directory.
     """
     current = start.resolve()
     if current.is_file():
@@ -260,18 +259,20 @@ def project_root(start: Path) -> Path:
             if idx > 0:
                 current = Path(*current.parts[:idx])
                 break
+    git_root = None
     skill_root = None
-    state_or_git_root = None
+    state_root = None
     for candidate in (current, *current.parents):
         if (candidate / ".chaos-engine").is_dir():
             return candidate
+        if (candidate / ".git").exists():
+            git_root = candidate
+            break
         if skill_root is None and (candidate / "skills" / "chaos-engine" / "SKILL.md").is_file():
             skill_root = candidate
-        # shortcut: the shared temp dir is not a project, upgrade if a checkout is TMPDIR
-        if state_or_git_root is None and _state_or_git_root(candidate):
-            state_or_git_root = candidate
-            break
-    return skill_root or state_or_git_root or current
+        if state_root is None and _is_non_temp_state_dir(candidate):
+            state_root = candidate
+    return git_root or skill_root or state_root or current
 
 
 def _env_session_id() -> str:
