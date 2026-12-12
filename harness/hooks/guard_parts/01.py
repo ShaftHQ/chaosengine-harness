@@ -72,6 +72,7 @@ def merge_readiness_reason(snapshot: Mapping) -> str:
         if isinstance(checks, list) and state == "CLEAN" and snapshot.get("repoHasWorkflows") is False:
             return ""
         return "ChaosEngine refused gh pr merge: CI checks have not finished."
+    checks = _collapse_superseded_checks(checks)
     required_present = any(
         isinstance(check, Mapping) and check.get("isRequired") is True for check in checks
     )
@@ -116,9 +117,10 @@ def _skippable_nonrequired(check: object, required_present: bool, installer_diff
 
 
 def _snapshot_has_confirmed_reclaim(snapshot: Mapping) -> bool:
-    checks = snapshot.get("checks")
-    if not isinstance(checks, list) or not checks:
+    raw_checks = snapshot.get("checks")
+    if not isinstance(raw_checks, list) or not raw_checks:
         return False
+    checks = _collapse_superseded_checks(raw_checks)
     required_present = any(isinstance(c, Mapping) and c.get("isRequired") is True for c in checks)
     installer_diff = _diff_touches_installer(snapshot) or _diff_files_incomplete(snapshot)
     return any(
@@ -171,11 +173,122 @@ def _gh_json(args: list[str], cwd: Path | None = None) -> tuple[object | None, s
         return None, "gh returned invalid JSON."
 
 
+def _valid_iso_ts(value: object) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    return text if text and not text.startswith("0001-") else ""
+
+
+def _parse_iso_epoch(text: str) -> float | None:
+    if not text:
+        return None
+    import datetime as _dt
+
+    normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = _dt.datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+    return parsed.timestamp()
+
+
+def _check_effective_ts(check: Mapping) -> tuple[float | None, str]:
+    cands = [
+        raw
+        for raw in (
+            _valid_iso_ts(check.get("completedAt")),
+            _valid_iso_ts(check.get("startedAt")),
+            _valid_iso_ts(check.get("createdAt")),
+        )
+        if raw
+    ]
+    if not cands:
+        return None, ""
+    epochs = [(ep, raw) for raw in cands if (ep := _parse_iso_epoch(raw)) is not None]
+    if epochs:
+        return max(epochs, key=lambda pair: pair[0])
+    return None, max(cands)
+
+
+def _check_db_id(check: Mapping) -> int:
+    raw = check.get("databaseId")
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else 0
+
+
+def _check_is_completed(check: Mapping) -> bool:
+    if not str(check.get("name") or "").strip() and "context" in check:
+        return str(check.get("state") or "").strip().upper() not in {"", "PENDING", "EXPECTED"}
+    status = str(check.get("status") or "").strip().upper()
+    if status == "COMPLETED":
+        return True
+    return status == "" and "conclusion" in check and bool(str(check.get("conclusion") or "").strip())
+
+
+def _check_collapse_key(check: object) -> tuple[str, str, str] | None:
+    if not isinstance(check, Mapping):
+        return None
+    name = str(check.get("name") or "").strip().casefold()
+    if not name and "context" in check:
+        ctx = str(check.get("context") or "").strip().casefold()
+        return ("StatusContext", "", ctx) if ctx else None
+    if not name:
+        return None
+    workflow = str(check.get("workflowName") or "").strip().casefold()
+    return ("CheckRun", workflow, name)
+
+
+def _is_newer_check(candidate: Mapping, current: Mapping) -> bool:
+    cand_id = _check_db_id(candidate)
+    cur_id = _check_db_id(current)
+    if cand_id and cur_id and cand_id != cur_id:
+        return cand_id > cur_id
+    cand_ep, cand_raw = _check_effective_ts(candidate)
+    cur_ep, cur_raw = _check_effective_ts(current)
+    cand_done = _check_is_completed(candidate)
+    cur_done = _check_is_completed(current)
+    # Fail closed: an untimestamped active check (e.g. freshly QUEUED/PENDING) without
+    # a distinguishing databaseId must never be overwritten by an older COMPLETED run.
+    if not cand_raw and not cand_done and cur_done:
+        return True
+    if not cur_raw and not cur_done and cand_done:
+        return False
+    if cand_ep is not None and cur_ep is not None and cand_ep != cur_ep:
+        return cand_ep > cur_ep
+    if cand_raw and cur_raw and cand_raw != cur_raw:
+        return cand_raw > cur_raw
+    return True
+
+
+def _collapse_superseded_checks(checks: list) -> list:
+    """Keep only the latest run per ``(kind, workflowName, name/context)`` (#823)."""
+    collapsed: list = []
+    positions: dict[tuple[str, str, str], int] = {}
+    for item in checks:
+        key = _check_collapse_key(item)
+        if key is None:
+            collapsed.append(item)
+            continue
+        existing_idx = positions.get(key)
+        if existing_idx is None:
+            positions[key] = len(collapsed)
+            collapsed.append(item)
+            continue
+        current = collapsed[existing_idx]
+        if _is_newer_check(item, current):
+            merged = dict(item)
+            if "isRequired" not in merged and current.get("isRequired") is True:
+                merged["isRequired"] = True
+            collapsed[existing_idx] = merged
+    return collapsed
+
+
 def checks_from_rollup_contexts(nodes: list) -> list:
     """Map GraphQL status-check nodes to the dicts ``merge_readiness_reason`` reads.
 
     ``isRequired`` is copied only when GitHub returned a boolean. A missing flag
-    stays unmarked so the gate treats that check as required.
+    stays unmarked so the gate treats that check as required. Superseded runs
+    for the same check name/workflow collapse to the latest run (#823).
     """
     checks: list = []
     for node in nodes:
@@ -187,12 +300,19 @@ def checks_from_rollup_contexts(nodes: list) -> list:
                 "context": str(node.get("context") or ""),
                 "state": str(node.get("state") or ""),
             }
+            created_at = _valid_iso_ts(node.get("createdAt"))
+            if created_at:
+                item["createdAt"] = created_at
         else:
             item = {
                 "name": str(node.get("name") or ""),
                 "status": str(node.get("status") or ""),
                 "conclusion": str(node.get("conclusion") or ""),
             }
+            for ts_key in ("startedAt", "completedAt"):
+                ts_val = _valid_iso_ts(node.get(ts_key))
+                if ts_val:
+                    item[ts_key] = ts_val
             if isinstance(node.get("databaseId"), int) and not isinstance(node.get("databaseId"), bool):
                 item["databaseId"] = node["databaseId"]
             if isinstance(node.get("steps"), list):
@@ -209,7 +329,7 @@ def checks_from_rollup_contexts(nodes: list) -> list:
         if workflow:
             item["workflowName"] = workflow
         checks.append(item)
-    return checks
+    return _collapse_superseded_checks(checks)
 
 
 def _check_workflow_name(node: Mapping) -> str:
@@ -258,9 +378,9 @@ def _marked_required_checks(
         "query { repository(owner: \"%s\", name: \"%s\") { pullRequest(number: %d) "
         "{ commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) "
         "{ pageInfo { hasNextPage } nodes { __typename "
-        "... on CheckRun { databaseId name status conclusion isRequired(pullRequestId: \"%s\") "
+        "... on CheckRun { databaseId name status conclusion startedAt completedAt isRequired(pullRequestId: \"%s\") "
         "checkSuite { workflowRun { workflow { name } } } } "
-        "... on StatusContext { context state isRequired(pullRequestId: \"%s\") } "
+        "... on StatusContext { context state createdAt isRequired(pullRequestId: \"%s\") } "
         "} } } } } } } } }"
         % (owner, name, int(number), pr_id, pr_id)
     )
