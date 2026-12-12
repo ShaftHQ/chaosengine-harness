@@ -216,7 +216,7 @@ def _context_budget_module(installed_root: Path):
             try:
                 return _ce_load_module("_ce_tool_context_budget", candidate)
             except Exception:  # nosec B110 - entry must not fail on probe error
-                    break
+                break
     return None
 
 

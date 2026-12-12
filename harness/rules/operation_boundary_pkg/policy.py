@@ -581,16 +581,8 @@ def _strip_opener_token(tok: str) -> str:
     return tok.lstrip("({").partition("<<")[0]
 
 
-def _is_shell_or_script_heredoc(statement: str) -> bool:
-    """True when a heredoc statement executes via a shell/interpreter or writes a script file."""
-    opener = statement.split("\n", 1)[0].split("\r", 1)[0]
-    try:
-        import shlex
-
-        tokens = shlex.split(opener, posix=True)
-    except ValueError:
-        return True
-    idx = 0
+def _effective_heredoc_head(tokens: list[str], start: int) -> str:
+    idx = start
     while idx < len(tokens):
         tok = _strip_opener_token(tokens[idx])
         if not tok or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", tok):
@@ -616,25 +608,36 @@ def _is_shell_or_script_heredoc(statement: str) -> bool:
                     continue
                 break
             continue
-        break
-    if idx >= len(tokens):
+        return _command_basename(tok)
+    return ""
+
+
+def _is_shell_or_script_heredoc(statement: str) -> bool:
+    """True when a heredoc statement executes via a shell/interpreter or writes a script file."""
+    opener = statement.split("\n", 1)[0].split("\r", 1)[0]
+    try:
+        import shlex
+
+        tokens = shlex.split(opener, posix=True)
+    except ValueError:
         return True
-    head = _command_basename(_strip_opener_token(tokens[idx]))
-    if head in _HEREDOC_SHELL_HEADS or head.startswith("python"):
+    head = _effective_heredoc_head(tokens, 0)
+    if not head or head in _HEREDOC_SHELL_HEADS or head.startswith("python"):
         return True
-    # Piped heredocs (e.g. `cat <<'EOF' | sh`) still execute as shell code.
+    # Piped heredocs (e.g. `cat <<'EOF' | sh`, `cat <<'EOF' | env sh`) still execute as shell code.
     for pos, raw_tok in enumerate(tokens):
         if raw_tok in {"|", "|&"} and pos + 1 < len(tokens):
-            pipe_head = _command_basename(_strip_opener_token(tokens[pos + 1]))
+            pipe_head = _effective_heredoc_head(tokens, pos + 1)
             if pipe_head in _HEREDOC_SHELL_HEADS or pipe_head.startswith("python"):
                 return True
-    # File writers (`cat > f.sh`, `tee f.sh`, `dd of=f.sh`) whose target has a script extension stay protected.
+    # File writers (`cat <<EOF>f.sh`, `tee f.sh`, `dd of=f.sh`) whose target has a script extension stay protected.
     for raw_tok in tokens:
-        cand = _strip_opener_token(raw_tok).lstrip(">")
-        if cand.casefold().startswith("of="):
-            cand = cand[3:]
-        if cand and cand.casefold().endswith(_SCRIPT_EXTS):
-            return True
+        for part in (_strip_opener_token(raw_tok), raw_tok.rsplit(">", 1)[-1] if ">" in raw_tok else ""):
+            cand = part.lstrip(">")
+            if cand.casefold().startswith("of="):
+                cand = cand[3:]
+            if cand and cand.casefold().endswith(_SCRIPT_EXTS):
+                return True
     return False
 
 

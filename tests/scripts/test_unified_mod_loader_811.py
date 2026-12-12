@@ -161,3 +161,20 @@ def test_tool_bundle_and_loop_runner_shim_811(tmp_path: Path) -> None:
     shim_text = (tmp_path / "git").read_text(encoding="utf-8")
     assert str((ROOT / "harness").resolve()) in shim_text
     assert "parents[1]" not in shim_text
+
+
+def test_ce_ui_standalone_fallback_without_hooks_811(tmp_path: Path, monkeypatch) -> None:
+    isolated = tmp_path / "ce_ui_isolated.py"
+    isolated.write_text((ROOT / "harness" / "runtime" / "ce_ui.py").read_text(encoding="utf-8"), encoding="utf-8")
+    helper = tmp_path / "helper_mod.py"
+    helper.write_text("VALUE = 42\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    for key in [k for k in sys.modules if k == "hooks" or k.startswith("hooks.")]:
+        monkeypatch.delitem(sys.modules, key, raising=False)
+    ui_mod = _load("ce_test_isolated_ui_811", isolated)
+    loaded = ui_mod._ce_load_module("ce_isolated_helper_811", helper)
+    try:
+        assert loaded.VALUE == 42 and sys.modules.get("ce_isolated_helper_811") is loaded
+    finally:
+        sys.modules.pop("ce_isolated_helper_811", None)
+        sys.modules.pop("ce_test_isolated_ui_811", None)

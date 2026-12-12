@@ -661,12 +661,27 @@ from pathlib import Path
 def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
     try:
         from hooks import _part_loader
+        return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
     except ImportError:
         _r = str(Path(__file__).resolve().parents[1])
         if _r not in sys.path:
             sys.path.insert(0, _r)
-        from hooks import _part_loader
-    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+        try:
+            from hooks import _part_loader
+            return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+        except ImportError:
+            resolved = Path(path).resolve()
+            spec = importlib.util.spec_from_file_location(module_name, resolved)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load {resolved}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except Exception:
+                sys.modules.pop(spec.name, None)
+                raise
+            return mod
 
 
 

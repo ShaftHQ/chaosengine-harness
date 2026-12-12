@@ -1670,8 +1670,32 @@ def _command_writes_generated_bootstrap(command: str, root: Path | None = None) 
                 for piece in pieces
             ]
     for sub in list(candidates):
-        for match in re.finditer(r"\$\(([^()]+)\)|`([^`]+)`", sub):
-            inner = (match.group(1) or match.group(2) or "").strip()
+        idx = 0
+        while idx < len(sub):
+            if sub.startswith("$(", idx):
+                depth, start, j = 1, idx + 2, idx + 2
+                q = ""
+                while j < len(sub) and depth > 0:
+                    ch = sub[j]
+                    if q:
+                        if ch == q and sub[j - 1] != "\\":
+                            q = ""
+                    elif ch in {"'", '"'}:
+                        q = ch
+                    elif ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                if depth == 0 and j > start:
+                    candidates.append(sub[start:j].strip())
+                    idx = j + 1
+                    continue
+            idx += 1
+        for match in re.finditer(r"`([^`]+)`", sub):
+            inner = match.group(1).strip()
             if inner:
                 candidates.append(inner)
     for candidate in candidates:

@@ -1640,6 +1640,8 @@ class TestIssue735MergedWorktreeIgnoredCacheCleanup(unittest.TestCase):
             "(bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n)",
             "{ bash <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n}",
             "tee /tmp/x.sh <<'EOF'\ncleanup --delete-code ABCD12\nEOF\n",
+            "cat <<EOF>foo.sh\ncleanup --delete-code ABCD12\nEOF\n",
+            "cat <<'EOF' | env sh\ncleanup --delete-code ABCD12\nEOF\n",
         ):
             self.assertEqual("relayed-delete-code", policy.relayed_delete_block(shell_cmd), shell_cmd)
         for boot_cmd in (
@@ -1648,6 +1650,7 @@ class TestIssue735MergedWorktreeIgnoredCacheCleanup(unittest.TestCase):
             "env -u X sh <<'EOF'\n> installer/bootstrap.py\nEOF\n",
             "timeout 5 bash <<'EOF'\n> installer/bootstrap.py\nEOF\n",
             "cat <<EOF > /tmp/ok.txt\n$(cp x installer/bootstrap.py > installer/bootstrap.py)\nEOF\n",
+            "cat <<EOF > /tmp/ok.txt\n$(python3 -c \"print(1)\" > installer/bootstrap.py)\nEOF\n",
         ):
             self.assertTrue(guard_mod._command_writes_generated_bootstrap(boot_cmd), boot_cmd)
 
