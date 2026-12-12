@@ -1,6 +1,6 @@
 ---
 name: docs-hygiene
-description: "Use for source-of-truth docs and status tables: three sources, Done/In progress/Not started, hour formulas."
+description: "Use for source-of-truth docs, status tables, and formula checks."
 license: MIT
 permissions:
   - read

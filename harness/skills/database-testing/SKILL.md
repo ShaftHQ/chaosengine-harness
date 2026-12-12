@@ -1,6 +1,6 @@
 ---
 name: database-testing
-description: Use for schema, migrations, ACID, concurrency, and query-plan checks.
+description: "Use for schema, migrations, ACID, concurrency, and query plans."
 license: MIT
 ---
 

@@ -36,7 +36,8 @@ def project_root(start: Path | None = None) -> Path:
     for candidate in (here, *here.parents):
         if (
             (candidate / ".chaos-engine" / "install.py").is_file()
-            or (candidate / "chaos-engine" / "install.py").is_file()
+            or (candidate / "harness" / "tool.py").is_file()
+            or (candidate / "installer" / "install.py").is_file()
             or ((candidate / "harness" / "skills").is_dir() and (candidate / "harness" / "tool.py").is_file())
         ):
             return candidate

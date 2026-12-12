@@ -1,6 +1,6 @@
 ---
 name: sre-operations
-description: Use for production readiness, safe rollouts, observability, and resilience.
+description: "Use for production readiness, safe rollouts, and observability."
 license: MIT
 permissions:
   - read

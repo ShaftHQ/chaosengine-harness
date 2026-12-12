@@ -1,6 +1,6 @@
 ---
 name: local-agency
-description: "Use in orchestrated mode for a free/local writer before paid subagents."
+description: "Use in orchestrated mode for a free local writer before paid."
 license: MIT
 permissions:
   - bash

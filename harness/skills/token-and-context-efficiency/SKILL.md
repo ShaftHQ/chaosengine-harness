@@ -1,6 +1,6 @@
 ---
 name: token-and-context-efficiency
-description: "Use to optimize token spend, prompt-cache hits, compaction survival, and model routing."
+description: "Use to optimize token spend, cache hits, compaction & routing."
 license: MIT
 permissions:
   - read

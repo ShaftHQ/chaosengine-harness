@@ -1,6 +1,6 @@
 ---
 name: self-improve
-description: "Use after delivery for a Learning Session; harness lessons file issues, product lessons queue."
+description: "Use after delivery to file harness issues and queue retro tips."
 ---
 
 # self-improve — ChaosEngine learning & adapting

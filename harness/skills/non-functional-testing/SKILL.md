@@ -1,6 +1,6 @@
 ---
 name: non-functional-testing
-description: Use when designing performance, load, WCAG accessibility, visual regression, or chaos engineering test suites.
+description: "Use for perf, load, WCAG accessibility, visual, and chaos tests."
 license: MIT
 ---
 

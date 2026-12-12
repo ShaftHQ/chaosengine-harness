@@ -1,7 +1,6 @@
 ---
 name: local-runtimes
-description: >-
-  Use when the delegation ladder has already selected a local runtime.
+description: "Use when the delegation ladder already picked a local runtime."
 license: MIT
 permissions:
   - bash
@@ -39,3 +38,5 @@ Rules:
 Writer selection: the [delegation ladder](../chaos-engine/SKILL.md#delegation-ladder).
 KV sizing, SSD checkpointing, and read-only `/props` probe: [kv-cache-and-ssd.md](references/kv-cache-and-ssd.md).
 Local runtime bring-up (install, budget, benchmark, service recipes): [local-runtime-bringup](references/local-runtime-bringup.md). Shared-GPU workstation lease & dead-man watchdog: [gpu-workstation-sharing](references/gpu-workstation-sharing.md).
+
+Shared loopback probe helper: `scripts/_probe_common.py` (used by `colibri`, `freetoken`, and `local-openai-compat` probes).

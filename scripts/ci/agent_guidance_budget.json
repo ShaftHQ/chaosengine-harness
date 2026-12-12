@@ -1,15 +1,33 @@
 {
   "max_skill_listing_chars": 4000,
   "host_skill_metadata_globs": {
-    "claude": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "codex": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "copilot": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "gemini": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "grok": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "opencode": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "cursor": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "antigravity": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"],
-    "grok-bot": ["skills/*/SKILL.md", "harness/skills/*/SKILL.md"]
+    "claude": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "codex": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "copilot": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "gemini": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "grok": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "opencode": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "cursor": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "antigravity": [
+      "harness/skills/*/SKILL.md"
+    ],
+    "grok-bot": [
+      "harness/skills/*/SKILL.md"
+    ]
   },
   "skill_budgets": {
     "skills": {

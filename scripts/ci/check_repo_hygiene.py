@@ -62,7 +62,14 @@ BUNDLE_CAP = 9500
 # 2026-12-11 (#797-#799, #801-#802, #805): Measured census 17098837 B after pruning verification
 # (0 dead_modules, 0 consolidated redundant test files; tests appended to existing suites); +256 KiB
 # covers intake session-slug binding, hook scoping, thermal mine guard, mobile/ADO cards, and bootstrap.
-SIZE_CAP = 15 * 1024 * 1024 + 1612 * 1024
+# 2026-12-12 (5-lane consolidation: Brain/Retro/Hooks/Parity/Budget): Measured census 17491812 B
+# after pruning verification (0 dead_modules, 0 consolidated redundant test files); +256 KiB
+# covers Graphify/MemPalace RRF, retro persistence/git-export, hook daemon/fast_path security,
+# 10-host parity/backstop fixes, and 5 lane regression suites.
+# 2026-12-12 (Shift-left stage gates #820/#821): Measured census 17650135 B (8663 B over
+# 1868 KiB cap; 0 dead_modules, 0 consolidated redundant test files); +256 KiB covers
+# stage_gates runtime, check_stage_gates CI/pre-push gate, examples, and tests.
+SIZE_CAP = 15 * 1024 * 1024 + 2124 * 1024
 _BASELINE_SIZE_CAP = 15 * 1024 * 1024 + 264 * 1024
 _CONSOLIDATED_TEST_FILES = frozenset(
     {

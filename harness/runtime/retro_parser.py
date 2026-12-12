@@ -55,11 +55,22 @@ _SURFACE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "hooks": ("hook", "pretooluse", "posttooluse", "stop hook", "guard", "lifecycle", "sessionstart"),
     "cli": ("tool.py", "cli", "subcommand", "exit code", "stderr", "stdout", "--json"),
     "skills": ("skill.md", "skill", "l1", "l2", "references/", "budget"),
-    "hosts": ("claude", "codex", "gemini", "grok", "copilot", "opencode", "cursor", "antigravity"),
+    "hosts": ("claude", "codex", "gemini", "grok", "copilot", "opencode", "cursor", "antigravity", "openbot"),
     "tui": ("tui", "render", "ansi", "tty", "columns", "plan watch", "ce_ui"),
     "verification": ("test", "pytest", "unittest", "pre-done", "verify", "check", "ci"),
     "stores": ("mempalace", "graphify", "memory", "retrieve", "retro", "heuristics"),
     "installer": ("install.py", "bootstrap", "doctor", "repair", "overlay"),
+}
+
+_SURFACE_PATTERNS: dict[str, re.Pattern[str]] = {
+    "hooks": re.compile(r"\b(?:hooks?|pretooluse|posttooluse|stop\s+hooks?|guards?|lifecycle|sessionstart)\b"),
+    "cli": re.compile(r"(?:\b(?:tool\.py|cli|subcommands?|exit\s+codes?|stderr|stdout)\b|(?<![A-Za-z0-9_-])--json(?![A-Za-z0-9_-]))"),
+    "skills": re.compile(r"(?:\b(?:skill\.md|skills?|l1|l2|budgets?)\b|(?<![A-Za-z0-9_])references/)"),
+    "hosts": re.compile(r"\b(?:claude|codex|gemini|grok|copilot|opencode|cursor|antigravity|openbot)\b"),
+    "tui": re.compile(r"\b(?:tui|renders?|rendering|ansi|tty|columns?|plan\s+watch|ce_ui)\b"),
+    "verification": re.compile(r"\b(?:tests?|testing|tested|pytest|unittest|pre-done|verif(?:y|ying|ied|ication)|checks?|checking|ci)\b"),
+    "stores": re.compile(r"\b(?:mempalace|graphify|memor(?:y|ies)|retriev(?:e|al|ing)|retros?|retrospectives?|heuristics?)\b"),
+    "installer": re.compile(r"\b(?:install\.py|bootstrap|doctor|repair|overlays?)\b"),
 }
 
 _DOUBLE_LOOP_MARKERS = (
@@ -78,6 +89,11 @@ _DOUBLE_LOOP_MARKERS = (
     "assumption",
     "architecture",
     "blind spot",
+)
+
+_DOUBLE_LOOP_RE = re.compile(
+    r"\b(?:premises?|polic(?:y|ies)|contracts?|gates?|budgets?|thresholds?|parsers?|"
+    r"schemas?|validators?|specs?|missing\s+checks?|structural|assumptions?|architecture|blind\s+spots?)\b"
 )
 
 
@@ -102,7 +118,7 @@ def sanitize_technical_rule(text: str, *, max_len: int = 240) -> str:
 def classify_loop_depth(why_items: list[str], full_text: str = "") -> str:
     """Distinguish single-loop tactical slips from double-loop premise flaws (#787 P4)."""
     blob = (" ".join(why_items) + " " + full_text).casefold()
-    if any(marker in blob for marker in _DOUBLE_LOOP_MARKERS):
+    if _DOUBLE_LOOP_RE.search(blob):
         return "double-loop"
     return "single-loop"
 
@@ -112,8 +128,8 @@ def classify_portability(text: str, *, loop_depth: str = "single-loop") -> tuple
     low = str(text or "").casefold()
     surfaces = [
         name
-        for name, markers in _SURFACE_KEYWORDS.items()
-        if any(m in low for m in markers)
+        for name, pattern in _SURFACE_PATTERNS.items()
+        if pattern.search(low)
     ]
     if not surfaces:
         surfaces = ["workflow"]

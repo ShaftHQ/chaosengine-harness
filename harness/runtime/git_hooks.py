@@ -76,7 +76,7 @@ _PRE_COMMIT = _PREAMBLE + _PY + """"$PY" "$(dirname "$0")/secret_guard.py" --sta
 # H-IDENTITY: block ChaosEngine authorship outside the allowed-repo map.
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || ROOT=
 if [ -n "$ROOT" ]; then
-  for cand in "$ROOT/chaos-engine/commit_identity.py" "$ROOT/.chaos-engine/commit_identity.py"; do
+  for cand in "$ROOT/.chaos-engine/runtime/commit_identity.py" "$ROOT/harness/runtime/commit_identity.py" "$ROOT/.chaos-engine/commit_identity.py" "$ROOT/chaos-engine/commit_identity.py"; do
     if [ -f "$cand" ]; then
       "$PY" "$cand" --pre-commit || exit 1
       break
@@ -107,20 +107,40 @@ _SHIM = _PREAMBLE + """if [ -n "$chained" ]; then
 fi
 """
 _BACKSTOP_COMMIT = """# #448 opt-out host backstop: deny test-weakening even without a proven exit-2 block.
-if git diff --cached --unified=0 2>/dev/null | grep -E '^[+].*(pytest[.]skip|unittest[.]skip|@pytest[.]mark[.]skip|xfail[(])' >/dev/null 2>&1; then
+_ce_test_files=$(git diff --cached --name-only 2>/dev/null | grep -E '(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]+$|(_test|\\.test|\\.spec)\\.[^/.]+$|Tests?\\.java$' || true)
+if [ -n "$_ce_test_files" ] && git diff --cached --unified=0 -- $_ce_test_files 2>/dev/null | grep -E '^[+].*(pytest[.]skip|unittest[.]skip|@pytest[.]mark[.]skip|xfail[(]|test[.]skip[(]|it[.]skip[(]|describe[.]skip[(]|xit[(]|xdescribe[(]|@Disabled|@Ignore|enabled[[:space:]]*=[[:space:]]*false|t[.]Skip[(]|#\\[ignore\\])' >/dev/null 2>&1; then
   printf '%s\\n' 'BLOCKED: test-weakening requires owner approval' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"test-weakening"}'
   exit 1
 fi
 """
 _BACKSTOP_PUSH = """# #448 opt-out host backstop: verify the turn and guard force-push to the default branch.
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || ROOT=
-OBS="$ROOT/.chaos-engine-state/obs.json"
-if [ -n "$ROOT" ] && [ -f "$OBS" ]; then
-  "$PY" "$ROOT/tool.py" pre-done --gate "$OBS" || exit 1
+if [ -n "$ROOT" ] && [ -n "${CE_PRE_DONE_GATE_FILE:-}" ] && [ -f "$CE_PRE_DONE_GATE_FILE" ]; then
+  for _ce_tool in "$ROOT/.chaos-engine/tool.py" "$ROOT/harness/tool.py"; do
+    if [ -f "$_ce_tool" ]; then
+      "$PY" "$_ce_tool" pre-done --gate "$CE_PRE_DONE_GATE_FILE" || exit 1
+      break
+    fi
+  done
 fi
-if printf '%s\\n' "$refs" | grep -Eq 'refs/heads/(main|master)'; then
-  printf '%s\\n' 'BLOCKED: force-push guard rejects main and master' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"force-push-without-approval"}'
-  exit 1
+_ce_zero_sha="0000000000000000000000000000000000000000"
+if [ -n "$refs" ]; then
+  printf '%s\\n' "$refs" | while IFS=' ' read -r _local_ref _local_sha _remote_ref _remote_sha; do
+    case "$_remote_ref" in
+      refs/heads/main|refs/heads/master)
+        if [ "$_local_sha" = "$_ce_zero_sha" ]; then
+          printf '%s\\n' 'BLOCKED: force-push guard rejects deleting main or master' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"force-push-without-approval"}'
+          exit 1
+        fi
+        if [ -n "$_remote_sha" ] && [ "$_remote_sha" != "$_ce_zero_sha" ]; then
+          if ! git merge-base --is-ancestor "$_remote_sha" "$_local_sha" >/dev/null 2>&1; then
+            printf '%s\\n' 'BLOCKED: force-push guard rejects non-fast-forward push to main or master' '{"hook_event_name":"PreToolUse","decision": "deny","reason":"force-push-without-approval"}'
+            exit 1
+          fi
+        fi
+        ;;
+    esac
+  done || exit 1
 fi
 """
 

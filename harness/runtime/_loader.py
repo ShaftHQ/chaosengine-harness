@@ -31,8 +31,8 @@ def load_module(
     module_name: str,
     path: Path | str,
     *,
-    cache: bool = False,
-    check_mtime: bool = False,
+    cache: bool = True,
+    check_mtime: bool = True,
     cache_key: str | None = None,
 ) -> ModuleType:
     """Load ``path`` into ``module_name`` with sys.modules registration and rollback."""
@@ -50,7 +50,7 @@ def load_optional(
     path: Path | str,
     *,
     cache: bool = True,
-    check_mtime: bool = False,
+    check_mtime: bool = True,
     cache_key: str | None = None,
 ) -> ModuleType | None:
     """Return loaded module or ``None`` if missing/failing (traced when CE_HOOK_TRACE is set)."""

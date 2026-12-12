@@ -1,6 +1,6 @@
 ---
 name: requirements-intake
-description: Use when pulling Jira, Azure DevOps, GitHub, or GitLab issues into normalized specs and acceptance criteria.
+description: "Use to pull Jira, ADO, GitHub, or GitLab issues into a spec."
 license: MIT
 compatibility: Python 3.14+, ChaosEngine harness
 ---

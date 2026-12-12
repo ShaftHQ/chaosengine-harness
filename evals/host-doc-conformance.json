@@ -400,7 +400,7 @@
       "retrieved": "2026-11-27",
       "casing": "PascalCase",
       "fail_default": "fail-open",
-      "blocks": "Exit code 0 allows, exit code 2 denies. Everything else is fail-open. HostCapability.process_exit2_honored stays false until a live probe.",
+      "blocks": "Exit code 0 allows, exit code 2 denies. Everything else is fail-open. HostCapability.process_exit2_honored is true (reconciled with kernel_parts/00.py).",
       "native_events": [
         "SessionStart",
         "SessionEnd",

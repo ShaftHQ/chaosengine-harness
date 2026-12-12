@@ -1217,7 +1217,67 @@ def _validate_receipt_context(session_id: str, receipt: dict) -> tuple[dict | No
     return checkpoint, trigger
 
 
-def record_receipt(session_id: str, receipt: dict, session_token: str) -> dict:
+def _bridge_receipt_to_retro_ledger(
+    session_id: str,
+    entry: dict,
+    *,
+    project: Path | None = None,
+) -> dict | None:
+    """Bridge ephemeral /tmp reflection receipts into persistent workspace retro-ledger.json."""
+    if os.environ.get("CHAOSENGINE_RETRO_MEMORY", "1").strip() == "0":
+        return None
+    if os.environ.get("CHAOSENGINE_REFLECTION_RETRO_BRIDGE", "1").strip() == "0":
+        return None
+    rl = Path(__file__).resolve().parents[1] / "runtime" / "retro_ledger.py"
+    if not rl.is_file():
+        return None
+    target_project = project
+    if target_project is None:
+        env_root = os.environ.get("CHAOS_ENGINE_PROJECT_ROOT", "").strip()
+        target_project = Path(env_root) if env_root else Path.cwd()
+    what = f"Reflection checkpoint ({entry.get('trigger')}) on {entry.get('taskId')}: {entry.get('proofOutcome')}"
+    why = f"Failed assumption: {entry.get('failedAssumption')}"
+    keep = f"Verify with `{entry.get('proofCommandOrCheck')}` ({entry.get('proofOutcome')})"
+    stop = f"Relying on unverified assumption: {entry.get('failedAssumption')}"
+    start = str(entry.get("changedApproach") or entry.get("chosenExperiment") or "Apply verified approach")
+    next_action = f"Apply `{entry.get('chosenExperiment')}` (disposition: {entry.get('durableDisposition')})"
+    enh_lines: list[str] = []
+    if entry.get("issue"):
+        enh_lines.append(f"- tracked: {entry['issue']}")
+    for url in entry.get("trackingIssues") or []:
+        enh_lines.append(f"- tracked: {url}")
+    if not enh_lines:
+        enh_lines.append("- nothing actionable")
+    retro_text = (
+        f"What happened: {what}\n"
+        f"Why: {why}\n"
+        f"Keep: {keep}\n"
+        f"Stop: {stop}\n"
+        f"Start: {start}\n"
+        f"Next action: {next_action}\n"
+        "## Enhancements\n"
+        + "\n".join(enh_lines)
+        + "\n"
+    )
+    try:
+        mod = _ce_load_module("ce_retro_ledger_refl", rl)
+        return mod.ingest_retrospective(
+            target_project,
+            retro_text,
+            session_id=session_id,
+            failed_or_retried=True,
+        )
+    except Exception:
+        return None
+
+
+def record_receipt(
+    session_id: str,
+    receipt: dict,
+    session_token: str,
+    *,
+    project: Path | None = None,
+) -> dict:
     expected_token = _read_session_token(session_id)
     if expected_token is None or not hmac.compare_digest(expected_token, session_token):
         raise ValueError("session token is missing or invalid")
@@ -1289,6 +1349,7 @@ def record_receipt(session_id: str, receipt: dict, session_token: str) -> dict:
     entry["receiptHash"] = _receipt_hash(session_id, entry)
     if not append_entry(session_id, entry):
         raise OSError("could not append reflection receipt")
+    _bridge_receipt_to_retro_ledger(session_id, entry, project=project)
     return entry
 
 

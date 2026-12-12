@@ -1,6 +1,6 @@
 ---
 name: engineering-craft
-description: Use for language-agnostic construction standards: clarity, explicit invariants, minimal surface.
+description: "Use for language-agnostic code craft: clarity, invariants, APIs."
 license: MIT
 permissions:
   - read

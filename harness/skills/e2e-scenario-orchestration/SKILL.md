@@ -1,6 +1,6 @@
 ---
 name: e2e-scenario-orchestration
-description: Use for one journey across web, mobile, API, and database with deterministic data.
+description: "Use for cross-layer web, mobile, API, and DB E2E user journeys."
 license: MIT
 ---
 

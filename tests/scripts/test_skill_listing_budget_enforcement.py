@@ -36,7 +36,7 @@ class SkillListingBudgetEnforcementTest(unittest.TestCase):
         globs = budget["host_skill_metadata_globs"]
         self.assertEqual(set(HOSTS), set(globs))
         for host in HOSTS:
-            self.assertEqual(["skills/*/SKILL.md", "harness/skills/*/SKILL.md"], globs[host], host)
+            self.assertEqual(["harness/skills/*/SKILL.md"], globs[host], host)
         self.assertEqual([], self.index.listing_overflows(ROOT))
         self.assertEqual([], self.skills.check_listing_budget(ROOT))
 

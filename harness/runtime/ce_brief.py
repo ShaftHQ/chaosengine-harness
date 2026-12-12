@@ -44,6 +44,7 @@ def build_brief(project: Path | None = None, max_bytes: int = DEFAULT_MAX_BYTES)
 
     identity_candidates = (
         (root / ".chaos-engine" / "identity.md", ".chaos-engine/identity.md"),
+        (root / "harness" / "identity.md", "harness/identity.md"),
         (root / "chaos-engine" / "identity.md", "chaos-engine/identity.md"),
     )
     identity_added = False
