@@ -1849,5 +1849,161 @@ def test_generator_rejects_a_hand_edit_448(tmp_path: Path, monkeypatch) -> None:
     assert builder.main(["--check"]) == 1 and target.read_bytes() == written + b"# edited\n"
 
 
+def test_stop_hook_daemon_skips_protected_and_reused_pids_818(tmp_path: Path) -> None:
+    import signal
+    from hooks import hook_daemon
+    from runtime import proc_utils, user_layer
+
+    # Synthetic /proc verification for ancestor, pgrp, reused-PID cmdline mismatch, and startToken (including empty token).
+    proc_root = tmp_path / "proc"
+    fake_pid = 999991
+    (proc_root / str(fake_pid)).mkdir(parents=True)
+    (proc_root / str(fake_pid) / "cmdline").write_bytes(b"python3\x00-m\x00some_other_service\x00")
+    assert proc_utils.is_protected_pid(os.getpid()) is True
+    assert proc_utils.is_protected_pid(os.getppid()) is True
+    if os.name != "nt":
+        assert proc_utils.is_protected_pid(fake_pid, pgid=os.getpgrp()) is True
+    assert not proc_utils.process_matches_daemon(fake_pid, proc_root=proc_root)
+
+    good_pid = 999992
+    (proc_root / str(good_pid)).mkdir(parents=True)
+    (proc_root / str(good_pid) / "cmdline").write_bytes(b"python3\x00-m\x00runtime.hook_daemon\x00")
+    with mock.patch.object(proc_utils, "pid_start_token", return_value="tok-actual"):
+        assert proc_utils.process_matches_daemon(good_pid, expected_start_token="tok-actual", proc_root=proc_root)
+        assert not proc_utils.process_matches_daemon(good_pid, expected_start_token="tok-stale", proc_root=proc_root)
+    with mock.patch.object(proc_utils, "pid_start_token", return_value=""):
+        assert not proc_utils.process_matches_daemon(good_pid, expected_start_token="tok-expected", proc_root=proc_root)
+
+    # _write_endpoint records startToken alongside pid on POSIX.
+    ep_file = tmp_path / "ep.json"
+    hook_daemon._write_endpoint(ep_file, port=12345, token="secret", pid=os.getpid())
+    ep_doc = json.loads(ep_file.read_text(encoding="utf-8"))
+    assert ep_doc["pid"] == os.getpid()
+    if (Path("/proc") / str(os.getpid()) / "stat").is_file():
+        assert ep_doc.get("startToken", "").startswith("proc:")
+
+    # _stop_user_hook_daemon unlinks stale/protected PID files without signaling protected/unrelated PIDs.
+    user_state = tmp_path / "user-state"
+    user_state.mkdir()
+    (user_state / "hook-daemon.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (user_state / "hook-daemon-1.json").write_text(
+        json.dumps({"pid": 99999999, "startToken": "dead"}), encoding="utf-8"
+    )
+    with mock.patch.object(proc_utils, "terminate_process") as term_mock:
+        user_layer._stop_user_hook_daemon(user_state)
+    term_mock.assert_not_called()
+    assert not (user_state / "hook-daemon.pid").exists()
+    assert not (user_state / "hook-daemon-1.json").exists()
+
+    # Installer _stop_hook_daemon reaps stale/self PID files safely and fails closed when proc_utils is unavailable.
+    install_path = ROOT / "installer" / "install.py"
+    spec = importlib.util.spec_from_file_location("ce_install_818_stop", install_path)
+    install_mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = install_mod
+    spec.loader.exec_module(install_mod)
+    project = tmp_path / "proj"
+    proj_state = project / ".chaos-engine-state"
+    proj_state.mkdir(parents=True)
+    (proj_state / "hook-daemon.pid").write_text(str(os.getpid()), encoding="utf-8")
+    (proj_state / "hook-daemon-99.json").write_text(json.dumps({"pid": 99999998}), encoding="utf-8")
+    with mock.patch.object(os, "kill", wraps=os.kill) as kill_spy:
+        install_mod._stop_hook_daemon(project, include_user=False)
+    for call_args in kill_spy.call_args_list:
+        assert call_args.args[0] not in {os.getpid(), os.getppid()} or call_args.args[1] != signal.SIGTERM
+    assert not (proj_state / "hook-daemon.pid").exists()
+    assert not (proj_state / "hook-daemon-99.json").exists()
+
+    (proj_state / "hook-daemon-fallback.json").write_text(json.dumps({"pid": good_pid}), encoding="utf-8")
+    with (
+        mock.patch.object(install_mod, "runtime_module", return_value=tmp_path / "missing-proc-utils.py"),
+        mock.patch.object(os, "kill", wraps=os.kill) as fallback_kill_spy,
+    ):
+        original_file = getattr(install_mod, "__file__", None)
+        try:
+            install_mod.__dict__["__file__"] = str(tmp_path / "isolated" / "install.py")
+            install_mod._stop_hook_daemon(project, include_user=False)
+        finally:
+            if original_file is not None:
+                install_mod.__dict__["__file__"] = original_file
+    for call_args in fallback_kill_spy.call_args_list:
+        assert call_args.args[0] != good_pid
+
+
+def test_sigterm_live_reporter_writes_trace_and_cleans_snapshots_818(tmp_path: Path) -> None:
+    if os.name == "nt":
+        return
+    import signal
+
+    # Non-TTY reporter + runpy-loaded install.py (matches bootstrap_parts/04.py boundary) without manual wiring.
+    project = tmp_path / "proj"
+    project.mkdir()
+    snap_dir = tmp_path / "snap-tmp"
+    snap_dir.mkdir()
+    child_code = f"""
+import importlib.util, io, os, runpy, signal, sys
+from pathlib import Path
+
+root = Path({str(ROOT)!r})
+spec = importlib.util.spec_from_file_location("boot818", root / "installer" / "bootstrap.py")
+boot = importlib.util.module_from_spec(spec)
+sys.modules["boot818"] = boot
+spec.loader.exec_module(boot)
+inst = runpy.run_path(str(root / "installer" / "install.py"))
+rep = boot.InstallReporter(stream=io.StringIO(), environ={{"TERM": "dumb"}})
+assert rep.cursor is False
+rep.announce(Path({str(project)!r}), "ShaftHQ/chaosengine-harness", "main")
+rep.start("Download source", remaining=("Install core",), detail="downloading tarball")
+inst["_LIVE_SNAPSHOTS"].add(Path({str(snap_dir)!r}))
+inst["install_snapshot_trap"]()
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+    res = subprocess.run([sys.executable, "-c", child_code], capture_output=True, text=True, check=False)
+    assert res.returncode == -signal.SIGTERM
+    assert not snap_dir.exists()
+    trace_file = project / ".chaos-engine-state" / "install-trace.json"
+    assert trace_file.is_file()
+    payload = json.loads(trace_file.read_text(encoding="utf-8"))
+    result = payload["result"]
+    assert result["status"] == "interrupted"
+    assert result["signal"] == "SIGTERM"
+    assert result["exitCode"] == 143
+    assert result["activePhase"] == "Download source"
+    assert result["activeSubstep"] == "downloading tarball"
+    assert "SIGTERM" in result["cause"]
+    assert "Download source" in result["cause"]
+
+    # User-scope trace must write to CHAOS_ENGINE_STATE_DIR instead of project/.chaos-engine-state.
+    user_proj = tmp_path / "user-proj"
+    user_proj.mkdir()
+    user_state = tmp_path / "user-state-dir"
+    user_code = f"""
+import importlib.util, io, os, signal, sys
+from pathlib import Path
+
+root = Path({str(ROOT)!r})
+spec = importlib.util.spec_from_file_location("boot818u", root / "installer" / "bootstrap.py")
+boot = importlib.util.module_from_spec(spec)
+sys.modules["boot818u"] = boot
+spec.loader.exec_module(boot)
+rep = boot.InstallReporter(stream=io.StringIO(), environ={{"CHAOS_ENGINE_QUIET": "1"}})
+rep.user_scope = True
+rep.announce(Path({str(user_proj)!r}), "ShaftHQ/chaosengine-harness", "main")
+rep.start("Install core")
+os.kill(os.getpid(), signal.SIGTERM)
+"""
+    user_env = {**os.environ, "CHAOS_ENGINE_STATE_DIR": str(user_state)}
+    ures = subprocess.run([sys.executable, "-c", user_code], env=user_env, capture_output=True, text=True, check=False)
+    assert ures.returncode == -signal.SIGTERM
+    assert not (user_proj / ".chaos-engine-state" / "install-trace.json").exists()
+    assert (user_state / "install-trace.json").is_file()
+
+    # Verify install.sh distinguishes 143/137/130 and refuses stale failure trace masking SIGTERM.
+    sh_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert '"$status" -eq 143' in sh_text
+    assert '"$status" -eq 137' in sh_text
+    assert '"$status" -eq 130' in sh_text
+    assert 'result.get("status") != "interrupted"' in sh_text
+
+
 if __name__ == "__main__":
     unittest.main()

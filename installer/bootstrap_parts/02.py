@@ -62,6 +62,7 @@ class InstallReporter:
         self.commit_full: str | None = None
         self._commit_logged = False
         self._log_header_sent = False
+        self.user_scope: bool = False
 
     def _stderr_is_tty(self) -> bool:
         if self._env.get("TERM") == "dumb":
@@ -78,6 +79,7 @@ class InstallReporter:
         self.project_root = str(Path(project).resolve())
         self.trace_path = install_trace_path(Path(project).resolve())
         self.source_label = f"{repository}@{branch}"
+        _arm_live_reporter(self)
         if self._env.get("CHAOS_ENGINE_QUIET") == "1":
             return
         if self.cursor:
@@ -181,6 +183,7 @@ class InstallReporter:
                 self._in_flight.append(operation)
             self._current_started = now
             self.detail = detail
+            _arm_live_reporter(self)
             if self._env.get("CHAOS_ENGINE_QUIET") == "1":
                 return
             if not self.cursor:

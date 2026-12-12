@@ -340,6 +340,48 @@ class UpstreamSourceBuild6339Test(unittest.TestCase):
         guide = install_doc(SOURCE).read_text(encoding="utf-8")
         self.assertIn("./mvnw -B clean package -Pci -DskipTests", guide)
 
+    def test_cached_maven_tools_completes_progress_step_818(self):
+        from packs.java import installer as java_installer
+        from tests.scripts.test_chaos_engine_bootstrap import load as load_bootstrap
+
+        boot = load_bootstrap()
+        stream = io.StringIO()
+        reporter = boot.InstallReporter(stream=stream, environ={"CHAOS_ENGINE_QUIET": "1"})
+        reporter.start(
+            "Install Maven Tools",
+            remaining=("Activate clients", "Verify installation"),
+        )
+        hosts = mock.MagicMock()
+        hosts.MAVEN_TOOLS_MCP_VERSION = "3.2.2"
+        deps = mock.MagicMock()
+        cached = (Path("/tmp/java"), Path("/tmp/maven-tools-mcp-3.2.2.jar"))
+        spec = {"dependencies": {"maven-tools-mcp": {"version": "3.2.2"}}}
+        with (
+            mock.patch.object(java_installer, "load_installed_controller", return_value=hosts),
+            mock.patch.object(java_installer, "load_dependency_controller", return_value=deps),
+            mock.patch.object(java_installer, "_await_maven_tools_cache", return_value=cached),
+        ):
+            runtime = java_installer.ensure_maven_tools(ROOT, spec, reporter=reporter)
+        self.assertEqual(cached, runtime)
+        self.assertIn("Install Maven Tools", reporter.completed_operations)
+        self.assertNotIn("Install Maven Tools", reporter.remaining_operations)
+        self.assertEqual(("Activate clients", "Verify installation"), reporter.remaining_operations)
+
+        # Fallback completion in bootstrap _complete_dependency_steps keeps order and removes Install Maven Tools from remaining.
+        rep2 = boot.InstallReporter(stream=io.StringIO(), environ={"CHAOS_ENGINE_QUIET": "1"})
+        order = ("Provision dependencies", "Install Maven Tools", "Activate clients")
+        remaining = lambda op: order[order.index(op) + 1 :]
+        rep2.start("Provision dependencies", remaining=remaining("Provision dependencies"))
+        with (
+            mock.patch.object(java_installer, "load_installed_controller", return_value=hosts),
+            mock.patch.object(java_installer, "load_dependency_controller", return_value=deps),
+            mock.patch.object(java_installer, "_await_maven_tools_cache", return_value=cached),
+        ):
+            java_installer.ensure_maven_tools(ROOT, spec, reporter=rep2)
+        boot._complete_dependency_steps(rep2, remaining, with_maven_tools=True)
+        self.assertEqual(["Provision dependencies", "Install Maven Tools"], rep2.completed_operations)
+        self.assertEqual(("Activate clients",), rep2.remaining_operations)
+
 
 if __name__ == "__main__":
     unittest.main()

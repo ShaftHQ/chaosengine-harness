@@ -936,9 +936,89 @@ def safe_command_trace(command: list[str] | tuple[str, ...]) -> str:
 _ANSI_VISIBLE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)")
 _LIVE_REPORTERS: list["InstallReporter"] = []
 _LIVE_SIGNALS: dict[int, object] = {}
+_LIVE_SIGNAL_CLEANUPS: list[object] = []
 _LIVE_EXCEPTHOOK = None
 _LIVE_HOOKS = False
 _RAIL_INDENT = "      "
+
+
+def register_live_signal_cleanup(callback) -> None:
+    """Register an idempotent cleanup callback across bootstrap and dynamically loaded installer modules."""
+    if not callable(callback):
+        return
+    if callback not in _LIVE_SIGNAL_CLEANUPS:
+        _LIVE_SIGNAL_CLEANUPS.append(callback)
+    shared = sys.__dict__.setdefault("_ce_live_signal_cleanups", [])
+    if callback not in shared:
+        shared.append(callback)
+
+
+def _signal_user_state_dir() -> Path:
+    override = os.environ.get("CHAOS_ENGINE_STATE_DIR", "").strip()
+    if override:
+        return Path(os.path.expandvars(os.path.expanduser(override)))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        root = Path(os.path.expandvars(os.path.expanduser(base))) if base else Path.home() / "AppData" / "Local"
+        return root / "chaos-engine" / "state"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "chaos-engine" / "state"
+    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
+    root = Path(os.path.expandvars(os.path.expanduser(xdg))) if xdg else Path.home() / ".local" / "state"
+    return root / "chaos-engine"
+
+
+def _record_signal_trace(signum: int) -> None:
+    """Persist structured signal diagnostics before process termination."""
+    try:
+        sig_name = signal.Signals(signum).name
+    except (ValueError, AttributeError):
+        sig_name = f"SIG{signum}"
+    for reporter in reversed(_LIVE_REPORTERS):
+        phase = getattr(reporter, "current_operation", None)
+        if not phase:
+            in_flight = getattr(reporter, "_in_flight", ())
+            phase = in_flight[-1] if in_flight else None
+        substep = getattr(reporter, "detail", None)
+        cause = f"interrupted by {sig_name}"
+        if phase:
+            cause += f" during {phase}"
+        if substep:
+            cause += f" ({substep})"
+        result = {
+            "status": "interrupted",
+            "signal": sig_name,
+            "exitCode": 128 + signum,
+            "activePhase": str(phase or ""),
+            "activeSubstep": str(substep or ""),
+            "cause": cause,
+        }
+        traces = list(getattr(reporter, "traces", ()) or ())
+        user_scope = bool(getattr(reporter, "user_scope", False))
+        project_root = getattr(reporter, "project_root", None)
+        trace_path = getattr(reporter, "trace_path", None)
+        try:
+            if user_scope:
+                target = _signal_user_state_dir() / "install-trace.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps({"result": result, "trace": traces}, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                continue
+            writer = globals().get("write_install_trace")
+            if project_root and callable(writer):
+                writer(Path(project_root), result, traces)
+                continue
+            if trace_path:
+                target = Path(trace_path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps({"result": result, "trace": traces}, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+        except Exception:
+            pass
 
 
 def fit_visible_cells(text: str, width: int, *, unicode: bool) -> str:
@@ -981,7 +1061,24 @@ def _on_live_exception(exc_type, exc, tb) -> None:
 
 
 def _on_live_signal(signum: int, frame) -> None:
+    _record_signal_trace(signum)
     _shutdown_live_reporters()
+    shared = list(sys.__dict__.get("_ce_live_signal_cleanups") or ())
+    seen: list[object] = []
+    for cleanup in [*_LIVE_SIGNAL_CLEANUPS, *shared]:
+        if cleanup in seen:
+            continue
+        seen.append(cleanup)
+        try:
+            cleanup()
+        except Exception:
+            pass
+    snap_cleanup = globals().get("_cleanup_live_snapshots")
+    if callable(snap_cleanup) and snap_cleanup not in seen:
+        try:
+            snap_cleanup()
+        except Exception:
+            pass
     previous = _LIVE_SIGNALS.get(signum, signal.SIG_DFL)
     _disarm_live_hooks()
     if callable(previous) and previous not in {signal.SIG_DFL, signal.SIG_IGN}:

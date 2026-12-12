@@ -1431,7 +1431,9 @@ if [ "$status" -ne 0 ]; then
   if [ ! -f "$trace" ]; then
     for _tc in \
       "${CHAOS_ENGINE_STATE_DIR:-}/install-trace.json" \
-      "${XDG_STATE_HOME:-$HOME/.local/state}/chaos-engine/install-trace.json"; do
+      "${XDG_STATE_HOME:-$HOME/.local/state}/chaos-engine/install-trace.json" \
+      "$HOME/Library/Application Support/chaos-engine/state/install-trace.json" \
+      "${LOCALAPPDATA:-}/chaos-engine/state/install-trace.json"; do
       if [ -n "${_tc#/install-trace.json}" ] && [ -f "$_tc" ]; then
         trace=$_tc
         break
@@ -1444,25 +1446,38 @@ if [ "$status" -ne 0 ]; then
     cause_script='
 import json, sys
 path = sys.argv[1]
+status = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 try:
     payload = json.load(open(path, encoding="utf-8"))
 except (OSError, ValueError):
     raise SystemExit(0)
 result = payload.get("result") if isinstance(payload, dict) else None
-cause = result.get("cause") if isinstance(result, dict) else None
+if not isinstance(result, dict):
+    raise SystemExit(0)
+# Never let a leftover failure trace from an earlier run mask a fresh signal exit (130/137/143).
+if status in (130, 137, 143):
+    if result.get("status") != "interrupted" or result.get("exitCode") != status:
+        raise SystemExit(0)
+cause = result.get("cause")
 if isinstance(cause, str) and cause.strip():
     sys.stdout.write(cause.strip())
 '
     if [ -n "$python_launcher" ]; then
-      cause=$(py -3 -c "$cause_script" "$trace" 2>/dev/null || true)
+      cause=$(py -3 -c "$cause_script" "$trace" "$status" 2>/dev/null || true)
     elif [ -n "$python" ]; then
-      cause=$("$python" -c "$cause_script" "$trace" 2>/dev/null || true)
+      cause=$("$python" -c "$cause_script" "$trace" "$status" 2>/dev/null || true)
     elif [ -n "${managed_uv:-}" ]; then
-      cause=$("$managed_uv" run --no-project --managed-python -c "$cause_script" "$trace" 2>/dev/null || true)
+      cause=$("$managed_uv" run --no-project --managed-python -c "$cause_script" "$trace" "$status" 2>/dev/null || true)
     fi
   fi
   if [ -n "$cause" ]; then
     echo "ChaosEngine bootstrap failed with exit ${status}: ${cause}" >&2
+  elif [ "$status" -eq 143 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (terminated by SIGTERM; install aborted externally or by a watchdog)" >&2
+  elif [ "$status" -eq 137 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (killed by SIGKILL; check OOM or session timeout)" >&2
+  elif [ "$status" -eq 130 ]; then
+    echo "ChaosEngine bootstrap failed with exit ${status} (interrupted by SIGINT)" >&2
   else
     echo "ChaosEngine bootstrap failed with exit ${status}" >&2
   fi

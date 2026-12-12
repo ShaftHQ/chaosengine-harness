@@ -515,6 +515,7 @@ def _run_core_install(
     )
     root_layout = bool(getattr(download_source, "last_root_layout", False))
     user_scope = _install_args_user_scope(install_args)
+    reporter.user_scope = bool(user_scope)
     if not user_scope:
         _prepare_shaft_addons(project, source, opener, requested=addons_requested, removed=addons_removed)
     source_url = source_tree_url(repository, commit, root_layout=root_layout)
@@ -681,15 +682,18 @@ def _wire_post_install_side_effects(installer, project: Path) -> None:
 
 
 def _complete_dependency_steps(reporter: InstallReporter, remaining, *, with_maven_tools: bool) -> None:
-    if with_maven_tools and "Install Maven Tools" in getattr(reporter, "_in_flight", ()):
-        reporter.complete("Install Maven Tools", remaining=remaining("Install Maven Tools"))
     if "Provision dependencies" in getattr(reporter, "_in_flight", ()) or (
         reporter.current_operation == "Provision dependencies"
     ):
-        reporter.complete(
-            "Provision dependencies",
-            remaining=remaining("Provision dependencies"),
-        )
+        prov_rem = tuple(remaining("Provision dependencies"))
+        if with_maven_tools and "Install Maven Tools" in getattr(reporter, "completed_operations", ()):
+            prov_rem = tuple(op for op in prov_rem if op != "Install Maven Tools")
+        reporter.complete("Provision dependencies", remaining=prov_rem)
+    if with_maven_tools and (
+        "Install Maven Tools" in getattr(reporter, "_in_flight", ())
+        or "Install Maven Tools" not in getattr(reporter, "completed_operations", ())
+    ):
+        reporter.complete("Install Maven Tools", remaining=remaining("Install Maven Tools"))
     if "Install core" in getattr(reporter, "_in_flight", ()) or (
         reporter.current_operation == "Install core"
     ):

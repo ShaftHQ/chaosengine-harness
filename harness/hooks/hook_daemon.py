@@ -300,7 +300,21 @@ def endpoint_path(session: str, project: Path | None = None) -> Path:
 
 def _write_endpoint(path: Path, *, port: int, token: str, pid: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = json.dumps({"host": "127.0.0.1", "port": port, "token": token, "pid": pid}).encode("utf-8")
+    payload: dict[str, object] = {"host": "127.0.0.1", "port": port, "token": token, "pid": pid}
+    proc_utils = None
+    try:
+        from runtime import proc_utils as _pu
+        proc_utils = _pu
+    except ImportError:
+        pu_path = Path(__file__).resolve().parents[1] / "runtime" / "proc_utils.py"
+        if pu_path.is_file():
+            with contextlib.suppress(Exception):
+                proc_utils = _ce_load_module("runtime.proc_utils", pu_path, cache=True)
+    if proc_utils is not None:
+        start_tok = proc_utils.pid_start_token(pid)
+        if start_tok:
+            payload["startToken"] = start_tok
+    body = json.dumps(payload).encode("utf-8")
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
