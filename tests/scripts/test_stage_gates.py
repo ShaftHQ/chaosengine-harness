@@ -132,3 +132,112 @@ def test_run_stops_early_and_pauses_on_manual(tmp_path):
 def test_scan_flags_bad_file(tmp_path):
     (tmp_path / "x.stage-gates.json").write_text(json.dumps({**BASE, "final_gate": {}}), encoding="utf-8")
     assert sg.main(["scan", str(tmp_path)]) == 1
+
+
+def test_audit_qa_tree_tool_dispatch_and_pre_done_review(tmp_path, capsys):
+    # Multi-layer stage passes without flags; missing-mechanical and single-layer stages are flagged.
+    skills = tmp_path / "skills"
+    (skills / "presenter-matting").mkdir(parents=True)
+    (skills / "presenter-matting" / "qa.yaml").write_text(
+        "\n".join([
+            "schema: video-producer/skill-qa/v1",
+            "skill: presenter-matting",
+            "status: active",
+            "# comment with UTF-8",
+            "items:",
+            '  - id: "mat-01"',
+            "    kind: mechanical",
+            "    layer: static",
+            "    stage: matte",
+            "    thresholds: {alpha_iou: 0.9}",
+            "    when_any: [edge, halo]",
+            "  - id: mat-02",
+            "    kind: judgment",
+            "    layer: review",
+            "    stage: matte",
+            "  - id: comp-01",
+            "    kind: judgment",
+            "    stage: composite",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    (skills / "broken-skill").mkdir(parents=True)
+    (skills / "broken-skill" / "qa.yml").write_text("items:\n\tbad: true\n", encoding="utf-8")
+
+    rep, text = sg.audit_qa_tree(tmp_path)
+    assert len(rep["files"]) == 2
+    assert len(rep["errors"]) == 1
+    by_stage = {r["stage"]: r for r in rep["stages"]}
+    assert by_stage["matte"]["flags"] == []
+    assert by_stage["matte"]["mechanical_count"] == 1
+    assert set(by_stage["matte"]["layers"]) == {"static", "review"}
+    assert set(by_stage["composite"]["flags"]) == {"no-mechanical-item", "one-layer"}
+    assert "| presenter-matting | matte | static, review | 1/2 | ok |" in text
+
+    # Tabs/errors make audit return 1 even without --strict; valid tree with gaps fails only under --strict.
+    assert sg.main(["audit", str(tmp_path), "--json"]) == 1
+    capsys.readouterr()
+    (skills / "broken-skill" / "qa.yml").unlink()
+    assert sg.main(["audit", str(tmp_path)]) == 0
+    assert sg.main(["audit", str(tmp_path), "--strict"]) == 1
+    capsys.readouterr()
+
+    # Empty qa.yaml flags both conditions cleanly.
+    (skills / "empty-skill").mkdir(parents=True)
+    (skills / "empty-skill" / "qa.yaml").write_text("skill: empty-skill\nitems: []\n", encoding="utf-8")
+    assert any(g["skill"] == "empty-skill" and g["flags"] == ["no-mechanical-item", "one-layer"] for g in sg.audit_qa_tree(tmp_path)[0]["gaps"])
+
+    # tool.py dispatches `stage-gates` subcommand cleanly.
+    sys.path.insert(0, str(ROOT / "harness"))
+    import tool as harness_tool  # noqa: E402
+
+    assert harness_tool.SCRIPT_TOOLS["stage-gates"] == "stage_gates.py"
+    spec_file = tmp_path / "t.stage-gates.json"
+    spec_file.write_text(json.dumps(BASE), encoding="utf-8")
+    assert harness_tool.script_tool(ROOT / "harness", "stage-gates", ["validate", str(spec_file)]) == 0
+    assert harness_tool.script_tool(ROOT / "harness", "stage-gates", ["audit", str(tmp_path), "--strict"]) == 1
+    capsys.readouterr()
+
+    # pre_done_review refuses claim_done when workflow has no valid *.stage-gates.json or gate run failed, and passes when valid.
+    import pre_done_review as pdr  # noqa: E402
+
+    base_obs = {"proof_required": False, "claim_done": True, "done_gate": "pass", "project_root": str(tmp_path)}
+    assert any("no valid *.stage-gates.json" in p for p in pdr.mechanical_problems({**base_obs, "workflow": "missing-wf"}))
+    assert any("did not pass" in p for p in pdr.mechanical_problems({**base_obs, "workflow": "t", "stage_gates_result": "fail"}))
+    assert pdr.mechanical_problems({**base_obs, "workflow": "t", "stage_gates_result": "pass"}) == []
+    bad_spec = tmp_path / "bad.stage-gates.json"
+    bad_spec.write_text("{bad", encoding="utf-8")
+    assert any("unreadable JSON" in p for p in pdr.mechanical_problems({**base_obs, "stage_gates_spec": str(bad_spec), "stage_gates_result": "pass"}))
+
+    # Tight bypass & edge-case coverage (#820 follow-up review fixes).
+    assert any("cannot bypass" in p for p in pdr.mechanical_problems({**base_obs, "stage_gates": False, "workflow": "t", "stage_gates_result": "pass"}))
+    assert any("did not pass" in p for p in pdr.mechanical_problems({**base_obs, "workflow": "t"}))
+    assert any("did not pass" in p for p in pdr.mechanical_problems({**base_obs, "workflow": "t", "stage_gates_result": None}))
+    assert any("non-empty" in p for p in pdr.mechanical_problems({**base_obs, "workflow": ""}))
+    assert any("non-empty" in p for p in pdr.mechanical_problems({**base_obs, "stage_gates_spec": 123}))
+    outside = tmp_path.parent / "outside.stage-gates.json"
+    outside.write_text(json.dumps(BASE), encoding="utf-8")
+    try:
+        assert any("escapes" in p for p in pdr.mechanical_problems({**base_obs, "stage_gates_spec": "../outside.stage-gates.json", "stage_gates_result": "pass"}))
+    finally:
+        outside.unlink(missing_ok=True)
+
+    # audit errors on missing root, non-list items; parses BOM, apostrophes, block scalars with blank lines/#.
+    assert sg.main(["audit", str(tmp_path / "nonexistent-820")]) == 1
+    bad_items = tmp_path / "skills" / "bad-items"
+    bad_items.mkdir(parents=True)
+    (bad_items / "qa.yaml").write_text("skill: bad-items\nitems: not-a-list\n", encoding="utf-8")
+    assert sg.main(["audit", str(tmp_path)]) == 1
+    (bad_items / "qa.yaml").unlink()
+    prose = sg._parse_yaml_lite("\ufeffskill: demo\nitems:\n  - id: p1\n    kind: mechanical\n    layer: unit\n    stage: lint\n    note: don't warn # cmt\n    quoted: 'it''s # ok'\n    flow: ['it''s, a']\n    check: |\n      \techo \"unclosed\n\n      line two # kept\n")
+    assert prose["skill"] == "demo" and prose["items"][0]["note"] == "don't warn"
+    assert prose["items"][0]["quoted"] == "it's # ok" and prose["items"][0]["flow"] == ["it's, a"]
+    assert '\techo "unclosed\n\nline two # kept' in prose["items"][0]["check"]
+    assert any("project_root must be a valid path" in p for p in pdr.mechanical_problems({**base_obs, "project_root": 123, "workflow": "t", "stage_gates_result": "pass"}))
+    assert any("non-empty path" in p or "unreadable spec" in p for p in pdr.mechanical_problems({**base_obs, "stage_gates_spec": "bad\x00.stage-gates.json", "stage_gates_result": "pass"}))
+    assert any("escapes" in p for p in pdr.mechanical_problems({**base_obs, "project_root": str(tmp_path / "missing-root"), "stage_gates_spec": str(spec_file), "stage_gates_result": "pass"}))
+    assert any("conflicting" in p for p in pdr.mechanical_problems({**base_obs, "workflow": "t", "stage_gates": "other", "stage_gates_result": "pass"}))
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        sg._parse_yaml_lite("items: [1}\n")
+

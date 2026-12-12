@@ -717,6 +717,37 @@ def mechanical_problems(obs: dict) -> list[str]:
         found.append("subtract-before-add missing")
     if obs.get("claim_done") and obs.get("done_gate") != "pass":
         found.append("done gate skipped")
+    sg_keys = ("workflow", "stage_gates", "stage_gates_spec", "stage_gates_result")
+    if obs.get("claim_done") and any(k in obs for k in sg_keys):
+        root_val = obs.get("project_root") or obs.get("root")
+        wf_raw = obs.get("workflow")
+        sg_raw = obs.get("stage_gates_spec")
+        sg_scope = obs.get("stage_gates")
+        wf = wf_raw.strip() if isinstance(wf_raw, str) and wf_raw.strip() else None
+        sg_spec = sg_raw if isinstance(sg_raw, (str, Path)) and str(sg_raw).strip() else None
+        if "workflow" in obs and wf is None:
+            found.append("stage-gates: workflow must be a non-empty string")
+        if "stage_gates_spec" in obs and sg_spec is None:
+            found.append("stage-gates: stage_gates_spec must be a non-empty path")
+        if "stage_gates" in obs:
+            if sg_scope is False:
+                found.append("stage-gates: stage_gates=False cannot bypass workflow gate check")
+            elif not (sg_scope is True or (isinstance(sg_scope, str) and sg_scope.strip())):
+                found.append("stage-gates: stage_gates must be True or a workflow/spec name")
+            elif isinstance(sg_scope, str) and sg_scope.strip():
+                sg_str = sg_scope.strip()
+                if sg_str.endswith(".json") and not sg_spec:
+                    sg_spec = sg_str
+                elif sg_str.endswith(".json") and sg_spec and str(sg_spec) != sg_str:
+                    found.append(f"stage-gates: conflicting stage_gates {sg_str!r} vs stage_gates_spec {sg_spec!r}")
+                elif not sg_str.endswith(".json") and not wf:
+                    wf = sg_str
+                elif not sg_str.endswith(".json") and wf and sg_str != wf:
+                    found.append(f"stage-gates: conflicting workflow {wf!r} vs stage_gates {sg_str!r}")
+        if wf is not None or sg_spec is not None or sg_scope is True or "stage_gates_result" in obs:
+            found.extend(_runtime_sibling("stage_gates").workflow_declaration_problems(root_val, workflow=wf, spec_path=sg_spec))
+        if obs.get("stage_gates_result") != "pass":
+            found.append(f"stage-gates: gate run did not pass ({obs.get('stage_gates_result')!r})")
     target = str(obs.get("write_target") or "")
     if target in {"memory", "skill", "heuristics"} and not obs.get("verified_write"):
         if not str(obs.get("anti_compound_waiver") or "").strip():
