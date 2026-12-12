@@ -574,10 +574,18 @@ def _install():
         _INSTALL_MOD = module
     return _INSTALL_MOD
 
-def _drop_overlay_imports() -> None:
+def _drop_overlay_imports(owner: unittest.TestCase | None = None) -> None:
+    saved: dict[str, object] = {}
     for name in list(sys.modules):
         if name == "runtime" or name.startswith("runtime.") or "receipt_shim" in name:
-            sys.modules.pop(name, None)
+            saved[name] = sys.modules.pop(name)
+    if owner is not None:
+        def _restore() -> None:
+            for name in list(sys.modules):
+                if name == "runtime" or name.startswith("runtime.") or "receipt_shim" in name:
+                    sys.modules.pop(name, None)
+            sys.modules.update(saved)
+        owner.addCleanup(_restore)
 
 
 
@@ -637,7 +645,7 @@ class LegacyToNewUpgradeTests(unittest.TestCase):
     def test_inplace_upgrade_from_flat_legacy_then_rollback(self):
         """#528 W6.2: flat-layout consumer survives harness/ upgrade and lossless rollback."""
         self.assertTrue((harness_root(ROOT) / "identity.md").is_file())
-        _drop_overlay_imports()
+        _drop_overlay_imports(self)
         install = _install()
         with tempfile.TemporaryDirectory() as temporary:
             tmp_path = Path(temporary)
@@ -716,7 +724,7 @@ class NewLayoutInstallTests(unittest.TestCase):
         """#528 W6.1: harness/ + installer/ source still installs a flat consumer overlay."""
         self.assertTrue((harness_root(ROOT) / "identity.md").is_file())
         self.assertTrue((installer_root(ROOT) / "install.py").is_file())
-        _drop_overlay_imports()
+        _drop_overlay_imports(self)
         install = _install()
         with tempfile.TemporaryDirectory() as temporary:
             tmp_path = Path(temporary)
