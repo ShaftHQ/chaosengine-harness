@@ -367,7 +367,9 @@ STALE_EDIT_BLOCK = (
     "refresh first. The retrieve receipt does not cite this path or its index is stale. "
     "Run `python3 .chaos-engine/tool.py retrieve --store graphify \"impact of this edit\"`."
 )
-INSTRUCTION_ONLY_HOSTS = ("grok-bot",)
+# Mirror of runtime.install_options.INSTRUCTION_ONLY_HOST_IDS without importing
+# dataclasses/inspect on the PreToolUse hot path (issue #552).
+INSTRUCTION_ONLY_HOSTS: tuple[str, ...] = ("grok-bot", "independent-bot", "openbot")
 
 
 def _outside_project_edit(project: Path, tool_input: dict | None) -> bool:

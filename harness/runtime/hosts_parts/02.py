@@ -334,6 +334,7 @@ TESTING_RULE_PATHS = (
     ".github/instructions/testing.instructions.md",
     ".claude/rules/testing.md",
     ".cursor/rules/testing.mdc",
+    ".grok/rules/testing.md",
 )
 
 
@@ -491,6 +492,7 @@ INSTRUCTION_ONLY_HOSTS = {
         "gap": "GAP-OPENBOT-HOOKS",
     },
 }
+from runtime.install_options import INSTRUCTION_ONLY_HOST_IDS
 
 
 def openbot_skill_contract_status(project: Path) -> dict[str, object]:
@@ -876,10 +878,15 @@ def write_mcp_opt_in(project: Path, enabled: bool) -> None:
     marker.write_text("with-mcp\n", encoding="utf-8")
 
 
-def mempalace_mcp_arguments(project: Path | None) -> list[str]:
-    """Host MCP argv. ``tool.py`` injects ``--palace``; hosts must not."""
-    del project
-    return [".chaos-engine/tool.py", "mempalace-mcp"]
+def mempalace_mcp_arguments(project: Path | None, *, light: bool = False) -> list[str]:
+    """Host MCP argv. ``tool.py`` injects ``--palace``; hosts must not.
+
+    Pass ``light=True`` to append ``--mcp light`` for the 3-tool light profile.
+    """
+    argv = [".chaos-engine/tool.py", "mempalace-mcp"]
+    if light:
+        argv.extend(mempalace_mcp_light_preference(project) or ("--mcp", "light"))
+    return argv
 
 
 MEMPALACE_LIGHT_TOOLS = ("palace_query", "palace_exec", "palace_coordinate")
@@ -1069,9 +1076,7 @@ def managed_paths() -> tuple[str, ...]:
         ".codex/agents/chaos-engine-tester.toml",
         ".codex/agents/chaos-engine-mechanical-helper.toml",
         "AGENTS.md",
-        ".github/instructions/testing.instructions.md",
-        ".claude/rules/testing.md",
-        ".cursor/rules/testing.mdc",
+        *TESTING_RULE_PATHS,
         "CLAUDE.md",
         "GEMINI.md",
         ".github/copilot-instructions.md",

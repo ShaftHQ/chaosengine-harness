@@ -249,7 +249,7 @@ def project_root(start: Path | None = None) -> Path:
     for candidate in (here, *here.parents):
         try:
             if (candidate / ".chaos-engine" / "install.py").is_file() or (
-                candidate / "chaos-engine" / "install.py"
+                candidate / "installer" / "install.py"
             ).is_file():
                 return candidate
         except OSError:
@@ -287,7 +287,7 @@ def _repo_root_for_target(path: Path) -> Path | None:
         try:
             if (
                 (candidate / ".chaos-engine" / "install.py").is_file()
-                or (candidate / "chaos-engine" / "install.py").is_file()
+                or (candidate / "installer" / "install.py").is_file()
                 or (candidate / ".chaos-engine-state").is_dir()
                 or (candidate / ".git").exists()
             ):
@@ -1219,7 +1219,7 @@ def _checkout_root(path: Path) -> Path | None:
     """Nearest parent that is a ChaosEngine checkout, or None for scratch dirs."""
     current = path if path.is_dir() else path.parent
     for candidate in (current, *current.parents):
-        if (candidate / "chaos-engine" / "install.py").is_file() or (
+        if (candidate / "installer" / "install.py").is_file() or (
             candidate / ".chaos-engine" / "install.py"
         ).is_file():
             return candidate

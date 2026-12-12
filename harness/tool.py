@@ -380,7 +380,7 @@ def _load_wake_pack(installed_root: Path):
 
 
 def _env_memory_project(installed_root: Path) -> Path:
-    if installed_root.name in {".chaos-engine", "chaos-engine"}:
+    if installed_root.name in {".chaos-engine", "harness", "chaos-engine"}:
         return installed_root.parent
     return _resolve_invocation_project(installed_root)[0]
 
@@ -1241,7 +1241,7 @@ def search_local_tools(query: str, limit: int = 5, root: Path | None = None) -> 
                 documents.append(
                     {"name": stripped[:80], "path": "references/level-1-catalog.md", "source": "catalog", "text": stripped}
                 )
-    policy = runtime_module(project / "chaos-engine" if (project / "chaos-engine" / "runtime").is_dir() else project, "mcp_policy.py")
+    policy = runtime_module(project / "harness" if (project / "harness" / "runtime").is_dir() else project, "mcp_policy.py")
     if not policy.is_file():
         policy = project / "runtime" / "mcp_policy.py"
     if policy.is_file():
@@ -1339,12 +1339,12 @@ def stores_command(installed_root: Path, arguments: list[str]) -> int:
 def mempalace_mcp_arguments(installed_root: Path, arguments: list[str]) -> list[str]:
     """Resolve the one owned palace and return its native MCP arguments."""
     project, _ = _resolve_invocation_project(installed_root)
-    if arguments:
-        raise ValueError(
-            "MemPalace MCP does not accept host-supplied storage arguments"
-        )
+    extra = ["--mcp", "light"] if arguments in (["--mcp", "light"], ["--mcp=light"]) else []
+    if arguments and not extra:
+        raise ValueError("MemPalace MCP does not accept host-supplied storage arguments")
+    stores = _load_stores(installed_root)
     try:
-        palace = _load_stores(installed_root)["resolve_palace"](project)
+        palace = stores["resolve_palace"](project)
     except RuntimeError as error:
         raise ValueError(str(error)) from error
     if not palace.is_absolute():
@@ -1357,7 +1357,8 @@ def mempalace_mcp_arguments(installed_root: Path, arguments: list[str]) -> list[
             f"MemPalace runtime is {state.get('status', 'unknown')}: "
             f"{state.get('detail', 'operator action required')}"
         )
-    return ["--palace", str(palace), "--backend", "sqlite_exact"]
+    backend = stores["mempalace_backend_flag"](palace) if "mempalace_backend_flag" in stores else "sqlite_exact"
+    return ["--palace", str(palace), "--backend", str(backend), *extra]
 
 
 def guard_mempalace_mcp(installed_root: Path, arguments: list[str]) -> None:

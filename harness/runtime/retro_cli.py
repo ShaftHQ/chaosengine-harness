@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
-def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+
+def _ce_load_module(module_name: str, path, *, cache: bool = True, check_mtime: bool = True):
     try:
         from hooks import _part_loader
     except ImportError:
@@ -19,7 +20,6 @@ def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime:
             sys.path.insert(0, _r)
         from hooks import _part_loader
     return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
-
 
 
 def _sibling(name: str):
@@ -36,13 +36,32 @@ def _project_root() -> Path:
         return Path.cwd()
 
 
+def _resolve_ui_mode() -> str:
+    env_mode = os.environ.get("CHAOSENGINE_UI_MODE", "").strip().casefold()
+    if env_mode in {"tty", "log", "json", "quiet"}:
+        return env_mode
+    if os.environ.get("CHAOS_ENGINE_QUIET", "").strip() == "1":
+        return "quiet"
+    if os.environ.get("CHAOS_ENGINE_JSON", "").strip() == "1":
+        return "json"
+    return "log" if not sys.stdout.isatty() else "tty"
+
+
 def _emit(payload: dict[str, Any], *, as_json: bool = False, render_state: str = "default") -> None:
     if as_json:
         print(json.dumps(payload, indent=2, sort_keys=True))
         return
+    ui_mode = _resolve_ui_mode()
     if "episode" in payload or "memories" in payload or "pending" in payload:
         renderer = _sibling("retro_render.py")
-        print(renderer.render_retro_card(payload, state=render_state, mode="log" if not sys.stdout.isatty() else "tty"), end="")
+        rendered = renderer.render_retro_card(payload, state=render_state, mode=ui_mode)
+        if rendered:
+            print(rendered, end="")
+        return
+    if ui_mode == "quiet":
+        if render_state in {"error", "permission-denied"} or payload.get("status") == "quarantined":
+            msg = payload.get("error") or f"memory {payload.get('id')} auto-quarantined"
+            print(f"[retro:{render_state}] {msg}")
         return
     print(json.dumps(payload, indent=2, sort_keys=True))
 

@@ -595,7 +595,7 @@ def _candidate_pythons(base: pathlib.Path | None = None) -> list[str]:
     if sys.platform == "darwin":
         bdirs.extend([pathlib.Path("/opt/homebrew/bin"), pathlib.Path("/usr/local/bin")])
     exes = ("python3.14", "python3", "python", "python.exe")
-    cands = [b / e for b in bdirs for e in exes] + [m for rd in roots if rd.is_dir() for e in ("python.exe", "python3", "python") for m in sorted(rd.rglob(e))]
+    cands = [b / e for b in bdirs for e in exes] + [m for rd in roots if rd.is_dir() for e in ("python.exe", "python3", "python") for pat in (e, f"*/{e}", f"*/*/{e}") for m in sorted(rd.glob(pat))]
     for raw in [str(c) for c in cands] + [w for cmd in ("python3.14", "python3", "python") if (w := shutil.which(cmd))]:
         if raw not in seen and not _is_windows_store_python_stub(raw) and pathlib.Path(raw).is_file():
             seen.add(raw); found.append(raw)
@@ -801,6 +801,8 @@ def _load_runtime_helper(module_name: str):
 
 
 def _hooks_kill_switched(host: str) -> str:
+    if os.environ.get("CE_HOOKS_DISABLED", "").strip().lower() in {"1", "true", "yes", "on"}:
+        return "env.CE_HOOKS_DISABLED"
     env_flag = os.environ.get("CHAOS_ENGINE_HOOKS", "").strip().lower()
     if env_flag in {"off", "0", "false"}:
         return "env.CHAOS_ENGINE_HOOKS"

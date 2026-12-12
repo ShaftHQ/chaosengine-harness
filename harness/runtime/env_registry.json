@@ -5,7 +5,10 @@
     "course-studio",
     "artcraft-suite",
     "shaft-engine-users",
-    "shaft-core-developers"
+    "shaft-core-developers",
+    "job-search",
+    "owned-channel-comms",
+    "secure-by-design"
   ],
   "entries": [
     {
@@ -1921,6 +1924,27 @@
         "runtime/session_identity.py:31"
       ],
       "since": "unknown"
+    },
+    {
+      "name": "CE_HOOKS_DISABLED",
+      "category": "hooks",
+      "default": "",
+      "values": "1|true|yes|on",
+      "description": "Disable ChaosEngine hook execution across Python and Node launchers when set to a truthy value.",
+      "surfaces": [
+        "harness/hooks/launch.py",
+        "harness/hooks/launch.js"
+      ]
+    },
+    {
+      "name": "CHAOS_ENGINE_PROJECT_ROOT",
+      "category": "runtime",
+      "default": "",
+      "values": "<path>",
+      "description": "Override the detected ChaosEngine project root for reflection and runtime state resolution.",
+      "surfaces": [
+        "harness/hooks/reflection.py"
+      ]
     }
   ]
 }

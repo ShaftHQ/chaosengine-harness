@@ -1,6 +1,6 @@
 ---
 name: technical-presentations
-description: "Use when planning, building, or reviewing a technical talk or training deck. On demand only."
+description: "Use on demand to plan, build, or review technical talks/decks."
 license: MIT
 permissions:
   - read

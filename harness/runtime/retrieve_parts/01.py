@@ -1,11 +1,150 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
+
+
+def _resolve_mempalace_backend(project: Path) -> str:
+    env_b = os.environ.get("CHAOS_ENGINE_MEMPALACE_BACKEND", "").strip().lower()
+    if env_b in {"hybrid", "chromadb", "sqlite_exact"}:
+        return env_b
+    if subprocess.run is _REAL_RUN:
+        stores = _load_stores()
+        if stores is not None and hasattr(stores, "resolve_palace_backend"):
+            with contextlib.suppress(OSError, RuntimeError, ValueError):
+                return str(stores.resolve_palace_backend(project))
+    common = _git_common_without_process(project)
+    palace = (common / "chaos-engine" / "mempalace") if common else (project / ".chaos-engine-state" / "mempalace")
+    return "hybrid" if (palace / "chroma.sqlite3").is_file() and not (palace / "chroma.sqlite3").is_symlink() else PALACE_BACKEND
+
+
+def _parse_mempalace_output(project: Path, body: str, query: str) -> list[dict[str, Any]]:
+    text = str(body or "").strip()
+    if not text:
+        return []
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        payload = None
+    rows = payload if isinstance(payload, list) else (
+        next((payload[k] for k in ("hits", "results", "items", "documents") if isinstance(payload.get(k), list)), [])
+        if isinstance(payload, dict) else []
+    )
+    if rows:
+        anchor, hits = project.resolve(), []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            raw = row.get("path") or row.get("source_file") or row.get("source")
+            if raw:
+                item = dict(row)
+                item["path"] = _repository_source(str(raw), anchor) or str(raw).replace("\\", "/")
+                hits.append(item)
+        if hits:
+            return hits
+    return _mempalace_hits(project, text, query)
+
+
+def _sanitize_fts5_query(query: str) -> str:
+    return " ".join(f'"{t.replace(chr(34), chr(34)*2)}"' for t in str(query or "").split() if t.strip())
+
+
+def fts_ranked_hits(
+    database: Path, query: str, root: Path, *,
+    wing: str | None = None, room: str | None = None, since: str | None = None, limit: int = _HIT_LIMIT,
+) -> list[dict[str, Any]]:
+    fts_q = _sanitize_fts5_query(query)
+    if not fts_q:
+        return []
+    capped = max(1, min(int(limit or _HIT_LIMIT), 50))
+    with contextlib.closing(sqlite3.connect(f"{Path(database).resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        try:
+            cols = [str(r[1]) for r in conn.execute("PRAGMA table_info(docs_fts)").fetchall()]
+        except sqlite3.Error:
+            return []
+        if not cols:
+            return []
+        has_map = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fts_rowid_map'").fetchone() is not None
+        scol = next((cols.index(c) for c in ("content", "document", "text", "body") if c in cols), -1)
+        if "doc_id" in cols:
+            join = "FROM docs_fts JOIN documents AS d ON d.id = docs_fts.doc_id"
+        elif has_map:
+            join = "FROM docs_fts JOIN fts_rowid_map AS m ON m.fts_rowid = docs_fts.rowid JOIN documents AS d ON d.collection_id = m.collection_id AND d.id = m.doc_id"
+        else:
+            join = "FROM docs_fts JOIN documents AS d ON d.rowid = docs_fts.rowid"
+        where, params = ["docs_fts MATCH ?"], [fts_q]
+        if wing:
+            where.append("json_extract(d.metadata_json, '$.wing') = ?")
+            params.append(str(wing))
+        if room:
+            where.append("json_extract(d.metadata_json, '$.room') = ?")
+            params.append(str(room))
+        if since:
+            where.append("COALESCE(json_extract(d.metadata_json, '$.created_at'), json_extract(d.metadata_json, '$.timestamp'), json_extract(d.metadata_json, '$.date'), '') >= ?")
+            params.append(str(since))
+        params.append(max(capped * 3, 24))
+        wsql = " AND ".join(where)
+        try:
+            rows = conn.execute(f"SELECT json_extract(d.metadata_json, '$.source_file'), snippet(docs_fts, {scol}, '', '', '...', 18) {join} WHERE {wsql} ORDER BY bm25(docs_fts) LIMIT ?", params).fetchall()
+        except sqlite3.OperationalError:
+            try:
+                rows = conn.execute(f"SELECT json_extract(d.metadata_json, '$.source_file'), '' {join} WHERE {wsql} ORDER BY bm25(docs_fts) LIMIT ?", params).fetchall()
+            except sqlite3.OperationalError:
+                return []
+        found, seen, anchor = [], set(), root.resolve()
+        for src, exc in rows:
+            rel = _repository_source(str(src or ""), anchor)
+            if rel and rel not in seen:
+                seen.add(rel)
+                found.append(_source_hit(rel, _bounded_excerpt(str(exc or "").strip(), _SECTION_BYTES)))
+                if len(found) >= capped:
+                    break
+        return found
+
+
+def _resolve_source_candidates(project: Path, body: str, listed: list[str], limit: int) -> list[dict[str, object]]:
+    names = list(dict.fromkeys(m.group("name") for m in _SOURCE_LINE.finditer(body)))
+    if not names:
+        return []
+    listed_set, by_name = set(listed), {}
+    for p in listed:
+        by_name.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    sections, hits, seen = _source_sections(body), [], set()
+    for raw in names:
+        norm, sec, res = raw.replace("\\", "/").lstrip("./"), sections.get(raw, ""), None
+        if "/" in norm:
+            if norm in listed_set or (project / norm).is_file():
+                res = norm
+            else:
+                sm = [p for p in listed if p == norm or p.endswith("/" + norm)]
+                res = sm[0] if len(sm) == 1 else None
+        else:
+            cands = by_name.get(norm, [])
+            if len(cands) == 1:
+                res = cands[0]
+            elif len(cands) > 1:
+                exp = [c for c in cands if c in sec or c in body]
+                if exp:
+                    res = exp[0]
+                else:
+                    sl = sec.casefold()
+                    scored = sorted(((sum(1 for pt in Path(c).parts[:-1] if len(pt) >= 2 and pt.casefold() in sl), len(c), c) for c in cands), key=lambda x: (-x[0], x[1], x[2]))
+                    if scored and scored[0][0] > 0:
+                        res = scored[0][2]
+        if res and res not in seen:
+            seen.add(res)
+            hits.append(_source_hit(res, sec))
+            if len(hits) >= limit:
+                break
+    return hits
+
 
 def retrieve(
     query: str,
@@ -27,7 +166,15 @@ def retrieve(
         raise ValueError(f"query exceeds {QUERY_MAX} characters")
     root = project_root(project)
     if store is None and mode != "impact":
-        return _retrieve_routed(cleaned, root, dry_run=dry_run, recheck=recheck, account=account)
+        return _retrieve_routed(
+            cleaned,
+            root,
+            dry_run=dry_run,
+            recheck=recheck,
+            account=account,
+            wing=wing,
+            room=room,
+        )
     chosen = "graphify" if mode == "impact" and store in {None, "graphify"} else pick_store(cleaned, store)
     receipt: dict[str, Any] = {
         "schemaVersion": 1,
@@ -73,6 +220,19 @@ def retrieve(
         outcome = _keep_store_path_or_skip_no_rare(
             chosen, cleaned, _run_store(root, chosen, cleaned, scope or None)
         )
+        if (
+            subprocess.run is _REAL_RUN
+            and chosen in {"mempalace", "graphify", "memory"}
+            and not outcome.get("blocking")
+            and outcome.get("reason") not in {"backend-mismatch", "corrupt-quarantined", "no-rare-token", "unrelated-in-repo"}
+            and (outcome.get("status") == STATUS_DEGRADED or _is_miss(outcome))
+        ):
+            local = local_lexical_retrieve(root, cleaned)
+            if local is not None and local.get("hits"):
+                was_degraded = outcome.get("status") == STATUS_DEGRADED
+                outcome = dict(local)
+                if was_degraded:
+                    outcome["degraded_external"] = True
     receipt.update(outcome)
     mindset = _mindset()
     if (
@@ -331,37 +491,35 @@ def _repository_source(source: str, anchor: Path) -> str | None:
         return relative
 
 
-def fts_source_hits(database: Path, query: str, root: Path) -> list[str]:
+def fts_source_hits(
+    database: Path,
+    query: str,
+    root: Path,
+    *,
+    wing: str | None = None,
+    room: str | None = None,
+    since: str | None = None,
+    limit: int = _HIT_LIMIT,
+) -> list[str]:
     """Repo-relative source paths from the palace FTS index. Missing index is a miss."""
-    uri = f"{Path(database).resolve().as_uri()}?mode=ro"
-    import contextlib
-    with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
-        try:
-            rows = connection.execute(
-                """
-                SELECT json_extract(d.metadata_json, '$.source_file')
-                FROM documents AS d
-                JOIN docs_fts ON docs_fts.doc_id = d.id
-                WHERE docs_fts MATCH ?
-                ORDER BY d.id
-                """,
-                (query,),
-            ).fetchall()
-        except sqlite3.OperationalError:
-            return []
-        found: list[str] = []
-        anchor = root.resolve()
-        for (source,) in rows:
-            relative = _repository_source(str(source or ""), anchor)
-            if relative and relative not in found:
-                found.append(relative)
-        return found
+    hits = fts_ranked_hits(
+        database,
+        query,
+        root,
+        wing=wing,
+        room=room,
+        since=since,
+        limit=limit,
+    )
+    return [str(item["path"]) for item in hits if item.get("path")]
 
 
 def _has_overlay(candidate: Path) -> bool:
-    return (candidate / ".chaos-engine" / "install.py").is_file() or (
-        candidate / "chaos-engine" / "install.py"
-    ).is_file()
+    return (
+        (candidate / ".chaos-engine" / "install.py").is_file()
+        or (candidate / "installer" / "install.py").is_file()
+        or (candidate / "harness" / "tool.py").is_file()
+    )
 
 
 def _git_main_root(start: Path) -> Path | None:
@@ -377,7 +535,7 @@ def _git_main_root(start: Path) -> Path | None:
 def _tool_py_in_root(root: Path | None) -> Path | None:
     if root is None:
         return None
-    for relative in (".chaos-engine/tool.py", "chaos-engine/tool.py", "harness/tool.py", "tool.py"):
+    for relative in (".chaos-engine/tool.py", "harness/tool.py", "tool.py"):
         path = root / relative
         if path.is_file():
             return path
@@ -451,3 +609,12 @@ def _normalize_graphify_paths(
         seen.add(key)
         kept.append(item)
     return kept
+
+def _mempalace_hybrid_receipt(project: Path, query: str, scoped: dict[str, Any]) -> dict[str, Any] | None:
+    if subprocess.run is not _REAL_RUN:
+        return None
+    hits = _run_mempalace_hybrid(project, query, scoped.get("wing"), scoped.get("room"), int(scoped.get("results") or _HIT_LIMIT))
+    if not hits:
+        return None
+    exc = _bounded_excerpt("\n".join(str(h.get("section") or h["path"]) for h in hits), _EXCERPT_WITH_HITS)
+    return {"store": "mempalace", "status": STATUS_USED, "reason": "hits", "hits": hits, "query": query, "excerpt": exc, "bytes": len(exc.encode("utf-8"))}

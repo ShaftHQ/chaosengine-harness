@@ -307,7 +307,7 @@ def _write_brain_map(cwd: Path, graph_out: Path, palace: Path) -> Path:
         except (OSError, UnicodeError, json.JSONDecodeError):
             payload = {}
         raw_nodes = payload.get("nodes") if isinstance(payload, dict) else None
-        raw_edges = payload.get("edges") if isinstance(payload, dict) else None
+        raw_edges = (payload.get("edges") or payload.get("links")) if isinstance(payload, dict) else None
         degree: dict[str, int] = {}
         for edge in raw_edges or []:
             if not isinstance(edge, dict):
@@ -364,7 +364,7 @@ def maybe_spawn_worktree_graph_delta(cwd: Path, changed_paths: list[str]) -> str
     try:
         if stamp.is_file() and (time.time() - stamp.stat().st_mtime) < 15:
             return "debounced"
-        state.mkdir(parents=True, exist_ok=True)
+        _write_worktree_graph_delta(cwd, kept)
         stamp.write_text("\n".join(kept) + "\n", encoding="utf-8")
     except OSError:
         return "skipped"
@@ -1004,7 +1004,12 @@ def refresh(
         raise RuntimeError("store refresh requires a git repository")
 
     if sync_origin and os.environ.get("CHAOS_ENGINE_OFFLINE") != "1":
-        _ensure_default_branch_synced(cwd)
+        try:
+            _ensure_default_branch_synced(cwd)
+        except RuntimeError as exc:
+            if not if_stale or "could not fetch origin/" not in str(exc):
+                raise
+            _stderr_note(f"stores: origin fetch skipped ({exc}); indexing local default branch", flush=True)
 
     def current() -> bool:
         return all(_component_current(cwd, name) for name in selected)
@@ -1215,11 +1220,17 @@ def maybe_spawn_refresh(cwd: Path, *, popen: Callable[..., object] = subprocess.
     except OSError:
         return "skipped"
     tool = Path(__file__).resolve().parents[1] / "tool.py"
-    popen(  # nosec B603 - owned tool.py argv, no shell.
-        refresh_priority_argv([sys.executable, str(tool), "stores", "refresh", "--if-stale"]),
-        cwd=str(resolve_primary_root(cwd)),
-        **refresh_spawn_kwargs(),
-    )
+    primary_root = resolve_primary_root(cwd)
+    log_fh = _open_refresh_log(primary_root)
+    try:
+        popen(  # nosec B603 - owned tool.py argv, no shell.
+            refresh_priority_argv([sys.executable, str(tool), "stores", "refresh", "--if-stale"]),
+            cwd=str(primary_root),
+            **refresh_spawn_kwargs(log_file=log_fh),
+        )
+    finally:
+        if log_fh is not None:
+            log_fh.close()
     return "spawned"
 
 
@@ -1602,13 +1613,10 @@ def windows_stop_command(pid: int) -> list[str]:
     return ["taskkill", "/F", "/T", "/PID", str(pid)]
 
 
-def refresh_spawn_kwargs() -> dict[str, object]:
+def refresh_spawn_kwargs(*, log_file: object | None = None) -> dict[str, object]:
     """Detached refresh. Windows uses creation flags; POSIX keeps a new session."""
-    shared = {
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
-        "stdin": subprocess.DEVNULL,
-    }
+    err_sink = subprocess.DEVNULL if log_file is None else log_file
+    shared = {"stdout": subprocess.DEVNULL, "stderr": err_sink, "stdin": subprocess.DEVNULL}
     if os.name == "nt":
         return {**shared, "creationflags": windows_spawn_flags()}
     return {**shared, "start_new_session": True}
@@ -1784,15 +1792,7 @@ def _prune_palace_drawers(cwd: Path) -> None:
 
 def ensure_knowledge_graph(palace: Path) -> Path:
     """Project-local knowledge graph beside the palace drawers database."""
-    palace.mkdir(parents=True, exist_ok=True)
-    path = palace / "knowledge_graph.sqlite3"
-    connection = sqlite3.connect(path)
-    try:
-        connection.execute("create table if not exists nodes (id integer primary key)")
-        connection.commit()
-    finally:
-        connection.close()
-    return path
+    return _init_knowledge_graph_db(palace)
 
 
 def store_coverage(cwd: Path) -> dict[str, object]:
