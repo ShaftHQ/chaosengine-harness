@@ -114,17 +114,7 @@ def heuristics_retrieve(top: int = 3, project: Path | None = None) -> dict[str, 
         }
     import importlib.util as _ilu
 
-    spec = _ilu.spec_from_file_location("chaos_engine_heuristics_retrieve", path)
-    if spec is None or spec.loader is None:
-        return {
-            "schemaVersion": 1,
-            "kind": "heuristics-retrieve",
-            "status": STATUS_DEGRADED,
-            "reason": "heuristics loader failed",
-            "items": [],
-        }
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("chaos_engine_heuristics_retrieve", path)
     items = mod.retrieve_top(top, project)
     return {
         "schemaVersion": 1,

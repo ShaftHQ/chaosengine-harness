@@ -39,6 +39,30 @@ import subprocess  # nosec B404 - fixed gh argv for the session-end filing.
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+import sys
+
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 KINDS = frozenset({"thinking", "repetition", "issue", "enhancement", "highlight", "prevention"})
 PREVENTION_QUESTION = (
@@ -99,11 +123,7 @@ def _user_paths_scratch():
     path = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("ce_user_paths_scratch", path)
-    if spec is None or spec.loader is None:
-        return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("ce_user_paths_scratch", path)
     return mod
 
 
@@ -294,16 +314,10 @@ def capture_message(project: Path, session_id: str, agent: str, event: dict) -> 
         rp = Path(__file__).resolve().parents[1] / "runtime" / "retro_parser.py"
         rl = Path(__file__).resolve().parents[1] / "runtime" / "retro_ledger.py"
         if rp.is_file() and rl.is_file():
-            spec_p = _ilu.spec_from_file_location("ce_retro_parser_ss", rp)
-            if spec_p is not None and spec_p.loader is not None:
-                mod_p = _ilu.module_from_spec(spec_p)
-                spec_p.loader.exec_module(mod_p)
-                if mod_p.parse_retrospective(combined).get("valid_sections"):
-                    spec_l = _ilu.spec_from_file_location("ce_retro_ledger_ss", rl)
-                    if spec_l is not None and spec_l.loader is not None:
-                        mod_l = _ilu.module_from_spec(spec_l)
-                        spec_l.loader.exec_module(mod_l)
-                        mod_l.ingest_retrospective(project, combined, session_id=session_id)
+            mod_p = _ce_load_module("ce_retro_parser_ss", rp)
+            if mod_p.parse_retrospective(combined).get("valid_sections"):
+                mod_l = _ce_load_module("ce_retro_ledger_ss", rl)
+                mod_l.ingest_retrospective(project, combined, session_id=session_id)
     except Exception:
         pass
     append_note(project, session_id, agent=agent, kind="thinking", text=combined)

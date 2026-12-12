@@ -44,6 +44,24 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 
 class _LazyModule:
     """Import a stdlib module on first attribute use (#552)."""
@@ -123,21 +141,7 @@ def _load_sibling(module_name: str):
     path = Path(__file__).resolve().with_name(f"{module_name}.py")
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location(f"chaos_engine_{module_name}", path)
-    if specification is None or specification.loader is None:
-        raise RuntimeError(f"ChaosEngine {module_name} module is unavailable")
-    module = importlib.util.module_from_spec(specification)
-    previous = sys.modules.get(specification.name)
-    sys.modules[specification.name] = module
-    try:
-        specification.loader.exec_module(module)
-    except (Exception, KeyboardInterrupt, SystemExit):
-        if previous is None:
-            sys.modules.pop(specification.name, None)
-        else:
-            sys.modules[specification.name] = previous
-        raise
-    return module
+    return _ce_load_module(f"chaos_engine_{module_name}", path, cache=True)
 
 
 _lifecycle = _load_sibling("lifecycle")
@@ -168,11 +172,7 @@ def _learning_session_controller():
     candidate = next((path for path in candidates if path.is_file()), None)
     if candidate is None:
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_learning_session", candidate)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_learning_session", candidate)
     return module
 
 
@@ -288,12 +288,8 @@ def _task_ledger_module():
     candidate = _overlay_module("task_ledger.py")
     if not candidate.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_task_ledger_guard", candidate)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_task_ledger_guard", candidate)
     except (OSError, ImportError, SyntaxError, TypeError):
         return None
     return module
@@ -323,12 +319,8 @@ def _workspace_state_g00(cwd: Path) -> Path:
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_g00", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    sys.modules["_ce_user_paths_g00"] = mod
-                    spec.loader.exec_module(mod)
-                    return mod.workspace_state_dir(Path(cwd))
+                mod = _ce_load_module("_ce_user_paths_g00", cand, cache=True)
+                return mod.workspace_state_dir(Path(cwd))
     return Path(cwd) / ".chaos-engine-state"
 
 
@@ -531,19 +523,16 @@ def _remember_retrospective_paid(
 
             retro_path = _overlay_module("retro_ledger.py")
             if retro_path.is_file():
-                spec = _ilu.spec_from_file_location("ce_retro_ledger_g00", retro_path)
-                if spec is not None and spec.loader is not None:
-                    mod = _ilu.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    failed_or_retried = bool(reflection.attempted_failure_count(session_id) > 0)
-                    res = mod.ingest_retrospective(
-                        project or Path.cwd(),
-                        message,
-                        session_id=session_id,
-                        failed_or_retried=failed_or_retried,
-                    )
-                    if res.get("memories") or res.get("pending"):
-                        disposition = "persisted"
+                mod = _ce_load_module("ce_retro_ledger_g00", retro_path)
+                failed_or_retried = bool(reflection.attempted_failure_count(session_id) > 0)
+                res = mod.ingest_retrospective(
+                    project or Path.cwd(),
+                    message,
+                    session_id=session_id,
+                    failed_or_retried=failed_or_retried,
+                )
+                if res.get("memories") or res.get("pending"):
+                    disposition = "persisted"
         except Exception:
             pass
     if _RETROSPECTIVE_PAID not in _task_activities(session_id):
@@ -930,11 +919,7 @@ def _consent_stops_module():
     path = _overlay_rule("consent_stops.py")
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location("chaos_engine_consent_stops", path)
-    if specification is None or specification.loader is None:
-        return None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_consent_stops", path)
     _consent_stops_module.module = module
     return module
 
@@ -979,11 +964,7 @@ def commit_identity_pre_commit_reason(cwd: Path, commands: tuple[str, ...]) -> s
     if not module_path.is_file():
         return ""
     try:
-        spec = importlib.util.spec_from_file_location("chaos_engine_commit_identity_guard", module_path)
-        if spec is None or spec.loader is None:
-            return ""
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_commit_identity_guard", module_path)
     except Exception:  # noqa: BLE001 - fail soft on import issues; hook must not crash
         return ""
     failures = module.pre_commit_identity_failures(cwd)
@@ -1009,12 +990,7 @@ def _operation_boundary_module():
     if not script.is_file():
         _operation_boundary_module.missing = True
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_guard_boundary", script)
-    if spec is None or spec.loader is None:
-        _operation_boundary_module.missing = True
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_guard_boundary", script)
     _operation_boundary_module.module = module
     return module
 
@@ -1124,12 +1100,10 @@ def _pr_create_branch(arguments: list[str]) -> str:
 
 def _assumption_errors(body: str, *, branch: str | None = None, require_scope: bool = False) -> list[str]:
     mindset = _overlay_module("harness_mindset.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_pr_body_mindset", mindset)
-    if not mindset.is_file() or spec is None or spec.loader is None:
+    if not mindset.is_file():
         return []
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_pr_body_mindset", mindset)
         # The guard runs only in agent sessions, so this body is agentic by definition:
         # it must carry the marker, which is what makes CI apply the plan checks.
         marker = [] if module.is_agentic(body) else [
@@ -1347,11 +1321,7 @@ def _entry_gate_module():
         path = here.parent / "entry_gate.py"
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location("chaos_engine_entry_gate", path)
-    if specification is None or specification.loader is None:
-        return None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_entry_gate", path)
     return module
 
 
@@ -1430,13 +1400,8 @@ def _plan_approval_reason() -> str:
         if not path.is_file():
             _plan_approval_reason.module = False
             return ""
-        spec = importlib.util.spec_from_file_location("chaos_engine_plan_gate_pretool", path)
-        if spec is None or spec.loader is None:
-            _plan_approval_reason.module = False
-            return ""
-        module = importlib.util.module_from_spec(spec)
         try:
-            spec.loader.exec_module(module)
+            module = _ce_load_module("chaos_engine_plan_gate_pretool", path)
         except (OSError, ImportError, SyntaxError, AttributeError):
             _plan_approval_reason.module = False
             return ""
@@ -1499,12 +1464,8 @@ def _red_head_ci_analyst_block(
     rt_dir = str(target.parent.parent)
     if rt_dir not in sys.path:
         sys.path.insert(0, rt_dir)
-    spec = importlib.util.spec_from_file_location("chaos_engine_pr_watch_guard", target)
-    if spec is None or spec.loader is None:
-        return ""
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_pr_watch_guard", target)
         return str(
             module.red_head_edit_block(
                 cwd, tool_name=tool_name, tool_input=tool_input, commands=commands
@@ -1695,24 +1656,67 @@ def _generated_bootstrap_path(path: str, root: Path | None = None) -> bool:
 
 
 def _command_writes_generated_bootstrap(command: str, root: Path | None = None) -> bool:
-    tokens = shell_tokens(command)
-    for index, token in enumerate(tokens):
-        if token in {">", ">>"} and index + 1 < len(tokens):
-            if _generated_bootstrap_path(tokens[index + 1], root):
+    candidates = [command]
+    if "<<" in command and ("\n" in command or "\r" in command):
+        boundary = _operation_boundary_module()
+        if boundary is not None and hasattr(boundary, "strip_non_shell_heredocs"):
+            pieces = (
+                boundary._command_pieces(command)
+                if hasattr(boundary, "_command_pieces")
+                else [command]
+            ) or [command]
+            candidates = [
+                boundary.strip_non_shell_heredocs(piece, keep_unquoted_substitutions=True)
+                for piece in pieces
+            ]
+    for sub in list(candidates):
+        idx = 0
+        while idx < len(sub):
+            if sub.startswith("$(", idx):
+                depth, start, j = 1, idx + 2, idx + 2
+                q = ""
+                while j < len(sub) and depth > 0:
+                    ch = sub[j]
+                    if q:
+                        if ch == q and sub[j - 1] != "\\":
+                            q = ""
+                    elif ch in {"'", '"'}:
+                        q = ch
+                    elif ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j += 1
+                if depth == 0 and j > start:
+                    candidates.append(sub[start:j].strip())
+                    idx = j + 1
+                    continue
+            idx += 1
+        for match in re.finditer(r"`([^`]+)`", sub):
+            inner = match.group(1).strip()
+            if inner:
+                candidates.append(inner)
+    for candidate in candidates:
+        tokens = shell_tokens(candidate)
+        for index, token in enumerate(tokens):
+            if token in {">", ">>"} and index + 1 < len(tokens):
+                if _generated_bootstrap_path(tokens[index + 1], root):
+                    return True
+            if token.startswith(">>") and _generated_bootstrap_path(token[2:], root):
                 return True
-        if token.startswith(">>") and _generated_bootstrap_path(token[2:], root):
-            return True
-        if token.startswith(">") and not token.startswith(">>") and _generated_bootstrap_path(token[1:], root):
-            return True
-        if token == "tee" and any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
-            return True
-        if token in {"cp", "mv", "install"}:
-            operands = [item for item in tokens[index + 1 :] if item != "--" and not item.startswith("-")]
-            if operands and _generated_bootstrap_path(operands[-1], root):
+            if token.startswith(">") and not token.startswith(">>") and _generated_bootstrap_path(token[1:], root):
                 return True
-        if token == "sed" and "-i" in tokens[index + 1 : index + 4]:
-            if any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+            if token == "tee" and any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
                 return True
+            if token in {"cp", "mv", "install"}:
+                operands = [item for item in tokens[index + 1 :] if item != "--" and not item.startswith("-")]
+                if operands and _generated_bootstrap_path(operands[-1], root):
+                    return True
+            if token == "sed" and "-i" in tokens[index + 1 : index + 4]:
+                if any(_generated_bootstrap_path(item, root) for item in tokens[index + 1 :]):
+                    return True
     return False
 
 
@@ -1852,11 +1856,7 @@ def _operation_boundary_block(commands: tuple[str, ...], project: Path) -> str:
     script = _overlay_rule("operation_boundary.py")
     if not script.is_file():
         return ""
-    spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary", script)
-    if spec is None or spec.loader is None:
-        return "operation boundary failed: checker unavailable"
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_operation_boundary", script)
     for command in commands:
         hits = module.command_blocks(project, command)
         if hits:
@@ -1875,11 +1875,7 @@ def _post_tool_boundary(project: Path, commands: tuple[str, ...], event: dict, e
     script = _overlay_rule("operation_boundary.py")
     if not script.is_file():
         return ""
-    spec = importlib.util.spec_from_file_location("chaos_engine_operation_boundary_post", script)
-    if spec is None or spec.loader is None:
-        return "operation boundary failed: checker unavailable"
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_operation_boundary_post", script)
     result = event.get("tool_response") or event.get("toolResponse") or event.get("tool_result")
     secret = module.output_secret_block(result, project)
     if secret:
@@ -2087,10 +2083,6 @@ def _overlay_one_push(
         return ""
     digest = _hashlib.sha256(str(script.resolve()).encode("utf-8")).hexdigest()[:12]
     spec_name = f"chaos_engine_overlay_pre_push_{digest}"
-    spec = importlib.util.spec_from_file_location(spec_name, script)
-    if spec is None or spec.loader is None:
-        return "overlay pre-push contract failed: checker unavailable"
-    module = importlib.util.module_from_spec(spec)
     captured = io.StringIO()
     prefixes = (
         "operation_boundary_pkg",
@@ -2108,7 +2100,7 @@ def _overlay_one_push(
     }
     try:
         with contextlib.redirect_stdout(captured):
-            spec.loader.exec_module(module)
+            module = _ce_load_module(spec_name, script)
             # No path list: offline checks stay, and ce-version-bump does not see the diff.
             failures = list(module.overlay_pre_push_failures(project))
             published = _published_push_paths(prefix, push_args or [], cwd)

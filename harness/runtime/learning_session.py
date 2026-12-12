@@ -17,14 +17,21 @@ import re
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 def _load_sibling(name: str):
     path = Path(__file__).resolve().with_name(name)
-    spec = importlib.util.spec_from_file_location(f"chaos_engine_{name}", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"{name} missing from installed core")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module(f"chaos_engine_{name}", path)
     return module
 
 
@@ -135,13 +142,8 @@ def _activity_retrospective(session_id: str) -> dict[str, object]:
     counts: dict[str, int] = {}
     try:
         path = Path(__file__).resolve().parents[1] / "hooks" / "reflection.py"
-        spec = importlib.util.spec_from_file_location("chaos_engine_reflection_activity", path)
-        if spec is None or spec.loader is None:
-            items = []
-        else:
-            reflection = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(reflection)
-            items = reflection.entries(session_id)
+        reflection = _ce_load_module("chaos_engine_reflection_activity", path)
+        items = reflection.entries(session_id)
     except (OSError, ValueError, AttributeError, ImportError):
         items = []
     for item in items if isinstance(items, list) else []:
@@ -195,11 +197,7 @@ def protect_identity_truth_if_present(project, before: bytes | None, after: byte
     path = _P(__file__).resolve().with_name("identity_md.py")
     if not path.is_file():
         return after
-    spec = _ilu.spec_from_file_location("ce_identity_learn", path)
-    if spec is None or spec.loader is None:
-        return after
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("ce_identity_learn", path)
     return mod.learning_may_write_identity(before, after)
 
 
@@ -224,10 +222,8 @@ def retrieve_receipt_check(project: Path) -> dict[str, str]:
     """Find a `retrieve:` receipt in the sink file or the retrieve ledger."""
     gate = None
     path = Path(__file__).resolve().parents[1] / "hooks" / "retrieve_justification.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_receipt_gate", path)
-    if path.is_file() and spec is not None and spec.loader is not None:
-        gate = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gate)
+    if path.is_file():
+        gate = _ce_load_module("chaos_engine_receipt_gate", path)
     try:
         text = (project / RESEARCH_RECEIPT_SINK).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):

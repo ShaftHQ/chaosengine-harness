@@ -10,17 +10,25 @@ import re
 import time
 from pathlib import Path
 from typing import Any
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 
 def _provenance():
     import importlib.util as _ilu
 
     path = Path(__file__).resolve().with_name("memory_provenance.py")
-    spec = _ilu.spec_from_file_location("chaos_engine_memory_provenance", path)
-    if spec is None or spec.loader is None:
-        raise ImportError("memory_provenance.py missing")
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("chaos_engine_memory_provenance", path)
     return mod
 
 SCHEMA_VERSION = 1
@@ -81,11 +89,8 @@ def index_path(project: Path | None = None) -> Path:
         try:
             import importlib.util as _ilu
 
-            spec = _ilu.spec_from_file_location("ce_heur_user_paths", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = _ilu.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                return mod.workspace_state_dir(root) / "heuristics" / "index.json"
+            mod = _ce_load_module("ce_heur_user_paths", up_path)
+            return mod.workspace_state_dir(root) / "heuristics" / "index.json"
         except Exception:
             pass
     return root / ".chaos-engine-state" / "heuristics" / "index.json"

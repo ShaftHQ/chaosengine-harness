@@ -10,6 +10,18 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 HERE = Path(__file__).resolve().parents[1]
 _RUNTIME = Path(__file__).resolve().parent
@@ -29,11 +41,7 @@ ETHICS_TEXT_SHA256 = {
 
 
 def _load(path: Path, name: str):
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path)
     return module
 
 

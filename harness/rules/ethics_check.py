@@ -15,6 +15,17 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 COUNTERPARTS = frozenset({"ai-accepted", "person-only", "unclear"})
 DECISIONS = frozenset({"allow", "decline", "alternative"})
 RECEIPT_KEYS = frozenset({"counterpart", "decision", "live_feed"})
@@ -200,11 +211,7 @@ def _client_name_scrub():
     root = Path(__file__).resolve().parents[1]
     nested = root / "runtime" / "client_name_scrub.py"
     path = nested if nested.is_file() else root / "client_name_scrub.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_client_name_scrub", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_client_name_scrub", path)
     _client_name_scrub.module = module
     return module
 

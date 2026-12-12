@@ -17,6 +17,17 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 SCHEMA_VERSION = 1
 QUEUE_NAME = "queue.json"
@@ -267,11 +278,7 @@ def _provenance():
     import importlib.util as _ilu
 
     path = Path(__file__).resolve().with_name("memory_provenance.py")
-    spec = _ilu.spec_from_file_location("chaos_engine_memory_provenance_learning", path)
-    if spec is None or spec.loader is None:
-        raise ImportError("memory_provenance.py missing")
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("chaos_engine_memory_provenance_learning", path)
     return mod
 
 
@@ -513,11 +520,7 @@ def _load_optional_summary(module_name: str, attribute: str, root: Path) -> dict
     try:
         import importlib.util as _ilu
 
-        spec = _ilu.spec_from_file_location(f"chaos_engine_{module_name}_metrics", path)
-        if spec is None or spec.loader is None:
-            return {}
-        mod = _ilu.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module(f"chaos_engine_{module_name}_metrics", path)
         value = getattr(mod, attribute)(root)
         return value if isinstance(value, dict) else {}
     except (OSError, RuntimeError, ValueError, AttributeError):

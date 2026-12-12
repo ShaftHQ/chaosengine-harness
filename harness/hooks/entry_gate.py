@@ -9,6 +9,30 @@ import os
 import re
 import time
 from pathlib import Path
+import sys
+
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 STATE_VERSION = 1
 STATE_DIR_NAME = "sessions"
@@ -103,11 +127,8 @@ def _workspace_state_dir(project: Path) -> Path:
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_eg", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return mod.workspace_state_dir(project)
+                mod = _ce_load_module("_ce_user_paths_eg", cand)
+                return mod.workspace_state_dir(project)
     return Path(project) / ".chaos-engine-state"
 
 

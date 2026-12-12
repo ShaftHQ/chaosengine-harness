@@ -30,6 +30,24 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 
 def _load_common():
     try:
@@ -37,15 +55,7 @@ def _load_common():
     except ImportError:
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location(
-            "runtime.common",
-            Path(__file__).resolve().parent / "common.py",
-        )
-        if spec is None or spec.loader is None:
-            raise ImportError("runtime/common.py is missing") from None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["runtime.common"] = module
-        spec.loader.exec_module(module)
+        module = _ce_load_module("runtime.common", Path(__file__).resolve().parent / "common.py", cache=True)
     return module
 
 
@@ -398,11 +408,7 @@ def _user_home() -> Path:
     import importlib.util
 
     path = Path(__file__).resolve().parent / "user_paths.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_dependencies_user_paths", path)
-    if spec is None or spec.loader is None:
-        raise ImportError("runtime/user_paths.py is missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_dependencies_user_paths", path, cache=True)
     return module.home_dir()
 
 
@@ -1559,11 +1565,7 @@ def _bootstrap_helpers():
         path = installer if installer.is_file() else repo / "bootstrap.py"
     else:
         path = here.parents[1] / "bootstrap.py"
-    spec = importlib.util.spec_from_file_location("ce_dependency_bootstrap", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"unable to load bootstrap helpers: {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_dependency_bootstrap", path)
     _bootstrap_helpers.module = module  # type: ignore[attr-defined]
     return module
 

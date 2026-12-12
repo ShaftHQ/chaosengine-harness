@@ -23,12 +23,19 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parents[1]
 
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 def _load_module(name: str, path: Path) -> Any:
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module(name, path)
     return mod
 
 
@@ -49,17 +56,24 @@ import shlex
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = {str(_ROOT)!r}
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 _REAL_GIT = {real_git!r}
 _BOUNDARY = Path({str(boundary_path)!r})
 
 def _blocked(args: list[str]) -> str:
     if not _BOUNDARY.is_file():
         return ""
-    spec = importlib.util.spec_from_file_location("_ce_git_shim_ob", _BOUNDARY)
-    if spec is None or spec.loader is None:
-        return ""
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("_ce_git_shim_ob", _BOUNDARY)
     cmd_str = "git " + shlex.join(args)
     blocks = mod.command_blocks(Path.cwd(), cmd_str)
     if blocks:

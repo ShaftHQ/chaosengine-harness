@@ -19,11 +19,14 @@ import bootstrap
 
 
 def _load_detect():
+    import sys
+
     path = Path(__file__).resolve().parent / "detect.py"
     spec = importlib.util.spec_from_file_location("ce_shaft_detect", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"CE-INSTALL-FAILED: missing {path}")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

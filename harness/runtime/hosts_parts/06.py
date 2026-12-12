@@ -746,14 +746,10 @@ def _load_grok_lean_config():
     path = Path(__file__).resolve().with_name("grok_lean_config.py")
     if not path.is_file():
         return None
-    spec = _ilu.spec_from_file_location("ce_grok_lean_config", path)
-    if spec is None or spec.loader is None:
-        return None
-    mod = _ilu.module_from_spec(spec)
     previous = _sys.dont_write_bytecode
     _sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("ce_grok_lean_config", path)
     finally:
         _sys.dont_write_bytecode = previous
     return mod

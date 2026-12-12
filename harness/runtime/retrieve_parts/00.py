@@ -15,6 +15,24 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 STORES = ("memory", "mempalace", "graphify", "live")
 RETRIEVE_MODES = ("search", "impact")
 STATUS_USED = "used"
@@ -53,25 +71,13 @@ def _mindset():
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("chaos_engine_harness_mindset_retrieve", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_harness_mindset_retrieve", path)
     return module
 
 
 def run_until_stalled(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
     """Run without a wall-clock cap; stores.py stops it only when it stalls (#6377)."""
-    import importlib.util as _ilu
-
-    spec = _ilu.spec_from_file_location(
-        "chaos_engine_stores_watchdog", Path(__file__).with_name("stores.py")
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("stores.py watchdog is unavailable")
-    module = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_stores_watchdog", Path(__file__).with_name("stores.py"))
     return module.run_until_stalled(args, **kwargs)
 
 
@@ -399,11 +405,7 @@ def _justification(project: Path):
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("chaos_engine_retrieve_justification", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_retrieve_justification", path)
     return module
 
 
@@ -714,15 +716,10 @@ def _bounded_excerpt(body: str, limit: int = 4096) -> str:
 def _load_stores():
     if globals().get("_STORES_MODULE") is not None:
         return globals()["_STORES_MODULE"]
-    import importlib.util as _ilu
-    spec = _ilu.spec_from_file_location("chaos_engine_stores_retrieve_gate", Path(__file__).resolve().with_name("stores.py"))
-    if spec is None or spec.loader is None:
-        return None
-    module = _ilu.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_stores_retrieve_gate", Path(__file__).resolve().with_name("stores.py"), cache=True)
     finally:
         sys.dont_write_bytecode = previous
     globals()["_STORES_MODULE"] = module
@@ -1286,11 +1283,7 @@ def _corpus_split():
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("chaos_engine_corpus_split_retrieve", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_corpus_split_retrieve", path)
     return module
 
 
@@ -1302,11 +1295,8 @@ def _user_paths_rt():
         if up_path.is_file():
             import importlib.util as _ilu
 
-            spec = _ilu.spec_from_file_location("_ce_user_paths_rt", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = _ilu.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                return mod
+            mod = _ce_load_module("_ce_user_paths_rt", up_path)
+            return mod
     except Exception:
         return None
     return None
@@ -1322,8 +1312,8 @@ def _rewrite_cli_rt(text: str, project: Path | None = None) -> str:
     return text
 
 
-def graph_freshness_field(project: Path) -> dict[str, str]:
-    """Never answer from an outdated graph silently (#6409): report fresh, stale or absent."""
+def graph_freshness_field(project: Path) -> dict[str, Any]:
+    """Never answer from an outdated graph silently (#6409): report fresh, stale, worktree-drift or absent."""
     try:
         fresh, detail = runpy.run_path(
             str(Path(__file__).resolve().with_name("stores.py")), run_name="_chaos_engine_stores"
@@ -1332,6 +1322,15 @@ def graph_freshness_field(project: Path) -> dict[str, str]:
         return {"status": "unknown", "detail": str(error)}
     if fresh:
         return {"status": "fresh", "detail": detail}
+    if (
+        not detail.startswith(("stale", "absent"))
+        and ("joint=default-fresh-worktree-drift" in detail or "not current for this worktree" in detail)
+    ):
+        return {
+            "status": "worktree-drift",
+            "defaultBranchFresh": True,
+            "detail": detail,
+        }
     return {
         "status": detail.split(" ", 1)[0] if detail.startswith(("stale", "absent")) else "stale",
         "detail": detail,

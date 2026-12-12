@@ -14,6 +14,18 @@ import re
 import sqlite3
 import subprocess  # nosec B404 - checkout git ls-files and git grep only.
 from pathlib import Path
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 HARNESS_COLLECTION = "chaos-engine-harness"
 PRODUCT_COLLECTION = "mempalace_drawers"
@@ -239,11 +251,7 @@ def _palace_sqlite(project: Path) -> Path | None:
         import importlib.util
 
         path = Path(__file__).resolve().with_name("stores.py")
-        spec = importlib.util.spec_from_file_location("chaos_engine_corpus_split_stores", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_corpus_split_stores", path)
         palace = module.resolve_palace(project)
     except (OSError, RuntimeError, TypeError, ValueError, ImportError):
         return None
@@ -556,11 +564,7 @@ def _resolved_graph_out(project: Path) -> Path:
         import importlib.util
 
         path = Path(__file__).resolve().with_name("stores.py")
-        spec = importlib.util.spec_from_file_location("chaos_engine_corpus_split_graph", path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError("stores.py missing")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_corpus_split_graph", path)
         return module.resolve_graph_out(project)
     except (OSError, RuntimeError, TypeError, ValueError, ImportError):
         return project / "graphify-out"

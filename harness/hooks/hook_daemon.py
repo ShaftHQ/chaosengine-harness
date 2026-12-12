@@ -20,6 +20,29 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 IDLE_S = 300.0
 
 
@@ -117,11 +140,8 @@ class _GuardDispatcher:
                     with contextlib.suppress(Exception):
                         ctx_mod = self.hooks_dir.parent / "runtime" / "context_budget.py"
                         if ctx_mod.is_file():
-                            spec_c = importlib.util.spec_from_file_location("_ce_daemon_ctx", ctx_mod)
-                            if spec_c and spec_c.loader:
-                                cmod = importlib.util.module_from_spec(spec_c)
-                                spec_c.loader.exec_module(cmod)
-                                budget_note = str(getattr(cmod, "fast_read_note", lambda *_a, **_k: "")(project) or "")
+                            cmod = _ce_load_module("_ce_daemon_ctx", ctx_mod)
+                            budget_note = str(getattr(cmod, "fast_read_note", lambda *_a, **_k: "")(project) or "")
                     if budget_note:
                         return 0, json.dumps({"additionalContext": budget_note}) + "\n", ""
                     if host.strip().casefold() == "antigravity":

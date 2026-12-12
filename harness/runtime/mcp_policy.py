@@ -7,8 +7,20 @@ import json
 import os
 import re
 import subprocess  # nosec B404 - fixed gh probe only
+import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 GITHUB_MCP_IDS = frozenset({"github", "github-gh", "github_gh"})
 
@@ -734,12 +746,7 @@ def _safe_writer():
     if module is not None and hasattr(module, "update_config_file"):
         return module.update_config_file
     path = Path(__file__).resolve().with_name("grok_lean_config.py")
-    spec = _ilu.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"safe config writer missing: {path}")
-    module = _ilu.module_from_spec(spec)
-    _sys.modules[name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path, cache=True)
     return module.update_config_file
 
 

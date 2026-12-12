@@ -8,6 +8,30 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+import sys
+
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 _COMMANDS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
@@ -77,11 +101,7 @@ def _tasks_module():
     if _LEDGER is not None:
         return _LEDGER
     path = Path(__file__).resolve().parents[1] / "runtime" / "task_ledger.py"
-    spec = importlib.util.spec_from_file_location("ce_task_ledger_test_runs", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_task_ledger_test_runs", path)
     _LEDGER = module
     return module
 

@@ -17,6 +17,17 @@ import sqlite3
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 HERE = Path(__file__).resolve().parent
 TERMS = ".chaos-engine-state/privacy-terms.txt"
 ALLOW = ".chaos-engine-state/privacy-allow.txt"
@@ -68,9 +79,7 @@ def scan(database: Path, project: Path) -> dict[str, list[str]]:
 
 
 def palace_database(project: Path) -> Path:
-    spec = importlib.util.spec_from_file_location("_ce_stores_privacy", HERE / "stores.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("_ce_stores_privacy", HERE / "stores.py")
     return module.resolve_palace(project) / "sqlite_exact.sqlite3"
 
 

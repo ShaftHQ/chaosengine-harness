@@ -164,15 +164,29 @@ def changed_paths(root: Path, base: str | None = None) -> list[str]:
     return list(dict.fromkeys(paths))
 
 
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(spec.name, None)
+        raise
+    return module
+
+
 def inventory_drift(root: Path, validator=None) -> list[str]:
     """Mirror Agent Guidance Gate README inventory validation before push."""
     if validator is None:
         script = root / "scripts/ci/validate_chaos_engine_readme.py"
         if not script.is_file():
             return []
-        spec = importlib.util.spec_from_file_location("ce_tip_preflight_readme", script)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _load_module("ce_tip_preflight_readme", script)
+        if module is None:
+            return []
         validator = module.validate
     return [f"{error}; refresh with python3 scripts/ci/validate_chaos_engine_readme.py --write in the same commit" for error in validator(root)]
 
@@ -225,11 +239,9 @@ def harness_map_failures(root: Path, paths: list[str]) -> list[str]:
         target = base / "references/harness-map.md"
         if not target.is_file():
             return [_MAP_STALE]
-        spec = importlib.util.spec_from_file_location("ce_tip_harness_map", script)
-        if spec is None or spec.loader is None:
+        module = _load_module("ce_tip_harness_map", script)
+        if module is None:
             return [f"harness-map: cannot load {script.as_posix()}; {_MAP_STALE}"]
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         if module.render(base) != target.read_text(encoding="utf-8"):
             return [_MAP_STALE]
     return []
@@ -329,11 +341,9 @@ def _installed_py_paths(root: Path) -> frozenset[str] | None:
         if script is None:
             continue
         try:
-            spec = importlib.util.spec_from_file_location("ce_tip_install", script)
-            if spec is None or spec.loader is None:
+            module = _load_module("ce_tip_install", script)
+            if module is None:
                 continue
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
             installed: set[str] = set()
             for path in module.source_files(layout, "portable"):
                 relative = path.relative_to(layout).as_posix()
@@ -405,11 +415,9 @@ def content_scan_self_test_failures(root: Path) -> list[str]:
             break
     if helper is None:
         return []
-    spec = importlib.util.spec_from_file_location("ce_tip_content_scan_preflight", helper)
-    if spec is None or spec.loader is None:
+    module = _load_module("ce_tip_content_scan_preflight", helper)
+    if module is None:
         return [f"content-scan: cannot load {helper.as_posix()}"]
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     code = int(module.planted_self_test())
     if code == 0:
         return []
@@ -425,11 +433,9 @@ def worker_ce_entry_self_test_failures(root: Path) -> list[str]:
     script = root / "chaos-engine/skills/local-agency/scripts/worker_ce_entry.py"
     if not script.is_file():
         return []
-    spec = importlib.util.spec_from_file_location("ce_tip_worker_ce_entry", script)
-    if spec is None or spec.loader is None:
+    module = _load_module("ce_tip_worker_ce_entry", script)
+    if module is None:
         return [f"worker_ce_entry: cannot load {script.as_posix()}"]
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     bad = module.lint_brief("goal: fix a bug\n")
     good = module.lint_brief(
         "ce_load: required\nRun: python3 .chaos-engine/tool.py entry\ngoal: x\n"
@@ -528,11 +534,9 @@ def census_failures(root: Path, paths: list[str]) -> list[str]:
     script = root / "scripts" / "ci" / "check_repo_hygiene.py"
     if not script.is_file():
         return []
-    spec = importlib.util.spec_from_file_location("ce_tip_repo_hygiene", script)
-    if spec is None or spec.loader is None:
+    module = _load_module("ce_tip_repo_hygiene", script)
+    if module is None:
         return []
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
     return [f"repo census: {item}" for item in module.size_failures(root)]
 
 

@@ -6,6 +6,30 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+import sys
+
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 _WRITE = frozenset({"write", "edit", "strreplace", "applypatch", "multiedit"})
 _READ = frozenset({"read"})
@@ -20,22 +44,15 @@ def _norm(path: str) -> str:
 
 def _atomic_write_text(path: Path, text: str) -> None:
     helper = Path(__file__).resolve().parents[1] / "runtime" / "atomic_io.py"
-    spec = importlib.util.spec_from_file_location("ce_atomic_io_read_dedupe", helper)
-    if spec is None or spec.loader is None:
-        raise ImportError(helper)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_atomic_io_read_dedupe", helper)
     module.atomic_write_text(path, text)
 
 
 def _state_path(root: Path) -> Path:
     helper = Path(__file__).resolve().parents[1] / "runtime" / "user_paths.py"
     if helper.is_file():
-        spec = importlib.util.spec_from_file_location("ce_user_paths_read_dedupe", helper)
-        if spec is not None and spec.loader is not None:
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module.workspace_state_dir(Path(root)) / "read-dedupe.json"
+        module = _ce_load_module("ce_user_paths_read_dedupe", helper)
+        return module.workspace_state_dir(Path(root)) / "read-dedupe.json"
     return Path(root) / ".chaos-engine-state" / "read-dedupe.json"
 
 

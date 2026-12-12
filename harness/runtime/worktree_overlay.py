@@ -46,6 +46,17 @@ import sys
 import time
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 TREE = ".chaos-engine"
 ROUTER = f"{TREE}/skills/chaos-engine/SKILL.md"
 GUARD = f"{TREE}/hooks/guard.py"
@@ -1031,11 +1042,7 @@ def _try_load_hosts(primary: Path):
         if not path.is_file():
             continue
         try:
-            spec = importlib.util.spec_from_file_location("_ce_hosts_owned", path)
-            if spec is None or spec.loader is None:
-                continue
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
+            module = _ce_load_module("_ce_hosts_owned", path)
             if hasattr(module, "receipt_owned_paths"):
                 return module
         except Exception:  # nosec B110 - ownership helper must not break upgrade
@@ -1405,15 +1412,8 @@ def _load_install_module(session: Path):
         installer = session / "chaos-engine" / "install.py"
     if not installer.is_file():
         return None
-    spec = importlib.util.spec_from_file_location(
-        f"ce_upgrade_install_{abs(hash(str(session))) & 0xFFFF}",
-        installer,
-    )
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module(f"ce_upgrade_install_{abs(hash(str(session))) & 0xFFFF}", installer)
     except Exception:  # nosec B110 - upgrade continues with subprocess fallback
         return None
     return module

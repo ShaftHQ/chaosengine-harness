@@ -460,15 +460,7 @@ def decide_provision_child(
 
 def run_until_stalled(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
     """Run without a wall-clock cap; stores.py stops it only when it stalls (#6377)."""
-    import importlib.util as _ilu
-
-    spec = _ilu.spec_from_file_location(
-        "chaos_engine_stores_watchdog", Path(__file__).with_name("stores.py")
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("stores.py watchdog is unavailable")
-    module = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_stores_watchdog", Path(__file__).with_name("stores.py"))
     return module.run_until_stalled(args, **kwargs)
 
 

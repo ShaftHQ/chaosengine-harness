@@ -55,6 +55,24 @@ import sys
 import time
 from pathlib import Path
 
+if "_ce_load_module" not in globals():
+    try:
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+    except ImportError:
+        _ce_root = str(Path(__file__).resolve().parents[2])
+        if _ce_root not in sys.path:
+            sys.path.insert(0, _ce_root)
+        from hooks._part_loader import (
+            load_cached as _ce_load_cached,
+            load_module as _ce_load_module,
+            load_optional as _ce_load_optional,
+        )
+
+
 
 def _overlay_module(name: str) -> Path:
     """Prefer runtime/<name> at the tree root; fall back to a flat file."""
@@ -481,12 +499,9 @@ def _user_paths_rj():
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_rj", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    _USER_PATHS_RJ_MOD = mod
-                    return mod
+                mod = _ce_load_module("_ce_user_paths_rj", cand)
+                _USER_PATHS_RJ_MOD = mod
+                return mod
     return None
 
 
@@ -614,11 +629,7 @@ def _mindset_module():
     import importlib.util
 
     mindset_path = _overlay_module("harness_mindset.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_harness_mindset_cite", mindset_path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_harness_mindset_cite", mindset_path)
     _mindset_module.module = module
     return module
 
@@ -646,11 +657,7 @@ def _retrieve_module():
     import importlib.util
 
     retrieve_path = _overlay_module("retrieve.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_retrieve_source_paths", retrieve_path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_retrieve_source_paths", retrieve_path)
     _retrieve_module.module = module
     return module
 

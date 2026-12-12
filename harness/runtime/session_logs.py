@@ -13,6 +13,18 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import sys
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 STATE = ".chaos-engine-state"
 LOG_DIR = f"{STATE}/logs"
@@ -51,11 +63,7 @@ def record_log_path(path: Path, project: Path | None = None) -> None:
             import importlib.util
 
             here = Path(__file__).resolve().with_name("delete_guard.py")
-            spec = importlib.util.spec_from_file_location("_ce_dg_session_logs", here)
-            if spec is None or spec.loader is None:
-                return
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
+            mod = _ce_load_module("_ce_dg_session_logs", here)
         except Exception:  # nosec B110
             return
         else:

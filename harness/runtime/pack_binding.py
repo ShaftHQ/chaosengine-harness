@@ -17,6 +17,17 @@ import sys
 import types
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 # Every ``contextlib.contextmanager`` helper shares one code object.
 _CONTEXTMANAGER_CODE = contextlib.contextmanager(lambda: iter(())).__code__
@@ -54,16 +65,10 @@ def bind_pack(namespace: dict[str, object], path: Path) -> dict[str, object]:
     """Load ``path`` and bind its ``__all__`` into ``namespace``; return the exports."""
     if not path.is_file():
         raise FileNotFoundError(f"ChaosEngine pack module is missing: {path}")
-    spec = importlib.util.spec_from_file_location(
-        f"chaos_engine_pack_{path.parent.name}_{path.stem}", path
-    )
-    if spec is None or spec.loader is None:
-        raise ImportError(f"ChaosEngine pack module cannot load: {path}")
-    module = importlib.util.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module(f"chaos_engine_pack_{path.parent.name}_{path.stem}", path)
     finally:
         sys.dont_write_bytecode = previous
     for name, value in vars(module).items():

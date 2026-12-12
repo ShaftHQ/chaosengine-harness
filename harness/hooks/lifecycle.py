@@ -13,6 +13,29 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 def _overlay_module(name: str) -> Path:
     """Prefer runtime/<name> at the tree root; fall back to a flat file."""
@@ -77,12 +100,8 @@ def _context_budget_info(
         return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
     import importlib.util as _ilu
 
-    spec = _ilu.spec_from_file_location("ce_context_budget_lc", path)
-    if spec is None or spec.loader is None:
-        return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
-    module = _ilu.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_context_budget_lc", path)
         return module.detect_context_budget(project, environ=environ)
     except Exception:  # nosec B110 - lifecycle must stay resilient
         return {"enabled": False, "window": None, "threshold": 256000, "source": "unknown", "line": ""}
@@ -296,12 +315,9 @@ def _user_paths_lc():
 
     path = _overlay_module("user_paths.py")
     if path.is_file():
-        spec = _ilu.spec_from_file_location("ce_user_paths_lc", path)
-        if spec is not None and spec.loader is not None:
-            mod = _ilu.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            _USER_PATHS_LC_MOD = mod
-            return mod
+        mod = _ce_load_module("ce_user_paths_lc", path)
+        _USER_PATHS_LC_MOD = mod
+        return mod
     return None
 
 
@@ -398,11 +414,7 @@ def _entry_gate():
     path = Path(__file__).resolve().with_name("entry_gate.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("ce_entry_gate_lifecycle", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_entry_gate_lifecycle", path)
     return module
 
 
@@ -444,20 +456,13 @@ def stamp_cards_loaded(session_id: str = "", project: Path | None = None) -> Non
         if up_path.is_file():
             import importlib.util as _ilu
 
-            spec = _ilu.spec_from_file_location("ce_user_paths_stamp_lc", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = _ilu.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                is_payload = bool(mod.is_user_payload_root(installed))
+            mod = _ce_load_module("ce_user_paths_stamp_lc", up_path)
+            is_payload = bool(mod.is_user_payload_root(installed))
     if not is_payload:
         return
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("_chaos_engine_tool_stamp", tool_path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("_chaos_engine_tool_stamp", tool_path)
     module.write_entry_stamp(installed, " ".join(f"stop {name}" for name in sorted(stopped)))
 
 
@@ -470,11 +475,7 @@ def _tool_output_store():
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_tool_output_store_locator", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_tool_output_store_locator", path)
     _tool_output_store.module = module
     return module
 
@@ -498,11 +499,7 @@ def _wake_pack_module():
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("ce_wake_pack_locator", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_wake_pack_locator", path)
     _wake_pack_module.module = module
     return module
 
@@ -634,11 +631,7 @@ def _note_session_start_update() -> str:
     try:
         import importlib.util
 
-        spec = importlib.util.spec_from_file_location("ce_update_check", path)
-        if spec is None or spec.loader is None:
-            return ""
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_update_check", path)
         confirm = os.environ.get("CHAOS_ENGINE_APPLY_UPDATE", "").strip() == "1"
         if fetcher is None:
             status = module.session_start_update_check()
@@ -693,11 +686,7 @@ def _launch_plan_pane(project: Path) -> None:
     if not path.is_file():
         return
     import importlib.util
-    spec = importlib.util.spec_from_file_location("ce_plan_pane_launch", path)
-    if spec is None or spec.loader is None:
-        return
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_plan_pane_launch", path)
     module.maybe_launch_watch_pane(project)
 
 
@@ -813,11 +802,8 @@ def session_start_context(
         if retro_path.is_file():
             import importlib.util as _ilu
 
-            _rspec = _ilu.spec_from_file_location("ce_retro_ledger_ss", retro_path)
-            if _rspec is not None and _rspec.loader is not None:
-                _rmod = _ilu.module_from_spec(_rspec)
-                _rspec.loader.exec_module(_rmod)
-                retro_digest = _rmod.wake_up_digest(eff_project, max_bytes=320)
+            _rmod = _ce_load_module("ce_retro_ledger_ss", retro_path)
+            retro_digest = _rmod.wake_up_digest(eff_project, max_bytes=320)
     except Exception:
         retro_digest = ""
     hint_probe = _env_memory_hints(max_bytes=480)
@@ -893,11 +879,8 @@ def session_start_context(
         if counters_path.is_file():
             import importlib.util as _ilu
 
-            _spec = _ilu.spec_from_file_location("ce_learning_counters_ss", counters_path)
-            if _spec is not None and _spec.loader is not None:
-                _mod = _ilu.module_from_spec(_spec)
-                _spec.loader.exec_module(_mod)
-                _mod.record_session_start_bytes(len(rendered.encode("utf-8")))
+            _mod = _ce_load_module("ce_learning_counters_ss", counters_path)
+            _mod.record_session_start_bytes(len(rendered.encode("utf-8")))
     return rendered
 
 
@@ -915,11 +898,7 @@ def _dedupe_module():
     path = Path(__file__).resolve().with_name("hook_dedupe.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("ce_hook_dedupe", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_hook_dedupe", path)
     return module
 
 

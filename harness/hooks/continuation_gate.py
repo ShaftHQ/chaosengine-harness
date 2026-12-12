@@ -21,6 +21,30 @@ import shlex
 import subprocess  # nosec B404 - fixed git argv and explicit check commands.
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+import sys
+
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
 
 OPEN_STATUSES = frozenset({"todo", "pending", "in-progress", "in_progress"})
 TERMINAL_STATUSES = frozenset({"done", "dropped", "merged", "blocked"})
@@ -217,11 +241,7 @@ def small_window_enabled(workdir: Path | None = None) -> bool:
 
 def _load_cached(module_name: str, path: Path):
     loader_path = Path(__file__).resolve().parents[1] / "runtime" / "_loader.py"
-    spec = importlib.util.spec_from_file_location("ce_runtime_loader", loader_path)
-    if spec is None or spec.loader is None:
-        raise ImportError(loader_path)
-    loader = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loader)
+    loader = _ce_load_module("ce_runtime_loader", loader_path)
     return loader.load_cached(module_name, path)
 
 

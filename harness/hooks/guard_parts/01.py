@@ -1327,6 +1327,128 @@ def _is_read_only_git_statement(statement: str) -> bool:
     return False
 
 
+_READ_ONLY_SIMPLE_PROBES = frozenset(
+    {"ls", "cat", "head", "tail", "wc", "stat", "which", "pwd"}
+)
+_FIND_MUTATING_FLAGS = frozenset(
+    {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fls", "-fprint", "-fprintf", "-fprint0"}
+)
+_GH_READ_ONLY_NOUNS = frozenset(
+    {
+        "issue", "pr", "run", "release", "repo", "workflow", "gist",
+        "project", "ruleset", "cache", "label", "extension", "search",
+        "auth", "ssh-key", "gpg-key", "variable", "secret",
+    }
+)
+_GH_READ_ONLY_ACTIONS = frozenset({"view", "list", "status", "diff", "checks"})
+_GH_SEARCH_ACTIONS = frozenset({"issues", "prs", "repos", "commits", "code"})
+_GH_VALUE_FLAGS = frozenset({"-R", "--repo", "-H", "--hostname"})
+
+
+def _is_read_only_gh_arguments(arguments: list[str]) -> bool:
+    """True for non-mutating gh CLI view/list/status/diff/checks and GET api calls."""
+    if not arguments:
+        return False
+    positional: list[str] = []
+    index = 0
+    while index < len(arguments):
+        tok = arguments[index]
+        if tok == "--":
+            positional.extend(arguments[index + 1 :])
+            break
+        if tok in _GH_VALUE_FLAGS:
+            index += 2
+            continue
+        if tok.startswith(("--repo=", "-R=", "--hostname=", "-H=")):
+            index += 1
+            continue
+        if tok.startswith("-"):
+            index += 1
+            continue
+        positional.append(tok)
+        index += 1
+    if not positional:
+        return False
+    noun = positional[0].casefold()
+    if noun == "status":
+        return True
+    if noun == "api":
+        rest = arguments[arguments.index("api") + 1 :] if "api" in arguments else arguments[1:]
+        explicit_get = False
+        has_body_flag = False
+        idx = 0
+        while idx < len(rest):
+            item = rest[idx]
+            low = item.casefold()
+            if item in {"-X", "--method"}:
+                if idx + 1 >= len(rest):
+                    return False
+                method = rest[idx + 1].strip().upper()
+                if method != "GET":
+                    return False
+                explicit_get = True
+                idx += 2
+                continue
+            if low.startswith("--method=") or (item.startswith("-X") and len(item) > 2):
+                method = (item.split("=", 1)[1] if "=" in item else item[2:]).strip().upper()
+                if method != "GET":
+                    return False
+                explicit_get = True
+                idx += 1
+                continue
+            if item in {"-f", "-F", "--field", "--raw-field", "--input"} or low.startswith(
+                ("--field=", "--raw-field=", "--input=", "-f", "-F")
+            ):
+                has_body_flag = True
+                if item in {"-f", "-F", "--field", "--raw-field", "--input"}:
+                    idx += 2
+                    continue
+            idx += 1
+        return (not has_body_flag) or explicit_get
+    if len(positional) >= 2:
+        action = positional[1].casefold()
+        if noun == "search" and action in _GH_SEARCH_ACTIONS:
+            return True
+        if noun in _GH_READ_ONLY_NOUNS and action in _GH_READ_ONLY_ACTIONS:
+            return True
+    return False
+
+
+def _is_read_only_probe_statement(statement: str) -> bool:
+    """True for non-mutating git/rg/grep and safe read-only inspection probes."""
+    if _is_read_only_git_statement(statement):
+        return True
+    parsed = shell_tokens(statement)
+    if not parsed:
+        return False
+    raw_idx = 0
+    while raw_idx < len(parsed) and ENV_ASSIGNMENT.match(parsed[raw_idx]):
+        raw_idx += 1
+    if raw_idx < len(parsed):
+        raw_head = re.split(r"[/\\]", parsed[raw_idx].strip("\"'"))[-1].casefold()
+        if raw_head == "command":
+            is_command_probe = False
+            for arg in parsed[raw_idx + 1 :]:
+                if arg == "--" or not arg.startswith("-") or arg == "-":
+                    break
+                if "v" in arg[1:].casefold() and set(arg[1:].casefold()) <= {"p", "v"}:
+                    is_command_probe = True
+            if is_command_probe:
+                return True
+    head, arguments = command_head(parsed)
+    if head in _READ_ONLY_SIMPLE_PROBES:
+        return True
+    if head == "find":
+        for arg in arguments:
+            low = arg.casefold()
+            if low in _FIND_MUTATING_FLAGS or low.startswith(("-exec", "-ok", "-fprint")):
+                return False
+        return True
+    if head == "gh":
+        return _is_read_only_gh_arguments(arguments)
+    return False
+
+
 def read_only_diagnostic_command(command: str) -> bool:
     statements = _shell_statements(command)
     if not statements:
@@ -1342,10 +1464,10 @@ def read_only_diagnostic_command(command: str) -> bool:
         tokens = shell_tokens(statement)
         if not tokens:
             return False
-        head, arguments = command_head(tokens)
+        head, _arguments = command_head(tokens)
         if head == "cd":
             continue
-        if not _is_read_only_git_statement(statement):
+        if not _is_read_only_probe_statement(statement):
             return False
     return True
 
@@ -2341,11 +2463,8 @@ def _user_paths_module_g01():
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_g01", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    return mod
+                mod = _ce_load_module("_ce_user_paths_g01", cand)
+                return mod
     return None
 
 

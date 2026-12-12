@@ -717,7 +717,9 @@ class SharedStoreTest(unittest.TestCase):
         retrieve = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(retrieve)
         field = retrieve.graph_freshness_field(self.linked)
-        self.assertNotEqual("fresh", field["status"])
+        self.assertEqual("worktree-drift", field["status"])
+        self.assertTrue(field.get("defaultBranchFresh"))
+        self.assertNotIn("refresh", field)
         self.assertIn("not current for this worktree", field["detail"])
         self.assertIn("default-branch snapshot", field["detail"])
 
@@ -1911,3 +1913,51 @@ def test_ensure_store_snapshot_prunes_orphaned_index_lock(tmp_path: Path, monkey
         monkeypatch.setattr(st, "_live_git_holds_snapshot", lambda *_a: False)
         assert st._prune_orphaned_snapshot_locks(common, snap2) == []
         assert target.read_text(encoding="utf-8") == "keep\n"
+
+
+def test_linked_worktree_drift_allows_edit_while_true_stale_blocks_812(tmp_path: Path) -> None:
+    import importlib.util
+
+    rj_path = Path(__file__).resolve().parents[2] / "harness" / "hooks" / "retrieve_justification.py"
+    spec = importlib.util.spec_from_file_location("ce_rj_812", rj_path)
+    assert spec is not None and spec.loader is not None
+    rj = importlib.util.module_from_spec(spec)
+    sys.modules["ce_rj_812"] = rj
+    spec.loader.exec_module(rj)
+
+    proj = tmp_path / "wt"
+    proj.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(proj)], check=True)
+    subprocess.run(["git", "-C", str(proj), "config", "user.name", "Test"], check=True)
+    subprocess.run(["git", "-C", str(proj), "config", "user.email", "t@example.invalid"], check=True)
+    (proj / "base.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(proj), "add", "base.py"], check=True)
+    subprocess.run(["git", "-C", str(proj), "commit", "-qm", "init"], check=True)
+    (proj / "base.py").write_text("x = 2\n", encoding="utf-8")
+
+    receipt = proj / ".chaos-engine-state" / "research-receipt.md"
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipt.write_text(
+        'retrieve: used\n{"freshness": {"status": "worktree-drift", "defaultBranchFresh": true}, "hits": [{"path": "other.py"}]}\n',
+        encoding="utf-8",
+    )
+    assert rj.impact_edit_block_reason(
+        project=proj,
+        event_name="PreToolUse",
+        tool_name="Edit",
+        session_id="s812",
+        tool_input={"file_path": "base.py"},
+    ) is None
+
+    receipt.write_text(
+        'retrieve: used\n{"freshness": {"status": "stale"}, "hits": [{"path": "base.py"}]}\n',
+        encoding="utf-8",
+    )
+    blocked = rj.impact_edit_block_reason(
+        project=proj,
+        event_name="PreToolUse",
+        tool_name="Edit",
+        session_id="s812",
+        tool_input={"file_path": "base.py"},
+    )
+    assert blocked is not None and "refresh first." in blocked

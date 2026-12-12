@@ -38,6 +38,29 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
+def _ce_loader_mod():
+    try:
+        from hooks import _part_loader
+        return _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader
+        except ImportError:
+            _h = str(Path(__file__).resolve().parent)
+            if _h not in sys.path:
+                sys.path.insert(0, _h)
+            import _part_loader
+            return _part_loader
+
+
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    return _ce_loader_mod().load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 
 SCHEMA_VERSION = 1
 TRIGGERS = frozenset(
@@ -729,13 +752,10 @@ def _user_data_dir() -> Path:
         import importlib.util
 
         try:
-            spec = importlib.util.spec_from_file_location("_ce_reflection_user_paths", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                data_fn = getattr(mod, "data_dir", None)
-                if callable(data_fn):
-                    return data_fn()
+            mod = _ce_load_module("_ce_reflection_user_paths", up_path)
+            data_fn = getattr(mod, "data_dir", None)
+            if callable(data_fn):
+                return data_fn()
         except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
             pass
     override = os.environ.get("CHAOS_ENGINE_USER_DIR", "").strip()
@@ -934,11 +954,7 @@ def _unchanged_turns_stall(same: bool) -> bool:
 
     relative = "runtime/unchanged_turns.py"
     path = Path(__file__).resolve().parents[1] / relative
-    spec = importlib.util.spec_from_file_location("ce_unchanged_turns", path)
-    if spec is None or spec.loader is None:
-        return same
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_unchanged_turns", path)
     state: dict = {}
     before = "same" if same else "before"
     after = "same" if same else "after"

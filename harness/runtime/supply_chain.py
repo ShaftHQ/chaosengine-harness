@@ -12,6 +12,17 @@ import re
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 POLICY_RELATIVE = "docs/skill-supply-chain.md"
 CORE_TIER = "core"
 COMMUNITY_TIER = "community"
@@ -77,11 +88,7 @@ def content_hash(data: bytes) -> str:
 def core_skill_names() -> frozenset[str]:
     """Portable and vendor skill names. Community must not override these."""
     path = Path(__file__).resolve().with_name("harness_index.py")
-    spec = importlib.util.spec_from_file_location("_ce_supply_harness_index", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    harness_index = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(harness_index)
+    harness_index = _ce_load_module("_ce_supply_harness_index", path)
     names = {row[0] for row in harness_index.SKILLS}
     names.update(row[0] for row in harness_index.VENDOR)
     return frozenset(names)

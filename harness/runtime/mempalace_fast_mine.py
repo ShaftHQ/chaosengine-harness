@@ -27,6 +27,17 @@ import sys
 import time
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SUPPORTED_VERSIONS = frozenset({"3.8.0", "3.10.0", "3.11.0", "3.12.0"})
 DEFAULT_MINE_NICE = 10
 DEFAULT_THERMAL_PAUSE_C = 88.0
@@ -315,11 +326,7 @@ def _stores():
     if install_root not in sys.path:
         sys.path.insert(0, install_root)
     path = Path(__file__).resolve().with_name("stores.py")
-    spec = importlib.util.spec_from_file_location("_chaos_engine_fast_mine_stores", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("_chaos_engine_fast_mine_stores", path)
     _STORES = module
     return module
 

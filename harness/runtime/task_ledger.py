@@ -52,6 +52,17 @@ import sys
 import time
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,96}$")
 DEFAULT_BUDGET_MINUTES = 35
 BUDGET_WARN_MINUTES = 5
@@ -151,12 +162,7 @@ def _continuation_gate():
     path = Path(__file__).resolve().parents[1] / "hooks" / "continuation_gate.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path, cache=True)
     return module
 
 
@@ -246,13 +252,10 @@ def _resolve_env_session_id(explicit: str = "") -> str:
         import importlib.util
 
         try:
-            spec = importlib.util.spec_from_file_location("_ce_task_ledger_user_paths", up_path)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                resolver = getattr(mod, "resolve_env_session_id", None)
-                if callable(resolver):
-                    return resolver(explicit)
+            mod = _ce_load_module("_ce_task_ledger_user_paths", up_path)
+            resolver = getattr(mod, "resolve_env_session_id", None)
+            if callable(resolver):
+                return resolver(explicit)
         except (OSError, ImportError, AttributeError, RuntimeError, ValueError, TypeError):
             pass
     for key in ("CHAOS_ENGINE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"):
@@ -712,12 +715,7 @@ def _handoff():
     if module is not None:
         return module
     path = Path(__file__).resolve().parent / "handoff_receipt.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"handoff receipt missing: {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path, cache=True)
     return module
 
 
@@ -1407,12 +1405,7 @@ def _load_sibling(stem: str):
     if module is not None:
         return module
     path = Path(__file__).resolve().parent / f"{stem}.py"
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"missing {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
+    module = _ce_load_module(name, path, cache=True)
     return module
 
 

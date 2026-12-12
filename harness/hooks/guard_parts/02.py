@@ -299,11 +299,7 @@ def _delete_guard():
     path = _overlay_module("delete_guard.py")
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location("chaos_engine_delete_guard", path)
-    if specification is None or specification.loader is None:
-        return None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_delete_guard", path)
     return module
 
 
@@ -368,11 +364,7 @@ def _secret_guard():
     path = _overlay_module("secret_guard.py")
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location("chaos_engine_secret_guard", path)
-    if specification is None or specification.loader is None:
-        return None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_secret_guard", path)
     return module
 
 
@@ -553,13 +545,7 @@ def _enhancement_disposition():
     path = _overlay_module("enhancement_disposition.py")
     if not path.is_file():
         return None
-    specification = importlib.util.spec_from_file_location(
-        "chaos_engine_enhancement_disposition", path
-    )
-    if specification is None or specification.loader is None:
-        return None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_enhancement_disposition", path)
     return module
 
 
@@ -668,11 +654,7 @@ def _active_plan_in_progress(event: dict, session_id: str) -> bool:
         if not overlay.is_file():
             return False
         try:
-            spec = importlib.util.spec_from_file_location("chaos_engine_plan_model_stop", overlay)
-            if spec is None or spec.loader is None:
-                return False
-            plan_mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(plan_mod)
+            plan_mod = _ce_load_module("chaos_engine_plan_model_stop", overlay)
         except Exception:
             return False
     try:
@@ -792,12 +774,8 @@ def _workspace_state_g02(cwd: Path) -> Path:
         if parent_idx < len(parents):
             cand = parents[parent_idx] / "runtime" / "user_paths.py"
             if cand.is_file():
-                spec = importlib.util.spec_from_file_location("_ce_user_paths_g02", cand)
-                if spec is not None and spec.loader is not None:
-                    mod = importlib.util.module_from_spec(spec)
-                    sys.modules["_ce_user_paths_g02"] = mod
-                    spec.loader.exec_module(mod)
-                    return mod.workspace_state_dir(Path(cwd))
+                mod = _ce_load_module("_ce_user_paths_g02", cand, cache=True)
+                return mod.workspace_state_dir(Path(cwd))
     return Path(cwd) / ".chaos-engine-state"
 
 
@@ -1215,11 +1193,7 @@ def _review_packet():
     path = _overlay_module("review_packet.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_review_packet_gate", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_review_packet_gate", path)
     _REVIEW_PACKET = module
     return module
 
@@ -1340,6 +1314,21 @@ def _stop_block_reason(event: dict, session_id: str) -> str:
     return _pending_watch_claim_reason(event)
 
 
+_HOOK_BLOCK_MARKERS = (
+    "chaosengine rejected",
+    "delegation ladder:",
+    "operation boundary:",
+    "impact receipt missing",
+    "research receipt required",
+    "decompose first:",
+    "refresh first.",
+    "hook blocked",
+    "architect escalation active",
+    "tool call denied by pre-tool hook:",
+    "ce_session_required",
+)
+
+
 def blocked_outcome_reason(text: str) -> str | None:
     """One block reason. None when the text is a product-check failure."""
     lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
@@ -1351,9 +1340,11 @@ def blocked_outcome_reason(text: str) -> str | None:
         low = line.casefold()
         if "no upstream information" in low:
             return "Blocked: the branch has no upstream. This is not a product-check failure."
-        if "chaosengine rejected" in low or low.startswith("delete guard") or "delegation ladder:" in low:
-            return line
-        if low.startswith("reflection required"):
+        if (
+            low.startswith(("delete guard", "reflection required", "refresh first"))
+            or "delete guard:" in low
+            or any(marker in low for marker in _HOOK_BLOCK_MARKERS)
+        ):
             return line
     return None
 
@@ -1436,11 +1427,7 @@ def _architect_escalation():
     if not path.is_file():
         return None
     try:
-        spec = importlib.util.spec_from_file_location("chaos_engine_architect_escalation", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = _ce_load_module("chaos_engine_architect_escalation", path)
     except (OSError, ImportError, SyntaxError, AttributeError):
         return None
     _architect_escalation.module = module
@@ -1859,11 +1846,7 @@ def _unattended_delivery():
     path = root / "scripts/agents/unattended_delivery.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_unattended_delivery", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_unattended_delivery", path)
     return module
 
 
@@ -1885,11 +1868,7 @@ def _phase_ledger_module():
     path = _overlay_module("phase_ledger.py")
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_phase_ledger", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_phase_ledger", path)
     return module
 
 
@@ -1954,11 +1933,7 @@ def _soft_significance_capture(
         sig_path = _overlay_module("significance.py")
         if not sig_path.is_file():
             return
-        spec = importlib.util.spec_from_file_location("ce_significance_soft", sig_path)
-        if spec is None or spec.loader is None:
-            return
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("ce_significance_soft", sig_path)
         mod.soft_post_tool_capture(
             event if isinstance(event, dict) else {},
             event_name=event_name,
@@ -1973,11 +1948,7 @@ def _record_denial_counter() -> None:
         counters_path = _overlay_module("learning_counters.py")
         if not counters_path.is_file():
             return
-        spec = importlib.util.spec_from_file_location("ce_learning_counters_deny", counters_path)
-        if spec is None or spec.loader is None:
-            return
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("ce_learning_counters_deny", counters_path)
         mod.record_denial()
 
 
@@ -2117,11 +2088,7 @@ def _repeat_api():
     path = Path(__file__).resolve().parent / "repeat_reminder.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("chaos_engine_repeat_reminder", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_repeat_reminder", path)
     _repeat_api.module = module
     return module
 

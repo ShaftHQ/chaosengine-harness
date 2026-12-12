@@ -15,6 +15,32 @@ import textwrap
 import urllib.parse
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+        return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        try:
+            from hooks import _part_loader
+            return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+        except ImportError:
+            resolved = Path(path).resolve()
+            spec = importlib.util.spec_from_file_location(module_name, resolved)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"cannot load {resolved}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = mod
+            try:
+                spec.loader.exec_module(mod)
+            except Exception:
+                sys.modules.pop(spec.name, None)
+                raise
+            return mod
+
+
 
 _UNICODE_PROBE = "✓✗◉·…█▀▄┬├┴╱◆⠋"
 _HYPERLINK_PROGRAMS = frozenset({"iTerm.app", "vscode", "WezTerm", "ghostty"})
@@ -476,12 +502,7 @@ def _scrub_module():
     if not path.is_file():
         _CLIENT_SCRUB_MODULE = False
         return None
-    spec = importlib.util.spec_from_file_location("ce_client_name_scrub_redact", path)
-    if spec is None or spec.loader is None:
-        _CLIENT_SCRUB_MODULE = False
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_client_name_scrub_redact", path)
     _CLIENT_SCRUB_MODULE = module
     return module
 

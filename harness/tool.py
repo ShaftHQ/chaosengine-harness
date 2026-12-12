@@ -21,6 +21,17 @@ else:
     import subprocess  # nosec B404 - executes only fixed owned tool names.
 
 
+def _ce_load_module(module_name: str, path: Path, *, cache: bool = False):
+    try:
+        from hooks._part_loader import load_module
+    except ImportError:
+        _here = str(Path(__file__).resolve().parent)
+        if _here not in sys.path:
+            sys.path.insert(0, _here)
+        from hooks._part_loader import load_module
+    return load_module(module_name, path, cache=cache)
+
+
 def runtime_module(root: Path, name: str) -> Path:
     """Prefer runtime/<name> under overlay, harness/, or a flat older tree."""
     root = Path(root)
@@ -202,14 +213,10 @@ def _context_budget_module(installed_root: Path):
         runtime_module(Path(__file__).resolve().parent, "context_budget.py"),
     ):
         if candidate.is_file():
-            spec = importlib.util.spec_from_file_location("_ce_tool_context_budget", candidate)
-            if spec is not None and spec.loader is not None:
-                mod = importlib.util.module_from_spec(spec)
-                try:
-                    spec.loader.exec_module(mod)
-                    return mod
-                except Exception:  # nosec B110 - entry must not fail on probe error
-                    break
+            try:
+                return _ce_load_module("_ce_tool_context_budget", candidate)
+            except Exception:  # nosec B110 - entry must not fail on probe error
+                break
     return None
 
 
@@ -243,17 +250,12 @@ def entry_bundle(installed_root: Path, opt_out: str = "", *, full: bool = False)
     )
     economy = runtime_module(installed_root, "token_economy.py")
     if economy.is_file():
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("_chaos_engine_token_economy", economy)
-        if spec is not None and spec.loader is not None:
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            for persona in module.persona_files(installed_root):
-                parts.append(f"<!-- persona -->\n{persona.read_text(encoding='utf-8').strip()}\n")
-            parts.append(module.receipt(installed_root, stopped=stopped_companions(opt_out)))
-            parts.extend(footer_lines)
-            return "\n".join(parts)
+        module = _ce_load_module("_chaos_engine_token_economy", economy)
+        for persona in module.persona_files(installed_root):
+            parts.append(f"<!-- persona -->\n{persona.read_text(encoding='utf-8').strip()}\n")
+        parts.append(module.receipt(installed_root, stopped=stopped_companions(opt_out)))
+        parts.extend(footer_lines)
+        return "\n".join(parts)
     parts.extend(footer_lines)
     parts.append(entry_retrieve(installed_root))
     return "\n".join(parts)
@@ -270,12 +272,8 @@ def entry_identity_line(installed_root: Path) -> str:
         return ""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("_ce_commit_identity_entry", path)
-    if spec is None or spec.loader is None:
-        return ""
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("_ce_commit_identity_entry", path)
     except Exception:  # nosec B110 - entry must not crash
         return ""
     project = _resolve_invocation_project(installed_root)[0]
@@ -377,11 +375,7 @@ def _load_wake_pack(installed_root: Path):
     )
     for path in candidates:
         if path.is_file():
-            spec = importlib.util.spec_from_file_location("_chaos_engine_wake_pack", path)
-            if spec is not None and spec.loader is not None:
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                return module
+            return _ce_load_module("_chaos_engine_wake_pack", path)
     return None
 
 
@@ -485,12 +479,7 @@ def env_memory_command(installed_root: Path, arguments: list[str]) -> int:
 
 def _load_runtime_file(name: str):
     path = Path(__file__).resolve().parent / "runtime" / name
-    spec = importlib.util.spec_from_file_location(f"_ce_tool_{name.replace('.', '_')}", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(name)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _ce_load_module(f"_ce_tool_{name.replace('.', '_')}", path)
 
 
 def entry_output(
@@ -631,9 +620,7 @@ def retrieve_owed(installed_root: Path, arguments: list[str]) -> bool:
     gate = installed_root / "hooks" / "retrieve_justification.py"
     if not gate.is_file():
         return False
-    spec = importlib.util.spec_from_file_location("_chaos_engine_justification", gate)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("_chaos_engine_justification", gate)
     return not module.retrieved_since(_resolve_invocation_project(installed_root)[0], entry_stamp_time(installed_root))
 
 
@@ -1445,11 +1432,7 @@ def load_production_runtime(installed_root: Path) -> tuple[str, ...]:
         path = runtime_module(installed_root, name)
         if not path.is_file():
             raise FileNotFoundError(path)
-        spec = importlib.util.spec_from_file_location(f"_ce_prod_{path.stem}", path)
-        if spec is None or spec.loader is None:
-            raise ImportError(name)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        _ce_load_module(f"_ce_prod_{path.stem}", path)
         loaded.append(name)
     return tuple(loaded)
 

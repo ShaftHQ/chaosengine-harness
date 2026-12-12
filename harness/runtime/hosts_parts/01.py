@@ -259,12 +259,8 @@ def _sync_fix_next_text(project: Path) -> str:
     tool_path = Path(__file__).resolve().parent.parent / "tool.py"
     if not tool_path.is_file():
         return DESYNC_FIX_NEXT_FALLBACK
-    spec = importlib.util.spec_from_file_location("_chaos_engine_sync_fix_next", tool_path)
-    if spec is None or spec.loader is None:
-        return DESYNC_FIX_NEXT_FALLBACK
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("_chaos_engine_sync_fix_next", tool_path)
         helper = getattr(module, "sync_fix_next", None)
         if not callable(helper):
             return DESYNC_FIX_NEXT_FALLBACK

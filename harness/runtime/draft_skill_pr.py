@@ -24,6 +24,17 @@ import time
 from pathlib import Path
 from typing import Any
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SCHEMA_VERSION = 1
 OPT_IN_ENV = "CHAOS_ENGINE_DRAFT_SKILL_PRS"
 STATE_RELATIVE = Path(".chaos-engine-state") / "draft-skill-prs"
@@ -48,11 +59,7 @@ def project_root(start: Path | None = None) -> Path:
 
 def _load_sibling(name: str):
     path = Path(__file__).resolve().parent / name
-    spec = importlib.util.spec_from_file_location(f"ce_draft_{name}", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load {name}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module(f"ce_draft_{name}", path)
     return module
 
 

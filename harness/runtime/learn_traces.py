@@ -17,6 +17,17 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 SECRET = re.compile(
     r"(?i)(api[_-]?key|token|password|secret|authorization|bearer)\s*[:=]\s*\S+"
 )
@@ -698,11 +709,7 @@ def _load_mrv():
     import importlib.util
 
     path = Path(__file__).resolve().with_name("learn_traces_mrv.py")
-    spec = importlib.util.spec_from_file_location("chaos_engine_learn_traces_mrv", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("learn_traces_mrv.py missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_learn_traces_mrv", path)
     return module
 
 

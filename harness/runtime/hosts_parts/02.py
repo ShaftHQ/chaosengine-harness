@@ -195,14 +195,10 @@ def _load_identity_md():
     path = Path(__file__).resolve().with_name("identity_md.py")
     if not path.is_file():
         return None
-    spec = _ilu.spec_from_file_location("ce_identity_md", path)
-    if spec is None or spec.loader is None:
-        return None
-    mod = _ilu.module_from_spec(spec)
     previous = _sys.dont_write_bytecode
     _sys.dont_write_bytecode = True
     try:
-        spec.loader.exec_module(mod)
+        mod = _ce_load_module("ce_identity_md", path)
     finally:
         _sys.dont_write_bytecode = previous
     return mod
@@ -223,11 +219,7 @@ def _canonical_router_skill() -> str:
     relative = "runtime/rules_source.py"
     path = Path(__file__).resolve().parents[1] / relative
     fallback = f"{INSTALLED_TREE}/skills/chaos-engine/SKILL.md"
-    spec = _ilu.spec_from_file_location("ce_rules_source", path)
-    if spec is None or spec.loader is None:
-        return fallback
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = _ce_load_module("ce_rules_source", path)
     return mod.router_skill_path()
 
 
@@ -696,13 +688,7 @@ def _load_dependencies_controller():
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location(
-        "chaos_engine_dependencies_managed_runtimes", dependencies_path
-    )
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_dependencies_managed_runtimes", dependencies_path)
     return module
 
 
@@ -949,11 +935,7 @@ def windows_mcp_python_warning(
 def _host_home() -> Path:
     """Home from user_paths so the override stays in one module."""
     path = Path(__file__).resolve().parent / "user_paths.py"
-    spec = importlib.util.spec_from_file_location("chaos_engine_hosts_user_paths", path)
-    if spec is None or spec.loader is None:
-        raise ImportError("runtime/user_paths.py is missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_hosts_user_paths", path)
     return module.home_dir()
 
 

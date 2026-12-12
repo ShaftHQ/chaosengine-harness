@@ -33,6 +33,17 @@ import subprocess
 import sys
 from pathlib import Path
 
+def _ce_load_module(module_name: str, path, *, cache: bool = False, check_mtime: bool = False):
+    try:
+        from hooks import _part_loader
+    except ImportError:
+        _r = str(Path(__file__).resolve().parents[1])
+        if _r not in sys.path:
+            sys.path.insert(0, _r)
+        from hooks import _part_loader
+    return _part_loader.load_module(module_name, path, cache=cache, check_mtime=check_mtime)
+
+
 GAP_STATUSES = ("blocked", "skipped")
 STATUS_WORDS = ("passed", "pass", "done", "failed", "fail", "blocked", "skipped", "wip", "todo",
                 "in progress", "pending", "mocked")
@@ -528,11 +539,7 @@ def _rules_bridge():
     if _BRIDGE is not None:
         return _BRIDGE
     path = Path(__file__).resolve().parents[1] / "rules" / "pre_done_bridge.py"
-    spec = importlib.util.spec_from_file_location("ce_pre_done_bridge", path)
-    if spec is None or spec.loader is None:
-        raise ImportError(path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_pre_done_bridge", path)
     _BRIDGE = module
     return module
 
@@ -545,12 +552,8 @@ def _test_quality_module():
     path = Path(__file__).resolve().parents[1] / "rules" / "quality_gate_tests.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("ce_test_quality_gate", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module("ce_test_quality_gate", path)
     except (OSError, ImportError, SyntaxError, AttributeError):
         return None
     _QUALITY = module
@@ -671,11 +674,7 @@ def _docs_drift_findings(obs: dict) -> list[str]:
     changed = obs.get("changed")
     if changed is None:
         changed = obs.get("changed_files") or []
-    spec = importlib.util.spec_from_file_location("chaos_engine_docs_drift", module_path)
-    if spec is None or spec.loader is None:
-        return []
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("chaos_engine_docs_drift", module_path)
     gate = getattr(module, "gate_findings", None)
     if not callable(gate):
         return []
@@ -756,16 +755,13 @@ def mechanical_problems(obs: dict) -> list[str]:
 
             rl_path = Path(__file__).resolve().with_name("retro_ledger.py")
             if rl_path.is_file():
-                spec = _ilu.spec_from_file_location("ce_retro_ledger_pd", rl_path)
-                if spec is not None and spec.loader is not None:
-                    rl_mod = _ilu.module_from_spec(spec)
-                    spec.loader.exec_module(rl_mod)
-                    rl_mod.record_prospective_belief(
-                        Path(str(root)),
-                        confidence=str(obs.get("prospective_confidence") or "medium"),
-                        risk_surface=str(obs.get("risk_surface") or "general"),
-                        session_id=str(obs.get("session_id") or ""),
-                    )
+                rl_mod = _ce_load_module("ce_retro_ledger_pd", rl_path)
+                rl_mod.record_prospective_belief(
+                    Path(str(root)),
+                    confidence=str(obs.get("prospective_confidence") or "medium"),
+                    risk_surface=str(obs.get("risk_surface") or "general"),
+                    session_id=str(obs.get("session_id") or ""),
+                )
         except Exception:
             pass
     found.extend(_plan_evidence_findings(obs))
@@ -809,12 +805,8 @@ def mechanical_problems(obs: dict) -> list[str]:
 def _load_script_module(path: Path, name: str):
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        module = _ce_load_module(name, path)
     except (OSError, ImportError, SyntaxError, AttributeError):
         return None
     return module
@@ -1010,11 +1002,7 @@ def _test_run_recorder():
     path = Path(__file__).resolve().parents[1] / "hooks" / "test_run_recorder.py"
     if not path.is_file():
         return None
-    spec = importlib.util.spec_from_file_location("ce_test_run_recorder", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _ce_load_module("ce_test_run_recorder", path)
     _test_run_recorder.module = module
     return module
 

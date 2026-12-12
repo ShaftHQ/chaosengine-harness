@@ -137,7 +137,12 @@ def _probe_freetoken_state() -> str:
     if spec is None or spec.loader is None:
         return "ABSENT"
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(spec.name, None)
+        raise
     return str(module.probe(FREETOKEN_MODELS_URL))
 
 

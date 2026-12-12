@@ -271,3 +271,70 @@ def test_edit_mismatch_does_not_trip_two_strike_hotfix(tmp_path: Path) -> None:
         project, sid, tool="Bash", command="python3 -m pytest -q tests/scripts/test_x.py", failure_class=cls_shell
     )
     assert r1["tripped"] is False and r2["tripped"] is True
+
+
+def test_readonly_probes_and_hook_blocks_do_not_trip_two_strike_815(tmp_path: Path) -> None:
+    guard = _load("ce_guard_815", HOOKS / "guard.py")
+    esc = _load("ce_esc_815", RUNTIME / "architect_escalation.py")
+    project = tmp_path / "probes815"
+    project.mkdir()
+    sid = "s815"
+
+    for ro_cmd in (
+        "gh pr view 815",
+        "gh issue list --state open",
+        "gh run view 12345",
+        "gh api repos/o/r/pulls",
+        "ls -la harness/",
+        "cat README.md",
+        "head -n 20 README.md",
+        "tail -n 20 README.md",
+        "wc -l README.md",
+        "stat README.md",
+        "which python3",
+        "command -v pytest",
+        "pwd",
+        "find harness -name '*.py'",
+    ):
+        assert guard.read_only_diagnostic_command(ro_cmd) is True, ro_cmd
+
+    for mut_cmd in (
+        "find . -delete",
+        "find . -exec rm {} ;",
+        "cat > out.txt",
+        "command rm -rf /tmp/x",
+        "command rm -v foo.txt",
+        "command pytest -v",
+        "command -- -v",
+        "gh pr create --title x",
+        "gh api -X POST repos/o/r/issues -f title=x",
+        "gh api repos/o/r/issues -f title=x",
+    ):
+        assert guard.read_only_diagnostic_command(mut_cmd) is False, mut_cmd
+
+    esc.note_edit(project, sid, "harness/runtime/foo.py")
+    # Two failing read-only probes after an edit do not increment consecutiveFailures.
+    for cmd in ("gh pr view 99999", "cat missing.txt"):
+        ro = guard.read_only_diagnostic_command(cmd)
+        assert ro is True
+        r = esc.note_verification_failure(project, sid, tool="Bash", command=cmd, target="t", read_only=ro)
+        assert r["tripped"] is False and r["streak"] == 0
+
+    # Two hook block PostToolUseFailure messages classify as blocked and stay at streak 0.
+    for msg in (
+        "operation boundary: relayed-delete-code",
+        "Research receipt required before continuing.",
+        "Impact receipt missing for this task area.",
+        "Decompose first: multi-file edit",
+        "Refresh first. The retrieve receipt is stale.",
+        "Hook blocked by policy",
+    ):
+        cls, _ = guard.classify_result_failure({"error": msg}, ("bash",), tool_name="Bash")
+        assert cls == "blocked", msg
+        r = esc.note_verification_failure(project, sid, tool="Bash", command="pytest", failure_class=cls)
+        assert r["tripped"] is False and r["streak"] == 0
+
+    # Real failing verification runs after an edit still trip two-strike-hotfix.
+    f1 = esc.note_verification_failure(project, sid, tool="Bash", command="pytest -q tests/x.py", failure_class="tool-failure")
+    f2 = esc.note_verification_failure(project, sid, tool="Bash", command="pytest -q tests/x.py", failure_class="tool-failure")
+    assert f1["tripped"] is False and f2["tripped"] is True
